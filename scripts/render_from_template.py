@@ -320,15 +320,13 @@ def _print_template_debug_hints(cfg: dict) -> None:
     if bool(cfg.get("local_tts_debug", False)):
         print("", file=sys.stderr)
         print(
-            "模版提示 · local_tts_debug=true：旁白走本机 TTS，不调用 MiniMax "
-            "voice_clone / 远程 T2A；本脚本若出现 MiniMax 选项菜单，↑/↓ 与缓存策略仍影响本机口播是否复用 minimax.cache。",
+            "模版 · local_tts_debug：本机 TTS，无 MiniMax；菜单若出现，缓存选项仍影响 minimax.cache 下的本机口播。",
             file=sys.stderr,
         )
     if bool(cfg.get("render_debug", False)):
         print("", file=sys.stderr)
         print(
-            "模版提示 · render_debug=true：成片阶段关闭 render.cache 增量缓存，"
-            "便于排错（全量重算成片侧缓存相关步骤）。",
+            "模版 · render_debug：成片关闭 render.cache 增量，全量重算成片缓存相关步骤。",
             file=sys.stderr,
         )
 

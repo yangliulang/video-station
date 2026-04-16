@@ -33,7 +33,7 @@
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
-  - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀
+  - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
   - `scenes[].render_break`：为 true 时成片只渲染从首镜到该镜（含），**其下分镜不参与成片**（加载配置后截断）；与 `pipeline_06` 一致，便于只测前半段。多镜标记时以最先出现的分镜为准
   - `scenes[].render_continue`：为 true 时**跳过本分镜**（不跑该镜 TTS/音轨扩展/画面编码，不参与时间线；`pipeline_06` 亦跳过该镜 T2A，voice_clone 试听文案顺延至首个未跳过镜）。须至少有一镜未标记，否则无可成片
 
@@ -72,7 +72,7 @@ for _d in ("common", "render", "topic"):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from hook_markers import parse_hook_markers, strip_hook_markers
+from hook_markers import hook_layout_for_fingerprint, parse_hook_markers, strip_hook_markers
 
 from minimax.minimax_voice_cache import (
     minimax_cache_enabled,
@@ -90,6 +90,7 @@ from load_json_config import (
 )
 from term_style import (
     fmt_label_path,
+    path_for_log,
     style_dim,
     style_heading,
     style_path,
@@ -10645,7 +10646,7 @@ def main() -> None:
         merge_default_assets_into_scene(sc, cfg)
         if isinstance(sc, dict) and scene_skips_render_continue(sc):
             print(
-                f"场景 {i}: render_continue，跳过本分镜配音/叠字/画面（不参与成片时间线）",
+                f"场景 {i + 1}: render_continue，跳过本分镜配音/叠字/画面（不参与成片时间线）",
                 file=sys.stderr,
             )
             skipped_render_continue.add(i)
@@ -10663,7 +10664,7 @@ def main() -> None:
         if audio_key:
             apath_pre = (root / audio_key).resolve()
             if not apath_pre.is_file():
-                raise SystemExit(f"场景 {i}: 找不到音频 {apath_pre}")
+                raise SystemExit(f"场景 {i + 1}: 找不到音频 {apath_pre}")
             spoken_text = source_text
             subtitle_for_scene = source_text
         else:
@@ -10672,7 +10673,7 @@ def main() -> None:
             )
             spoken_text = transform_text_for_tts(narration_in, scene_tts)
             if not spoken_text:
-                raise SystemExit(f"场景 {i}: 口语化后文案为空")
+                raise SystemExit(f"场景 {i + 1}: 口语化后文案为空")
             if tts_override:
                 subtitle_for_scene = normalize_tts_text(source_text)
             else:
@@ -10760,6 +10761,9 @@ def main() -> None:
                     _hp2 = (root / _pk).resolve()
                     if _hp2.is_file():
                         fsig.append(file_sig(_hp2))
+            _scene_pub_cache = scene_public_dict(sc)
+            _scene_pub_cache["text"] = _stripped_hooks
+            _hook_layout_fp = hook_layout_for_fingerprint(_hook_metas)
             _afp_blob = None
             if audio_fx_parsed is not None:
                 _afp_blob = {
@@ -10771,13 +10775,14 @@ def main() -> None:
                 "schema": CACHE_SCHEMA_VERSION,
                 "scene_idx": i,
                 "n_scenes": n_scenes,
-                "scene": scene_public_dict(sc),
+                "scene": _scene_pub_cache,
                 "scene_title_sfx_token": scene_title_sfx_cache_token(sc),
                 "merged_tts": scene_tts,
                 "tts": tts,
                 "hooks_defaults": cfg.get("hooks_defaults"),
                 "hooks": sc.get("hooks"),
-                "scene_text_with_hooks": sc.get("text"),
+                "scene_text_canonical": _stripped_hooks,
+                "hook_layout": _hook_layout_fp,
                 "spoken_text": spoken_text,
                 "subtitle_for_scene": subtitle_for_scene,
                 "audio_key": str(audio_key) if audio_key else "",
@@ -10901,7 +10906,7 @@ def main() -> None:
                 body_speech_dur = ffprobe_duration(apath_body)
                 sc["_body_narration_duration_sec"] = float(body_speech_dur)
                 if body_speech_dur < 0.25:
-                    raise SystemExit(f"场景 {i}: 正文配音过短（is_mixin_timeline + scenes[].audio）")
+                    raise SystemExit(f"场景 {i + 1}: 正文配音过短（is_mixin_timeline + scenes[].audio）")
                 ov_tb = resolve_scene_overlay_text_dict(sc)
                 want_title_first = (
                     isinstance(ov_tb, dict)
@@ -10949,7 +10954,7 @@ def main() -> None:
                             )
                             title_dur = float(ffprobe_duration(title_m4a))
                             if title_dur < 0.12:
-                                raise SystemExit(f"场景 {i}: 分镜标题配音过短")
+                                raise SystemExit(f"场景 {i + 1}: 分镜标题配音过短")
                             sil_m4a = work / f"scene_{i:03d}_title_gap.m4a"
                             make_silence_m4a(gap_total, sr, sil_m4a)
                             apath = work / f"scene_{i:03d}_title_body.m4a"
@@ -11005,7 +11010,7 @@ def main() -> None:
                 body_speech_dur = ffprobe_duration(apath_body)
                 sc["_body_narration_duration_sec"] = float(body_speech_dur)
                 if body_speech_dur < 0.25:
-                    raise SystemExit(f"场景 {i}: 正文配音过短")
+                    raise SystemExit(f"场景 {i + 1}: 正文配音过短")
                 ov_tb = resolve_scene_overlay_text_dict(sc)
                 want_title_first = (
                     isinstance(ov_tb, dict)
@@ -11022,7 +11027,7 @@ def main() -> None:
                     synthesize_scene_narration_to_m4a(title_spoken, title_m4a, root, scene_tts)
                     title_dur = ffprobe_duration(title_m4a)
                     if title_dur < 0.12:
-                        raise SystemExit(f"场景 {i}: 分镜标题配音过短")
+                        raise SystemExit(f"场景 {i + 1}: 分镜标题配音过短")
                     pause_sec = float(ov_tb.get("pause_after_title_sec", 1.5))
                     pause_sec = max(0.5, min(3.0, pause_sec))
                     gap_extra = pause_before_body_extra_sec(ov_tb)
@@ -11065,7 +11070,7 @@ def main() -> None:
 
             speech_dur = ffprobe_duration(apath_narr)
             if speech_dur < 0.5:
-                raise SystemExit(f"场景 {i}: 配音过短")
+                raise SystemExit(f"场景 {i + 1}: 配音过短")
             sc["_spoken_text_for_timing"] = spoken_text
             intro_sec = scene_title_speak_before_intro_sec(sc)
             body_for_sub = float(sc.get("_body_narration_duration_sec", 0.0) or 0.0)
@@ -11212,7 +11217,8 @@ def main() -> None:
             "hotwords_defaults": sc.get("hotwords_defaults") or sc.get("hotword_defaults"),
             "hooks_defaults": cfg.get("hooks_defaults"),
             "hooks": sc.get("hooks"),
-            "scene_text_with_hooks": sc.get("text"),
+            "scene_text_canonical": _stripped_hooks,
+            "hook_layout": hook_layout_for_fingerprint(_hook_metas),
         }
         vfs: list[str] = []
         _ff = find_font_file()
@@ -11249,7 +11255,9 @@ def main() -> None:
                     src_b = (root / rel_b).resolve()
                     if src_b.is_file():
                         bdur = compute_bridge_encoded_duration_sec(br, src_b, root)
-                        bridge_cap = str(br.get("subtitle", br.get("text", ""))).strip()
+                        bridge_cap = strip_hook_markers(
+                            str(br.get("subtitle", br.get("text", ""))).strip()
+                        )
                         if bridge_cap:
                             scene_subs.append(
                                 {
@@ -11354,7 +11362,7 @@ def main() -> None:
                     background_cfg,
                 )
             except RuntimeError as exc:
-                raise SystemExit(f"场景 {i} bridge_after 渲染失败: {exc}") from exc
+                raise SystemExit(f"场景 {i + 1} bridge_after 渲染失败: {exc}") from exc
             if cache_on:
                 bv, ba, bd = bridge_by_scene[i]
                 save_bridge_cache(cache_base, br_key, bv, ba, bd)
@@ -11504,9 +11512,7 @@ def main() -> None:
         try:
             embed_preview_attached_pic_in_mp4(out_path, preview_src[1])
             print(
-                style_tag(
-                    "[preview] 已写入 MP4 内嵌封面轨（attached_pic，与 preview.image 同源）"
-                ),
+                style_tag("[preview] 已写入 MP4 内嵌封面（attached_pic）"),
                 file=sys.stderr,
             )
         except RuntimeError as exc:
@@ -11517,9 +11523,12 @@ def main() -> None:
                 file=sys.stderr,
             )
 
+    def _plog(p: Path | str) -> str:
+        return path_for_log(p, root)
+
     print("", file=sys.stderr)
     print(style_heading("── 成片输出 ──"), file=sys.stderr)
-    print(fmt_label_path("  成片:     ", str(out_path)), file=sys.stderr)
+    print(fmt_label_path("  成片:     ", _plog(out_path)), file=sys.stderr)
     if cache_on:
         n_in = len(render_jobs)
         print(
@@ -11529,10 +11538,10 @@ def main() -> None:
             ),
             file=sys.stderr,
         )
-        print(f"            {style_path(str(cache_base))}", file=sys.stderr)
-    print(fmt_label_path("  软字幕:   ", str(srt_sidecar)), file=sys.stderr)
+        print(f"            {style_path(_plog(cache_base))}", file=sys.stderr)
+    print(fmt_label_path("  软字幕:   ", _plog(srt_sidecar)), file=sys.stderr)
     if poster_path is not None and poster_path.is_file():
-        print(fmt_label_path("  预览图:   ", str(poster_path)), file=sys.stderr)
+        print(fmt_label_path("  预览图:   ", _plog(poster_path)), file=sys.stderr)
     n_bridge = len(bridge_by_scene)
     print(style_dim("  ── 统计 ──"), file=sys.stderr)
     print(
@@ -11547,7 +11556,7 @@ def main() -> None:
         ),
         file=sys.stderr,
     )
-    print(fmt_label_path("  FFmpeg:   ", str(ffmpeg_bin())), file=sys.stderr)
+    print(fmt_label_path("  FFmpeg:   ", _plog(ffmpeg_bin())), file=sys.stderr)
 
 
 if __name__ == "__main__":

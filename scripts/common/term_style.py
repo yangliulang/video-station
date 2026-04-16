@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import TextIO
 
 
@@ -76,3 +77,23 @@ def fmt_label_path(label: str, path_str: str, stream: TextIO | None = None) -> s
     if not use_color(stream):
         return f"{label}{path_str}"
     return f"{paint(label, _C.DIM, _C.GRAY, stream=stream)}{paint(path_str, _C.CYAN, stream=stream)}"
+
+
+def path_for_log(path: Path | str, root: Path | None = None) -> str:
+    """
+    日志用路径：若在 root 下则输出相对路径；否则过长时压缩为 …/basename。
+    """
+    p = Path(path)
+    try:
+        pr = p.resolve()
+    except OSError:
+        return str(path)
+    if root is not None:
+        try:
+            return pr.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            pass
+    s = pr.as_posix()
+    if len(s) > 64:
+        return f"…/{pr.name}"
+    return s

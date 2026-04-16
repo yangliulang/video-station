@@ -16,7 +16,7 @@
   // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax 复刻+T2A
   // 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 minimax/voice/*.mp3 与 .minimax.pipeline.json；只跑 pipeline_07 仍用旧旁白文件
   // 若曾用本机 TTS 生成过 m4a，改回 MiniMax 后建议加 --no-minimax-cache 或暂时 minimax.cache.enabled:false，避免 T2A 缓存仍命中旧逻辑误以为「只有标题换了」
-  "local_tts_debug": true,
+  // "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
     "skip_clone": false,
@@ -204,7 +204,7 @@
       // render_break：为 true 时仅保留本分镜及之前分镜参与 MiniMax 与成片，后续分镜丢弃（多镜标记取最先出现的分镜）
       // render_continue：为 true 时跳过本分镜（不写该镜 T2A/音画/时间线；pipeline_06 亦不复刻该镜）。须至少一镜未标记。勿与仅保留首镜的 render_break 同镜误用致成片为空
       // "render_continue": true,
-      "text": "我们最近把从脚本到成片的一整条自动化流程跑通，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>【快出钩】可叠画中视频；开 is_mixin_timeline 能把素材嵌进口播时间线</hook>，这个开场动画是AI生成的，以后有能力了，可以单独制作一版。热词，热词组，钩子功能都已完成，不必再和手剪对齐死磕。另一个常见坑是热词和叠层抢画面：<hook id='hook_2'>【快出钩】用 media_size 控画中大小；需要时开 is_clear_before_hotwords 先清热词再叠</hook>层次会干净很多。经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
+      "text": "我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>这里是演示视频</hook>这个开场动画是AI生成的，以后有能力了，可以单独制作一版。像热词、热词组、钩子功能。都已完成，不必再和手剪对齐死磕。另一个常见坑，是热词和叠层抢画面，这样一来，层次会干净很多。<hook id='hook_2'>演示</hook>经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。<hook id='hook_3'>演示</hook>没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
       "hooks": {
         "hook_1": {
           // "text": "hahahah~",
@@ -233,10 +233,19 @@
           // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
           "low_volume": "60%",
         },
+        "hook_3": {
+          "video": "material/brand/poster_video.mp4",
+          "media_size": {
+            "scale": 20
+          },
+          // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
+          "low_volume": "60%",
+        },
       },
       "hotwords": [
         // 本分镜正文见本 scene.text；顺序兼顾口播先后与画中互斥（先出现的画中条目标靠前）。
         // 左列纸条：left_stack_center + spoken_text + paper_slip + paste
+        // 热词自 scene.text 重提：与字幕对齐字段须为正文连续子串。
         {
           "text": "从脚本到成片",
           "subtitle_match": "从脚本到成片",
@@ -244,8 +253,20 @@
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "演示下节目的开场动画",
-          "subtitle_match": "演示下节目的开场动画",
+          "text": "一整条自动化流程",
+          "subtitle_match": "一整条自动化流程",
+          "duration_sec": 0.80,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "节奏终于能跟稿子走",
+          "subtitle_match": "节奏终于能跟稿子走",
+          "duration_sec": 0.88,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "节目的开场动画",
+          "subtitle_match": "节目的开场动画",
           "duration_sec": 0.82,
           "sfx_max_duration_sec": 0.32
         },
@@ -259,6 +280,12 @@
           "text": "热词，热词组",
           "subtitle_match": "热词，热词组",
           "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "钩子功能",
+          "subtitle_match": "钩子功能",
+          "duration_sec": 0.70,
           "sfx_max_duration_sec": 0.32
         },
         {
@@ -276,12 +303,24 @@
         {
           "text": "层次会干净很多",
           "subtitle_match": "层次会干净很多",
-          "duration_sec": 0.72,
+          "duration_sec": 0.78,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "两周的打磨调试",
+          "subtitle_match": "两周的打磨调试",
+          "duration_sec": 0.78,
           "sfx_max_duration_sec": 0.32
         },
         {
           "text": "自动化渲染成片",
           "subtitle_match": "自动化渲染成片",
+          "duration_sec": 0.80,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "快速产出视频",
+          "subtitle_match": "快速产出视频",
           "duration_sec": 0.76,
           "sfx_max_duration_sec": 0.32
         },
@@ -289,6 +328,12 @@
           "text": "抖音平台",
           "subtitle_match": "抖音平台",
           "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "一万多浏览量",
+          "subtitle_match": "一万多浏览量",
+          "duration_sec": 0.76,
           "sfx_max_duration_sec": 0.32
         },
         {

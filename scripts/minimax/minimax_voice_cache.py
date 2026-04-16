@@ -102,6 +102,7 @@ def save_clone_cache(cache_root: Path, identity: dict[str, Any], voice_id: str) 
 
 
 def t2a_identity(text: str, voice_id: str, model: str) -> dict[str, Any]:
+    """text 须为去钩口播（见 hook_markers.minimax_voice_cache_text）；与 is_mixin_timeline 无关。"""
     return {
         "kind": "t2a_v2",
         "stamp": MINIMAX_VOICE_CACHE_STAMP,

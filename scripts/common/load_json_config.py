@@ -41,10 +41,11 @@ def truncate_scenes_at_render_break(cfg: dict) -> str | None:
             for s in cfg["scenes"]:
                 if isinstance(s, dict):
                     s.pop("render_break", None)
-            line1 = style_heading("── 配置 ── render_break ─────────────────────────────────")
-            line2 = style_dim(f"  保留分镜 0..{i}（共 {i + 1} 条），原稿 {n} 条已截断")
-            line3 = style_dim("  后续分镜不参与 MiniMax / 本机 TTS / 成片")
-            return f"\n{line1}\n{line2}\n{line3}\n"
+            line1 = style_heading("── render_break ──")
+            line2 = style_dim(
+                f"  保留 1..{i + 1}（{i + 1} 镜），原稿 {n} 镜已截断；其下不参与 MiniMax / 本机 TTS / 成片"
+            )
+            return f"\n{line1}\n{line2}\n"
     return None
 
 

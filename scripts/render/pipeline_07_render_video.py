@@ -32,6 +32,7 @@
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
+  - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀
   - `scenes[].render_break`：为 true 时成片只渲染从首镜到该镜（含），**其下分镜不参与成片**（加载配置后截断）；与 `pipeline_06` 一致，便于只测前半段。多镜标记时以最先出现的分镜为准
   - `scenes[].render_continue`：为 true 时**跳过本分镜**（不跑该镜 TTS/音轨扩展/画面编码，不参与时间线；`pipeline_06` 亦跳过该镜 T2A，voice_clone 试听文案顺延至首个未跳过镜）。须至少有一镜未标记，否则无可成片
@@ -62,12 +63,25 @@ from pathlib import Path
 from typing import Any
 
 _SCRIPTS_ROOT = Path(__file__).resolve().parents[1]
+# 须包含 scripts/ 本目录，才能 `import minimax.*`（如 is_mixin_timeline 分段 T2A）
+_sr = str(_SCRIPTS_ROOT)
+if _sr not in sys.path:
+    sys.path.insert(0, _sr)
 for _d in ("common", "render", "topic"):
     _p = str(_SCRIPTS_ROOT / _d)
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 from hook_markers import parse_hook_markers, strip_hook_markers
+
+from minimax.minimax_voice_cache import (
+    minimax_cache_enabled,
+    minimax_cache_root,
+    save_t2a_sidecar,
+    t2a_cache_key,
+    t2a_identity,
+    try_skip_t2a,
+)
 
 from load_json_config import (
     load_json_config,
@@ -1308,6 +1322,19 @@ def build_hook_mixin_timeline_spec(scene: dict, root: Path, cfg: dict) -> list[d
     return spec
 
 
+def resolve_minimax_voice_for_hook_mixin(cfg: dict) -> tuple[str | None, str]:
+    """is_mixin_timeline 分段口播：与 pipeline_06 整段 T2A 使用同一复刻音色（避免仅标题像 MiniMax、正文回退 say）。"""
+    mc = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
+    vid = str(
+        mc.get("_pipeline_resolved_voice_id")
+        or mc.get("voice_id")
+        or os.environ.get("MINIMAX_TTS_VOICE_ID", "")
+        or ""
+    ).strip()
+    model = str(mc.get("_pipeline_t2a_model") or mc.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
+    return (vid if vid else None, model)
+
+
 def synthesize_hook_mixin_body_m4a(
     spec: list[dict[str, Any]],
     work: Path,
@@ -1316,8 +1343,17 @@ def synthesize_hook_mixin_body_m4a(
     scene_tts: dict,
     subtitle_for_scene: str,
     stripped: str,
+    *,
+    minimax_voice_id: str | None = None,
+    minimax_model: str = "speech-2.8-hd",
+    minimax_t2a_cache_on: bool = True,
+    mixin_t2a_mp3_dir: Path | None = None,
 ) -> tuple[Path, list[dict[str, Any]], float, list[dict[str, Any]]]:
-    """合成分段正文 m4a；返回叠层时间窗、纯口播时长、各段字幕用的 {i0,i1,dur,t0_body}。"""
+    """合成分段正文 m4a；返回叠层时间窗、纯口播时长、各段字幕用的 {i0,i1,dur,t0_body}。
+
+    MiniMax 分段 T2A：在 ``minimax_t2a_cache_on`` 且提供 ``mixin_t2a_mp3_dir`` 时，按 ``t2a_identity`` 指纹复用
+    ``<dir>/<sha256>.mp3``，与 ``pipeline_06`` 的 ``try_skip_t2a`` / ``save_t2a_sidecar`` 一致。
+    """
     sr = int(scene_tts.get("sample_rate", 24000))
     parts: list[Path] = []
     timeline: list[dict[str, Any]] = []
@@ -1338,9 +1374,61 @@ def synthesize_hook_mixin_body_m4a(
                     f"场景 {scene_idx}: is_mixin_timeline 某段口播经口语化后为空（请检查钩位文案）"
                 )
             t_body_0 = t_cursor
-            part = work / f"scene_{scene_idx:03d}_mixbody_{ev_idx:02d}.m4a"
+            seg = ev_idx
             ev_idx += 1
-            synthesize_scene_narration_to_m4a(spoken, part, root, scene_tts)
+            if minimax_voice_id:
+                try:
+                    from minimax.pipeline_05_minimax_voice import t2a_v2_to_mp3
+                except ImportError as e:
+                    raise SystemExit(
+                        "is_mixin_timeline 需要 MiniMax 分段 T2A，但无法导入 minimax.pipeline_05_minimax_voice"
+                    ) from e
+                part = work / f"scene_{scene_idx:03d}_mixbody_{seg:02d}.m4a"
+                identity = t2a_identity(spoken, minimax_voice_id, minimax_model)
+                use_disk_cache = (
+                    minimax_t2a_cache_on
+                    and mixin_t2a_mp3_dir is not None
+                )
+                tmp_mp3: Path | None = None
+                if use_disk_cache:
+                    mixin_t2a_mp3_dir.mkdir(parents=True, exist_ok=True)
+                    key_hex = t2a_cache_key(identity)
+                    dest_mp3 = mixin_t2a_mp3_dir / f"{key_hex}.mp3"
+                    if try_skip_t2a(dest_mp3, identity):
+                        src_mp3 = dest_mp3
+                    else:
+                        t2a_v2_to_mp3(
+                            spoken, minimax_voice_id, dest_mp3, model=minimax_model
+                        )
+                        save_t2a_sidecar(dest_mp3, identity)
+                        src_mp3 = dest_mp3
+                else:
+                    tmp_mp3 = work / f"scene_{scene_idx:03d}_mixbody_{seg:02d}.mp3"
+                    t2a_v2_to_mp3(
+                        spoken, minimax_voice_id, tmp_mp3, model=minimax_model
+                    )
+                    src_mp3 = tmp_mp3
+                run(
+                    [
+                        ffmpeg_bin(),
+                        "-y",
+                        "-i",
+                        str(src_mp3),
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                        str(part),
+                    ]
+                )
+                if tmp_mp3 is not None:
+                    try:
+                        tmp_mp3.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            else:
+                part = work / f"scene_{scene_idx:03d}_mixbody_{seg:02d}.m4a"
+                synthesize_scene_narration_to_m4a(spoken, part, root, scene_tts)
             d = float(ffprobe_duration(part))
             speech_only += d
             parts.append(part)
@@ -1475,6 +1563,51 @@ def _body_local_time_at_stripped_prefix(
     return float(speech_w) * min(1.0, max(0.0, float(p) / float(L)))
 
 
+def _parse_hook_low_volume_lin(cfg_h: dict[str, Any]) -> float | None:
+    """钩内视频原声相对电平（线性倍率）。未设置返回 None；支持 ``0.5``、``50``、``\"50%\"`` 表示保留原幅的 50%。
+
+    ``>1`` 且 ``≤100`` 的裸数字视为百分数；``≤1`` 视为比例。超出 ``[0,1]`` 的倍率会被钳制。
+    """
+    raw = cfg_h.get("low_volume")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        s = raw.strip().replace("％", "%")
+        if s.endswith("%"):
+            try:
+                p = float(s[:-1].strip())
+                return max(0.0, min(1.0, p / 100.0))
+            except (TypeError, ValueError):
+                return None
+        try:
+            v = float(s)
+        except (TypeError, ValueError):
+            return None
+    elif isinstance(raw, (int, float)):
+        v = float(raw)
+    else:
+        return None
+    if v < 0:
+        return None
+    if v <= 1.0:
+        return max(0.0, min(1.0, v))
+    return max(0.0, min(1.0, v / 100.0))
+
+
+def _hook_audio_mix_item(
+    vp: Path, start_sec: float, dur_sec: float, cfg_h: dict[str, Any]
+) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "path": str(vp.resolve()),
+        "start": float(start_sec),
+        "duration": float(dur_sec),
+    }
+    lv = _parse_hook_low_volume_lin(cfg_h)
+    if lv is not None:
+        item["volume_lin"] = float(lv)
+    return item
+
+
 def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict) -> None:
     """按正文声部比例将钩子叠层钉在分镜时间轴（B：不拉长口播时长）；若已写入 ``_hook_mixin_overlay_windows`` 则优先。
 
@@ -1519,11 +1652,12 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                 and ffprobe_has_audio(vp)
             ):
                 audio_mix.append(
-                    {
-                        "path": str(vp.resolve()),
-                        "start": float(t0),
-                        "duration": float(min(float(duration), t1) - t0),
-                    }
+                    _hook_audio_mix_item(
+                        vp,
+                        float(t0),
+                        float(min(float(duration), t1) - t0),
+                        cfg_h,
+                    )
                 )
         metas = scene.get("_hook_metas") or []
         root_hooks = cfg.get("hooks_defaults") if isinstance(cfg.get("hooks_defaults"), dict) else {}
@@ -1558,14 +1692,10 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                 and vp.is_file()
                 and not is_image_file(vp)
                 and not bool(cfg_h.get("mute_video", False))
-                and ffprobe_has_audio(vp)
+                and                 ffprobe_has_audio(vp)
             ):
                 audio_mix.append(
-                    {
-                        "path": str(vp.resolve()),
-                        "start": float(t0),
-                        "duration": float(t1 - t0),
-                    }
+                    _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
                 )
         plan.sort(key=lambda x: float(x.get("start", 0.0)))
         scene["_hook_overlay_plan"] = plan
@@ -1613,14 +1743,10 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
             and vp.is_file()
             and not is_image_file(vp)
             and not bool(cfg_h.get("mute_video", False))
-            and ffprobe_has_audio(vp)
+            and             ffprobe_has_audio(vp)
         ):
             audio_mix.append(
-                {
-                    "path": str(vp.resolve()),
-                    "start": float(t0),
-                    "duration": float(t1 - t0),
-                }
+                _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
             )
     scene["_hook_overlay_plan"] = plan
     scene["_hook_audio_mix"] = audio_mix
@@ -1721,9 +1847,17 @@ def mix_hook_overlay_audio_into_timeline(
         out = work / f"scene_{scene_idx:03d}_hookmix_{k:02d}.m4a"
         delay_ms = max(0, int(round(st * 1000.0)))
         dur_s = f"{dur:.4f}"
+        vol_lin = it.get("volume_lin")
+        vol_f = ""
+        if vol_lin is not None:
+            try:
+                g = max(0.0, min(1.0, float(vol_lin)))
+                vol_f = f",volume={g:.8f}"
+            except (TypeError, ValueError):
+                vol_f = ""
         fc = (
             f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=0:duration={dur_s},"
-            f"asetpts=PTS-STARTPTS,adelay={delay_ms}:all=1[hx];"
+            f"asetpts=PTS-STARTPTS{vol_f},adelay={delay_ms}:all=1[hx];"
             f"[0:a]aresample=48000,aformat=channel_layouts=stereo[bx];"
             f"[bx][hx]amix=inputs=2:duration=first:normalize=0:dropout_transition=0[outa]"
         )
@@ -10739,6 +10873,9 @@ def main() -> None:
                 n_audio_miss += 1
             mixin_spec = build_hook_mixin_timeline_spec(sc, root, cfg)
             stripped_sub = str(sc.get("_text_stripped_hooks") or "")
+            mixin_vid, mixin_model = resolve_minimax_voice_for_hook_mixin(cfg)
+            mixin_t2a_cache_on = minimax_cache_enabled(cfg, sys.argv[1:])
+            mixin_t2a_mp3_dir = minimax_cache_root(cfg, root) / "mixin_t2a"
             if audio_key and mixin_spec:
                 # pipeline_06 写入的 scenes[].audio 为「标题+静音+整段正文」连续 TTS，不含钩位静音；is_mixin_timeline 须重算正文轨
                 (
@@ -10754,6 +10891,10 @@ def main() -> None:
                     scene_tts,
                     subtitle_for_scene,
                     stripped_sub,
+                    minimax_voice_id=mixin_vid,
+                    minimax_model=mixin_model,
+                    minimax_t2a_cache_on=mixin_t2a_cache_on,
+                    mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                 )
                 sc["_hook_mixin_overlay_windows"] = mixin_wins
                 sc["_hook_mixin_speech_spans"] = mixin_spans
@@ -10848,6 +10989,10 @@ def main() -> None:
                         scene_tts,
                         subtitle_for_scene,
                         stripped_sub,
+                        minimax_voice_id=mixin_vid,
+                        minimax_model=mixin_model,
+                        minimax_t2a_cache_on=mixin_t2a_cache_on,
+                        mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                     )
                     sc["_hook_mixin_overlay_windows"] = mixin_wins
                     sc["_hook_mixin_speech_spans"] = mixin_spans

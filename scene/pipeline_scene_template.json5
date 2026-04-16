@@ -13,7 +13,9 @@
     "height": 720,
     "fps": 30
   },
-  // local_tts_debug：true 时跳过 MiniMax；未写 tts.engine 时默认 say（本机、无网）；要 edge-tts 请显式写 engine
+  // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax 复刻+T2A
+  // 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 minimax/voice/*.mp3 与 .minimax.pipeline.json；只跑 pipeline_07 仍用旧旁白文件
+  // 若曾用本机 TTS 生成过 m4a，改回 MiniMax 后建议加 --no-minimax-cache 或暂时 minimax.cache.enabled:false，避免 T2A 缓存仍命中旧逻辑误以为「只有标题换了」
   "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
@@ -195,14 +197,14 @@
   "scenes": [
     {
       "render_break": true,
-      "scene_title": {
-        "text": "第一章：中美科技，别再用老眼光看"
-      },
+      // "scene_title": {
+      //   "text": ""
+      // },
       "gap_after_sec": 0.16,
       // render_break：为 true 时仅保留本分镜及之前分镜参与 MiniMax 与成片，后续分镜丢弃（多镜标记取最先出现的分镜）
       // render_continue：为 true 时跳过本分镜（不写该镜 T2A/音画/时间线；pipeline_06 亦不复刻该镜）。须至少一镜未标记。勿与仅保留首镜的 render_break 同镜误用致成片为空
       // "render_continue": true,
-      "text": "如果你今天还用十年前的眼光看中美科技，<hook id='hook_1'>在这里插入素材</hook>那你大概率已经看偏了。很多人一提美国，第一反应还是高科技天花板；一提中国，第一反应还是制造厉害、应用厉害。但现在真正更接近现实的说法是，美国强在定义下一代技术底座，<hook id='hook_2'>在这里插入素材</hook>中国强在把技术快速做成产业、做成规模、做成成本优势。说白了，美国更像那个搭平台的人，中国更像那个把平台迅速铺到现实里的人。所以今天这条视频，咱们就把中美科技的真实格局，用最直接的话掰开说清楚。",
+      "text": "我们最近把从脚本到成片的一整条自动化流程跑通，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>【快出钩】可叠画中视频；开 is_mixin_timeline 能把素材嵌进口播时间线</hook>，这个开场动画是AI生成的，以后有能力了，可以单独制作一版。热词，热词组，钩子功能都已完成，不必再和手剪对齐死磕。另一个常见坑是热词和叠层抢画面：<hook id='hook_2'>【快出钩】用 media_size 控画中大小；需要时开 is_clear_before_hotwords 先清热词再叠</hook>层次会干净很多。经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
       "hooks": {
         "hook_1": {
           // "text": "hahahah~",
@@ -228,38 +230,70 @@
           "media_size": {
             "scale": 60
           },
+          // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
+          "low_volume": "60%",
         },
       },
       "hotwords": [
         // 本分镜正文见本 scene.text；顺序兼顾口播先后与画中互斥（先出现的画中条目标靠前）。
         // 左列纸条：left_stack_center + spoken_text + paper_slip + paste
         {
-          "text": "如果你今天还用",
-          "subtitle_match": "如果你今天还用",
+          "text": "从脚本到成片",
+          "subtitle_match": "从脚本到成片",
           "duration_sec": 0.78,
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "中美科技",
-          "subtitle_match": "中美科技",
+          "text": "演示下节目的开场动画",
+          "subtitle_match": "演示下节目的开场动画",
+          "duration_sec": 0.82,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "AI生成的",
+          "subtitle_match": "AI生成的",
           "duration_sec": 0.72,
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "看偏了",
-          "subtitle_match": "看偏了",
+          "text": "热词，热词组",
+          "subtitle_match": "热词，热词组",
           "duration_sec": 0.72,
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "制造厉害",
-          "subtitle_match": "制造厉害",
+          "text": "和手剪对齐",
+          "subtitle_match": "和手剪对齐",
           "duration_sec": 0.72,
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "更接近现实的说法是",
-          "subtitle_match": "更接近现实的说法是",
+          "text": "热词和叠层",
+          "subtitle_match": "热词和叠层",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "层次会干净很多",
+          "subtitle_match": "层次会干净很多",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "自动化渲染成片",
+          "subtitle_match": "自动化渲染成片",
+          "duration_sec": 0.76,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "抖音平台",
+          "subtitle_match": "抖音平台",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        },
+        {
+          "text": "多多关注",
+          "subtitle_match": "多多关注",
           "duration_sec": 0.72,
           "sfx_max_duration_sec": 0.32
         },
@@ -331,14 +365,14 @@
         //   "sfx_max_duration_sec": 0.32
         // }
       ],
-      "bridge_after": {
-        "video": "material/brand/poster_video.mp4",
-        "subtitle": "欢迎大家来到我的频道，我是六郎。",
-        "use_video_audio": true,
-        // mix_tts_with_video_audio 默认 true：复刻与素材 amix；mix_tts_gain_db / mix_video_gain_db 调两路响度（默认口播 +9dB、素材 -3dB）
-        // stretch：整幅拉伸铺满画布（不裁切、非 cover 放大）；要完整画面可留边请用 contain
-        "fit_mode": "stretch"
-      }
+      // "bridge_after": {
+      //   "video": "material/brand/poster_video.mp4",
+      //   "subtitle": "欢迎大家来到我的频道，我是六郎。",
+      //   "use_video_audio": true,
+      //   // mix_tts_with_video_audio 默认 true：复刻与素材 amix；mix_tts_gain_db / mix_video_gain_db 调两路响度（默认口播 +9dB、素材 -3dB）
+      //   // stretch：整幅拉伸铺满画布（不裁切、非 cover 放大）；要完整画面可留边请用 contain
+      //   "fit_mode": "stretch"
+      // }
     },
     {
       "text": "先把结论亮出来，省得大家听到最后还云里雾里。我的判断就一句话，美国最强的是源头创新、底层架构和全球生态；中国最强的是工程化、产业化、供应链整合，还有超大规模落地。这个差别非常关键。因为科技竞争，早就不只是比谁先把东西做出来，还要比谁能把它做成标准、做成市场、做成大家都离不开的基础设施。美国的长板是把天花板抬高，中国的长板是把门槛压低，这就是现在最值得重估的地方。",

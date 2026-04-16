@@ -528,6 +528,14 @@ def run(
             if saved:
                 print(f"已保存复刻试听: {saved.relative_to(vw)}", file=sys.stderr)
 
+    # 供 pipeline_07 在 is_mixin_timeline 下对正文分段做 T2A（与整段旁白同一复刻音色），避免误用本机 say
+    _mcfg = cfg.get("minimax")
+    if not isinstance(_mcfg, dict):
+        _mcfg = {}
+        cfg["minimax"] = _mcfg
+    _mcfg["_pipeline_resolved_voice_id"] = voice_id
+    _mcfg["_pipeline_t2a_model"] = model
+
     for i, sc in enumerate(scenes):
         if not isinstance(sc, dict):
             continue

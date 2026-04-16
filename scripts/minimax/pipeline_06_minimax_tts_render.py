@@ -1,0 +1,684 @@
+#!/usr/bin/env python3
+"""
+MiniMax + 成片编排：先复刻音色（可选）→ 按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 调用 pipeline_07_render_video。
+
+用法（在 video-work/ 下）：
+  python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_yangyong_minimax_test.json5
+
+根配置可选块 minimax（均为可选）：
+  voice_id      已有复刻音色 ID 时填写，则跳过 voice_clone，仅 T2A
+  skip_clone    默认 false；与 voice_id 二选一语义：有 voice_id 则不再 clone
+  model         T2A / 复刻试听模型，默认 speech-2.8-hd
+
+环境变量：
+  MINIMAX_TTS_VOICE_ID   等同 minimax.voice_id，优先使用
+  MINIMAX_SSL_CA_BUNDLE  企业代理根证书 PEM 路径（可写进 account/minimax.env；相对路径相对 video-work）
+  SSL_CERT_FILE            同上，标准变量，二选一
+  MINIMAX_SSL_INSECURE=1   关闭证书校验（仅应急；正常应装 certifi + 上述 CA）
+  MINIMAX_VOICE_CACHE=0  关闭复刻/T2A 增量缓存（等同 --no-minimax-cache）
+
+根配置可选 minimax.cache：
+  enabled   默认 true；为 false 时不复用复刻与 T2A 结果
+  dir       缓存根目录，默认 minimax/voice/.minimax_cache（相对 video-work）
+
+根级 `local_tts_debug`（可选）：为 true 时**不调用** MiniMax voice_clone / T2A，按根级 `tts` 在本机生成分镜 `audio`（m4a）及 bridge 口播；**未写 `tts.engine` 时默认 `say`（本机、不走网）**，需在线音色可显式写 `edge_tts` 等。与 `pipeline_07` 行为一致。**本机 TTS 增量缓存**与 `minimax.cache` 同一套开关；调好后改回 false 再走远程复刻。
+
+分镜级 `scenes[].render_break`（可选）：为 true 时只处理从首镜到该镜（含）的分镜，其下分镜丢弃，
+不跑 T2A、不写 audio、不调用成片（与 pipeline_07 行为一致，见 load_json_config.truncate_scenes_at_render_break）。
+分镜级 `scenes[].render_continue`（可选）：为 true 时**跳过本分镜**（不写该镜 `audio`、不参与 voice_clone 试听文案若首镜被跳过则顺延下一镜）。
+
+复刻缓存：首镜口播 + 复刻参数（file_id、clone_prompt 等）未变时直接复用已保存的 voice_id，不调用 voice_clone。
+T2A 缓存：每镜旁白 + voice_id + model 未变且对应 MP3 存在时跳过 t2a_v2。
+
+分镜标题先读（scene_title 中 speak_before_body；旧稿 overlay_text 仍兼容）：与 pipeline_07 一致，对标题与正文分别调用
+pipeline_05 的 t2a_v2_to_mp3，中间插入静音后拼接为单条 scenes[].audio，并写入 _scene_speech_intro_sec 等元数据供成片对齐字幕。
+首镜 voice_clone 试听文案为「标题 + 换行 + 正文」，若首镜含 `bridge_after` 且写了 `subtitle`/`text`/`scene_title.text`，再追加一行过渡口播，与成片 bridge 字幕一致。
+`scenes[i].bridge_after` 含上述口播时：在本分镜 T2A 完成后另生成 `minimax/voice/{stem}_bridge_{i:03d}.mp3`，并写入 `bridge_after._pipeline_bridge_tts_mp3`；pipeline_07 优先用该音轨替代素材抽轨。
+
+依赖：json5（与 pipeline 一致）、account/minimax.env 中的 API Key；拼接需本机 ffmpeg/ffprobe。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS / "common"))
+sys.path.insert(0, str(SCRIPTS / "minimax"))
+sys.path.insert(0, str(SCRIPTS / "render"))
+
+from hook_markers import strip_hook_markers  # noqa: E402
+
+from paths import MINIMAX_VOICE_DIR  # noqa: E402
+from term_style import (  # noqa: E402
+    style_cache,
+    style_dim,
+    style_emphasis,
+    style_heading,
+    style_path,
+)
+
+from pipeline_07_render_video import (
+    concat_audios,
+    make_silence_m4a,
+    merge_root_scene_title_defaults_into_scenes,
+    merge_tts_for_scene,
+    pause_before_body_extra_sec,
+    synthesize_scene_narration_to_m4a,
+    transform_text_for_tts,
+)
+
+from load_json_config import (  # noqa: E402
+    dump_json_config,
+    load_json_config,
+    scene_skips_render_continue,
+    truncate_scenes_at_render_break,
+)
+from minimax_voice_cache import (  # noqa: E402
+    local_tts_identity,
+    minimax_cache_enabled,
+    minimax_cache_root,
+    save_clone_cache,
+    save_local_tts_sidecar,
+    save_t2a_sidecar,
+    t2a_identity,
+    try_load_clone_voice_id,
+    try_skip_local_tts,
+    try_skip_t2a,
+)
+from pipeline_05_minimax_voice import (  # noqa: E402
+    generated_clone_voice_id,
+    save_clone_demo_audio,
+    t2a_v2_to_mp3,
+    video_work_root,
+    voice_clone,
+    voice_clone_body_for_demo,
+    voice_clone_identity_for_cache,
+)
+
+
+def _scene_narration(scene: dict[str, Any]) -> str:
+    raw = scene.get("tts_text")
+    if isinstance(raw, str) and raw.strip():
+        return strip_hook_markers(raw.strip())
+    return strip_hook_markers(str(scene.get("text", "")).strip())
+
+
+def _resolve_scene_overlay_dict(scene: dict[str, Any]) -> dict[str, Any] | None:
+    st = scene.get("scene_title")
+    if isinstance(st, dict):
+        return st
+    ot = scene.get("overlay_text")
+    if isinstance(ot, dict):
+        return ot
+    return None
+
+
+def _speak_before_pair(scene: dict[str, Any]) -> tuple[str, str] | None:
+    """scene_title.speak_before_body 为真时返回 (标题文案, 正文口播文案)。"""
+    ov = _resolve_scene_overlay_dict(scene)
+    if not isinstance(ov, dict):
+        return None
+    if not (ov.get("speak_before_body") or ov.get("narrate_title_first")):
+        return None
+    title = str(ov.get("text", "")).strip()
+    body = _scene_narration(scene)
+    if not title or not body:
+        return None
+    return (title, body)
+
+
+def _bridge_after_speech_text(br: Any) -> str:
+    """与 pipeline_07 烧录 bridge 字幕一致：subtitle / text / scene_title.text。"""
+    if not isinstance(br, dict):
+        return ""
+    s = str(br.get("subtitle", br.get("text", ""))).strip()
+    if s:
+        return s
+    st = br.get("scene_title")
+    if isinstance(st, dict):
+        return str(st.get("text", "")).strip()
+    return ""
+
+
+def _clone_text_first_scene(scene0: dict[str, Any]) -> str:
+    """首镜 voice_clone 试听文案：若标题先读则为「标题\\n正文」，否则同 _scene_narration；若有 bridge 口播再追加一行。"""
+    pair = _speak_before_pair(scene0)
+    if pair:
+        t, b = pair
+        base = f"{t}\n{b}"
+    else:
+        base = _scene_narration(scene0)
+    br = scene0.get("bridge_after")
+    bx = _bridge_after_speech_text(br)
+    if bx:
+        return f"{base}\n{bx}"
+    return base
+
+
+def _ffmpeg_bin() -> str:
+    return shutil.which("ffmpeg") or "ffmpeg"
+
+
+def _ffprobe_bin() -> str:
+    return shutil.which("ffprobe") or "ffprobe"
+
+
+def _ffprobe_duration_sec(path: Path) -> float:
+    r = subprocess.run(
+        [
+            _ffprobe_bin(),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        raise SystemExit(f"ffprobe 失败 ({path}): {(r.stderr or r.stdout or '').strip()}")
+    try:
+        return float((r.stdout or "0").strip() or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def _make_silence_mp3(out: Path, duration_sec: float, *, sample_rate: int = 32000) -> None:
+    if duration_sec <= 1e-6:
+        raise SystemExit("静音时长须大于 0")
+    ffmpeg = _ffmpeg_bin()
+    r = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anullsrc=r={sample_rate}:cl=mono",
+            "-t",
+            f"{duration_sec:.4f}",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        raise SystemExit(f"生成静音 MP3 失败: {(r.stderr or r.stdout or '').strip()}")
+
+
+def _concat_mp3_files(parts: list[Path], out: Path) -> None:
+    if not parts:
+        raise SystemExit("无 MP3 可拼接")
+    if len(parts) == 1:
+        shutil.copy2(parts[0], out)
+        return
+    ffmpeg = _ffmpeg_bin()
+    ins: list[str] = []
+    for p in parts:
+        ins.extend(["-i", str(p)])
+    n = len(parts)
+    lab = "".join(f"[{i}:a]" for i in range(n))
+    # FFmpeg 8.x：concat 输出 fltp 直送 libmp3lame 可能报 inadequate AVFrame plane padding /
+    # Error encoding a frame: Invalid argument；先规整为 s16p 再编码。
+    filt = f"{lab}concat=n={n}:v=0:a=1[cc];[cc]aformat=sample_fmts=s16p[outa]"
+    r = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            *ins,
+            "-filter_complex",
+            filt,
+            "-map",
+            "[outa]",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        raise SystemExit(f"拼接 MP3 失败: {(r.stderr or r.stdout or '').strip()}")
+
+
+def _log_stderr_blank() -> None:
+    print(file=sys.stderr)
+
+
+def _log_stderr_heading(title: str) -> None:
+    _log_stderr_blank()
+    print(style_heading(f"── {title} ──"), file=sys.stderr)
+
+
+def _log_stderr_line(
+    msg: str, indent: int = 2, *, tone: str = "normal"
+) -> None:
+    pad = " " * indent
+    if tone == "cache":
+        msg = style_cache(msg)
+    elif tone == "path":
+        msg = style_path(msg)
+    elif tone == "dim":
+        msg = style_dim(msg)
+    elif tone == "ok":
+        msg = style_emphasis(msg)
+    print(f"{pad}{msg}", file=sys.stderr)
+
+
+def _clear_minimax_title_meta(sc: dict[str, Any]) -> None:
+    for k in (
+        "_scene_speech_intro_sec",
+        "_scene_title_audio_duration_sec",
+        "_body_narration_duration_sec",
+    ):
+        sc.pop(k, None)
+
+
+def _synthesize_local_cached(
+    out_m4a: Path,
+    text: str,
+    vw: Path,
+    scene_tts: dict[str, Any],
+    cache_on: bool,
+    *,
+    label: str,
+) -> None:
+    """本机 TTS：与 minimax.cache 共用开关（`--no-minimax-cache` / `MINIMAX_VOICE_CACHE=0` 关闭）。"""
+    ident = local_tts_identity(text, scene_tts)
+    if cache_on and try_skip_local_tts(out_m4a, ident):
+        try:
+            rel = out_m4a.resolve().relative_to(vw.resolve())
+        except ValueError:
+            rel = out_m4a.name
+        _log_stderr_line(f"缓存命中 · {label}", tone="cache")
+        _log_stderr_line(str(rel), indent=4, tone="path")
+        return
+    synthesize_scene_narration_to_m4a(text, out_m4a, vw, scene_tts)
+    if cache_on:
+        save_local_tts_sidecar(out_m4a, ident)
+
+
+def _pause_after_title_sec(scene: dict[str, Any]) -> float:
+    ov = _resolve_scene_overlay_dict(scene)
+    if not isinstance(ov, dict):
+        return 1.5
+    p = float(ov.get("pause_after_title_sec", 1.5))
+    return max(0.5, min(3.0, p))
+
+
+def _run_local_tts_debug(
+    cfg: dict[str, Any],
+    cfg_path: Path,
+    scenes: list,
+    vw: Path,
+    stem: str,
+    skip_render: bool,
+    argv: list[str],
+) -> None:
+    """根级 `local_tts_debug: true`：用根级 `tts` 本机合成，跳过 MiniMax 复刻与 T2A。"""
+    cache_on = minimax_cache_enabled(cfg, argv)
+    tts_root = dict(cfg.get("tts") or {})
+    # 调试默认 say，免走 edge-tts 外网；显式写 engine 时仍尊重配置
+    tts_root.setdefault("engine", "say")
+    cfg["tts"] = tts_root
+    engine = str(tts_root.get("engine", "edge_tts")).strip() or "edge_tts"
+    _log_stderr_heading("本机 TTS（local_tts_debug · 跳过 MiniMax）")
+    _log_stderr_line(f"引擎: {engine}")
+    _log_stderr_line(
+        f"缓存: {'开' if cache_on else '关'}（与 minimax.cache / T2A 共用开关）"
+    )
+    ref_dir = vw / MINIMAX_VOICE_DIR
+    ref_dir.mkdir(parents=True, exist_ok=True)
+
+    for i, sc in enumerate(scenes):
+        if not isinstance(sc, dict):
+            continue
+        if scene_skips_render_continue(sc):
+            _log_stderr_line(f"分镜 {i}: 跳过（render_continue）", tone="dim")
+            continue
+        scene_tts = merge_tts_for_scene(tts_root, sc)
+        narration_raw = _scene_narration(sc)
+        spoken = transform_text_for_tts(narration_raw, scene_tts)
+        if not spoken:
+            raise SystemExit(f"场景 {i}: 口语化后文案为空（检查 text / tts_text）")
+
+        rel = MINIMAX_VOICE_DIR / f"{stem}_s{i:03d}_local.m4a"
+        abs_out = vw / rel
+        _log_stderr_heading(f"分镜 {i}")
+        pair = _speak_before_pair(sc)
+        if pair:
+            title_text, body_text = pair
+            title_spoken = transform_text_for_tts(title_text, scene_tts)
+            body_spoken = transform_text_for_tts(body_text, scene_tts)
+            if not title_spoken or not body_spoken:
+                raise SystemExit(f"场景 {i}: 标题先读模式下标题或正文口语化后为空")
+            pause_sec = _pause_after_title_sec(sc)
+            ov_m = _resolve_scene_overlay_dict(sc)
+            gap_extra = pause_before_body_extra_sec(ov_m if isinstance(ov_m, dict) else None)
+            gap_total = pause_sec + gap_extra
+            title_m4a = ref_dir / f"{stem}_s{i:03d}_local_title.m4a"
+            body_m4a = ref_dir / f"{stem}_s{i:03d}_local_body.m4a"
+            _synthesize_local_cached(
+                title_m4a, title_spoken, vw, scene_tts, cache_on, label="标题轨"
+            )
+            _synthesize_local_cached(
+                body_m4a, body_spoken, vw, scene_tts, cache_on, label="正文轨"
+            )
+            sr = int(scene_tts.get("sample_rate", 24000))
+            sil_m4a = ref_dir / f"_{stem}_local_gap_{i:03d}.m4a"
+            make_silence_m4a(gap_total, sr, sil_m4a)
+            concat_audios([title_m4a, sil_m4a, body_m4a], abs_out)
+            title_dur = _ffprobe_duration_sec(title_m4a)
+            body_dur = _ffprobe_duration_sec(body_m4a)
+            sc["_scene_title_audio_duration_sec"] = float(title_dur)
+            sc["_body_narration_duration_sec"] = float(body_dur)
+            sc["_scene_speech_intro_sec"] = float(title_dur + gap_total)
+            _log_stderr_line(
+                f"已合成  标题 + {gap_total:.2f}s 静音 + 正文  →  {rel.as_posix()}",
+                tone="ok",
+            )
+        else:
+            _clear_minimax_title_meta(sc)
+            _synthesize_local_cached(
+                abs_out, spoken, vw, scene_tts, cache_on, label="整段口播"
+            )
+            _log_stderr_line(
+                f"已合成  {len(spoken)} 字  →  {rel.as_posix()}", tone="ok"
+            )
+        sc["audio"] = rel.as_posix()
+
+        if i < len(scenes) - 1:
+            br = sc.get("bridge_after")
+            btxt = _bridge_after_speech_text(br)
+            if isinstance(br, dict) and btxt:
+                bridge_spoken = transform_text_for_tts(btxt, scene_tts)
+                if not bridge_spoken:
+                    raise SystemExit(f"场景 {i}: bridge_after 口播文案为空")
+                rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}_local.m4a"
+                abs_br = vw / rel_br
+                _synthesize_local_cached(
+                    abs_br,
+                    bridge_spoken,
+                    vw,
+                    scene_tts,
+                    cache_on,
+                    label="bridge_after 口播",
+                )
+                br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
+                _log_stderr_line(
+                    f"bridge_after  →  {rel_br.as_posix()}", tone="ok"
+                )
+
+    work_cfg = cfg_path.parent / f".{stem}.minimax.pipeline.json"
+    dump_json_config(work_cfg, cfg)
+    _log_stderr_heading("写出中间配置")
+    _log_stderr_line(str(work_cfg.relative_to(vw)))
+
+    if skip_render:
+        _log_stderr_line("已跳过成片（--skip-render）")
+        return
+
+    render_py = SCRIPTS / "render" / "pipeline_07_render_video.py"
+    cmd = [sys.executable, str(render_py), str(work_cfg.relative_to(ROOT))]
+    _log_stderr_heading("调用 pipeline_07（成片渲染）")
+    _log_stderr_line(" ".join(cmd))
+    r = subprocess.run(cmd, cwd=str(ROOT))
+    if r.returncode != 0:
+        raise SystemExit(r.returncode)
+
+
+def run(
+    cfg_path: Path,
+    *,
+    skip_render: bool,
+    reuse_voice_id: str | None,
+    argv: list[str],
+) -> None:
+    cfg = load_json_config(cfg_path.resolve())
+    rb = truncate_scenes_at_render_break(cfg)
+    if rb:
+        print(rb, end="", file=sys.stderr)
+    scenes = cfg.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise SystemExit("配置中 scenes 为空")
+    merge_root_scene_title_defaults_into_scenes(cfg, scenes)
+
+    vw = video_work_root()
+    stem = cfg_path.stem
+    if bool(cfg.get("local_tts_debug", False)):
+        _run_local_tts_debug(cfg, cfg_path, scenes, vw, stem, skip_render, argv)
+        return
+
+    cache_on = minimax_cache_enabled(cfg, argv)
+    cache_root = minimax_cache_root(cfg, vw)
+
+    minimax_cfg = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
+    model = str(minimax_cfg.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
+    want_skip_clone = bool(minimax_cfg.get("skip_clone", False))
+
+    voice_id = (
+        (reuse_voice_id or "").strip()
+        or os.environ.get("MINIMAX_TTS_VOICE_ID", "").strip()
+        or str(minimax_cfg.get("voice_id") or "").strip()
+    )
+
+    ref_dir = vw / MINIMAX_VOICE_DIR
+    ref_dir.mkdir(parents=True, exist_ok=True)
+
+    if voice_id:
+        print(f"使用已有 voice_id（跳过 voice_clone）: {voice_id}", file=sys.stderr)
+    elif want_skip_clone:
+        raise SystemExit("minimax.skip_clone 为 true 时必须提供 minimax.voice_id、MINIMAX_TTS_VOICE_ID 或 --voice-id")
+    else:
+        first_sc = None
+        for _sc in scenes:
+            if isinstance(_sc, dict) and not scene_skips_render_continue(_sc):
+                first_sc = _sc
+                break
+        if first_sc is None:
+            raise SystemExit("全部分镜均为 render_continue，无法执行 voice_clone")
+        first_text = _clone_text_first_scene(first_sc)
+        if not first_text:
+            raise SystemExit("用于复刻的首个有效分镜无口播文案，无法执行 voice_clone")
+        clone_id = voice_clone_identity_for_cache(first_text)
+        cached_vid: str | None = None
+        if cache_on:
+            cached_vid = try_load_clone_voice_id(cache_root, clone_id)
+        if cached_vid:
+            voice_id = cached_vid
+            print(
+                f"复刻缓存命中（跳过 voice_clone）: voice_id={voice_id} → {cache_root / 'clone'}",
+                file=sys.stderr,
+            )
+        else:
+            voice_id = generated_clone_voice_id()
+            print(f"voice_clone 注册音色 voice_id={voice_id}（试听用首镜文案）…", file=sys.stderr)
+            body = voice_clone_body_for_demo(first_text, voice_id=voice_id)
+            resp = voice_clone(body)
+            print(json.dumps(resp, ensure_ascii=False, indent=2))
+            br = resp.get("base_resp") or {}
+            if int(br.get("status_code", -1)) != 0:
+                raise SystemExit("voice_clone 失败，中止")
+            if cache_on:
+                save_clone_cache(cache_root, clone_id, voice_id)
+            saved = save_clone_demo_audio(
+                resp,
+                body,
+                dest=ref_dir / f"{stem}_clone_demo.mp3",
+                no_save=False,
+            )
+            if saved:
+                print(f"已保存复刻试听: {saved.relative_to(vw)}", file=sys.stderr)
+
+    for i, sc in enumerate(scenes):
+        if not isinstance(sc, dict):
+            continue
+        if scene_skips_render_continue(sc):
+            print(
+                f"场景 {i}: render_continue，跳过本分镜 T2A 与 audio 写入",
+                file=sys.stderr,
+            )
+            continue
+        narration = _scene_narration(sc)
+        if not narration:
+            raise SystemExit(f"场景 {i} 缺少 text / tts_text")
+        rel = MINIMAX_VOICE_DIR / f"{stem}_s{i:03d}.mp3"
+        abs_mp3 = vw / rel
+        pair = _speak_before_pair(sc)
+        if pair:
+            title_text, body_text = pair
+            pause_sec = _pause_after_title_sec(sc)
+            ov_m = _resolve_scene_overlay_dict(sc)
+            gap_extra = pause_before_body_extra_sec(ov_m if isinstance(ov_m, dict) else None)
+            gap_total = pause_sec + gap_extra
+            rel_title = MINIMAX_VOICE_DIR / f"{stem}_s{i:03d}_title.mp3"
+            rel_body = MINIMAX_VOICE_DIR / f"{stem}_s{i:03d}_body.mp3"
+            abs_title = vw / rel_title
+            abs_body = vw / rel_body
+            tid_t = t2a_identity(title_text, voice_id, model)
+            tid_b = t2a_identity(body_text, voice_id, model)
+            if cache_on and try_skip_t2a(abs_title, tid_t):
+                print(
+                    f"T2A 缓存命中 场景 {i} 标题: {rel_title.as_posix()}",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"T2A 场景 {i} 标题: {len(title_text)} 字 → {rel_title.as_posix()}",
+                    file=sys.stderr,
+                )
+                t2a_v2_to_mp3(title_text, voice_id, abs_title, model=model)
+                if cache_on:
+                    save_t2a_sidecar(abs_title, tid_t)
+            if cache_on and try_skip_t2a(abs_body, tid_b):
+                print(
+                    f"T2A 缓存命中 场景 {i} 正文: {rel_body.as_posix()}",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"T2A 场景 {i} 正文: {len(body_text)} 字 → {rel_body.as_posix()}",
+                    file=sys.stderr,
+                )
+                t2a_v2_to_mp3(body_text, voice_id, abs_body, model=model)
+                if cache_on:
+                    save_t2a_sidecar(abs_body, tid_b)
+            sil = vw / MINIMAX_VOICE_DIR / f"_{stem}_gap_{i:03d}.mp3"
+            _make_silence_mp3(sil, gap_total)
+            title_dur = _ffprobe_duration_sec(abs_title)
+            body_dur = _ffprobe_duration_sec(abs_body)
+            _concat_mp3_files([abs_title, sil, abs_body], abs_mp3)
+            sc["_scene_title_audio_duration_sec"] = float(title_dur)
+            sc["_body_narration_duration_sec"] = float(body_dur)
+            sc["_scene_speech_intro_sec"] = float(title_dur + gap_total)
+            print(
+                f"场景 {i}: 标题 T2A + {gap_total:.2f}s 静音（含 pause_after_title {pause_sec:.2f}s"
+                + (f" + 额外 {gap_extra:.2f}s" if gap_extra > 1e-6 else "")
+                + f"）+ 正文 T2A → {rel.as_posix()}",
+                file=sys.stderr,
+            )
+        else:
+            _clear_minimax_title_meta(sc)
+            tid = t2a_identity(narration, voice_id, model)
+            if cache_on and try_skip_t2a(abs_mp3, tid):
+                print(
+                    f"T2A 缓存命中 场景 {i}: {rel.as_posix()}",
+                    file=sys.stderr,
+                )
+            else:
+                print(f"T2A 场景 {i}: {len(narration)} 字 → {rel.as_posix()}", file=sys.stderr)
+                t2a_v2_to_mp3(narration, voice_id, abs_mp3, model=model)
+                if cache_on:
+                    save_t2a_sidecar(abs_mp3, tid)
+        sc["audio"] = rel.as_posix()
+
+        if i < len(scenes) - 1:
+            br = sc.get("bridge_after")
+            btxt = _bridge_after_speech_text(br)
+            if isinstance(br, dict) and btxt:
+                rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}.mp3"
+                abs_br = vw / rel_br
+                tid_br = t2a_identity(btxt, voice_id, model)
+                if cache_on and try_skip_t2a(abs_br, tid_br):
+                    print(
+                        f"T2A 缓存命中 场景 {i} bridge_after: {rel_br.as_posix()}",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"T2A 场景 {i} bridge_after: {len(btxt)} 字 → {rel_br.as_posix()}",
+                        file=sys.stderr,
+                    )
+                    t2a_v2_to_mp3(btxt, voice_id, abs_br, model=model)
+                    if cache_on:
+                        save_t2a_sidecar(abs_br, tid_br)
+                br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
+
+    work_cfg = cfg_path.parent / f".{stem}.minimax.pipeline.json"
+    dump_json_config(work_cfg, cfg)
+    _log_stderr_heading("写出中间配置")
+    _log_stderr_line(str(work_cfg.relative_to(vw)))
+
+    if skip_render:
+        _log_stderr_line("已跳过成片（--skip-render）")
+        return
+
+    render_py = SCRIPTS / "render" / "pipeline_07_render_video.py"
+    cmd = [sys.executable, str(render_py), str(work_cfg.relative_to(ROOT))]
+    _log_stderr_heading("调用 pipeline_07（成片渲染）")
+    _log_stderr_line(" ".join(cmd))
+    r = subprocess.run(cmd, cwd=str(ROOT))
+    if r.returncode != 0:
+        raise SystemExit(r.returncode)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="MiniMax 复刻 + 分镜 T2A + 成片渲染")
+    ap.add_argument(
+        "config",
+        type=str,
+        help="分镜配置路径（如 scene/pipeline_yangyong_minimax_test.json5）",
+    )
+    ap.add_argument(
+        "--skip-render",
+        action="store_true",
+        help="只生成 audio 与中间 JSON，不调用 pipeline_07_render_video",
+    )
+    ap.add_argument(
+        "--voice-id",
+        type=str,
+        default=None,
+        help="跳过 voice_clone，直接使用该 voice_id 做 T2A",
+    )
+    ap.add_argument(
+        "--no-minimax-cache",
+        action="store_true",
+        help="不复用复刻/T2A 缓存，强制调用 API（等同 MINIMAX_VOICE_CACHE=0）",
+    )
+    ns = ap.parse_args()
+    p = Path(ns.config)
+    if not p.is_file():
+        raise SystemExit(f"找不到配置: {p.resolve()}")
+    run(p.resolve(), skip_render=ns.skip_render, reuse_voice_id=ns.voice_id, argv=sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()

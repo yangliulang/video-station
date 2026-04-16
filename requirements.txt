@@ -1,0 +1,6 @@
+# 解析 scene/pipeline_scene_template.json5（注释）等
+json5>=0.9.0
+# MiniMax HTTPS：补齐部分环境下缺失的 CA（与 MINIMAX_SSL_CA_BUNDLE 企业证书叠加）
+certifi>=2024.2.2
+# 热词纸条圆角 PNG（pipeline_07_render_video.append_hotwords_vf）
+pillow>=10.0.0

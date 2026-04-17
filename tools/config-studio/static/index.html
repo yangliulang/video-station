@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Config Studio · 阶段 A</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>Video Config Studio</h1>
+    <p class="sub">阶段 A：选模版、改常用参数、保存、跑渲染、预览成片（仅本机）</p>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>模版</h2>
+      <div class="row">
+        <select id="tplSelect"></select>
+        <button type="button" id="btnLoad">加载</button>
+      </div>
+      <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
+    </section>
+
+    <section class="card">
+      <h2>常用参数</h2>
+      <label>output_name <input type="text" id="output_name" placeholder="2026-04-17/主题/video.mp4" /></label>
+      <div class="row2">
+        <label><input type="checkbox" id="render_debug" /> render_debug（关缓存）</label>
+        <label><input type="checkbox" id="local_tts_debug" /> local_tts_debug</label>
+      </div>
+      <h3>画布</h3>
+      <div class="row3">
+        <label>宽 <input type="number" id="canvas_w" /></label>
+        <label>高 <input type="number" id="canvas_h" /></label>
+        <label>fps <input type="number" id="canvas_fps" /></label>
+      </div>
+      <h3>过渡</h3>
+      <div class="row3">
+        <label>crossfade_s <input type="number" step="0.01" id="xfade" /></label>
+        <label>gap_s <input type="number" step="0.01" id="gap" /></label>
+      </div>
+      <h3>渲染</h3>
+      <div class="row3">
+        <label>workers <input type="number" id="rw" min="1" /></label>
+        <label><input type="checkbox" id="rc_en" /> render.cache</label>
+      </div>
+      <h3>BGM</h3>
+      <div class="row2">
+        <label><input type="checkbox" id="bgm_en" /> bgm.enabled</label>
+      </div>
+      <label>global.path <input type="text" id="bgm_path" /></label>
+      <label>gain_db <input type="number" step="0.5" id="bgm_gain" /></label>
+      <h3>TTS（本地调试）</h3>
+      <label>tts.engine <input type="text" id="tts_eng" placeholder="edge_tts" /></label>
+
+      <div class="actions">
+        <button type="button" id="btnSave" class="primary">保存到文件</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>高级</h2>
+      <label>完整 JSON（只读展示；保存以左侧表单为准，不会从本框回写）</label>
+      <textarea id="rawJson" rows="14" readonly></textarea>
+    </section>
+
+    <section class="card wide">
+      <h2>渲染</h2>
+      <div class="row">
+        <button type="button" id="btnFull" class="primary">全流程 render_from_template（-y）</button>
+        <button type="button" id="btnP7">仅 pipeline_07</button>
+      </div>
+      <p class="hint">仅 pipeline_07 需已存在 <code>scene/.&lt;stem&gt;.minimax.pipeline.json</code></p>
+      <pre id="logBox" class="log"></pre>
+    </section>
+
+    <section class="card wide">
+      <h2>预览</h2>
+      <div class="row">
+        <label>相对 output/ 的路径 <input type="text" id="previewPath" class="grow" placeholder="2026-04-17/石油/video.mp4" /></label>
+        <button type="button" id="btnPreview">刷新播放器</button>
+      </div>
+      <video id="player" controls playsinline></video>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>API <code>/api/*</code> · 端口 8765</span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

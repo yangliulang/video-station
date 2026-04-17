@@ -1,0 +1,31 @@
+# Config Studio（阶段 A）
+
+本地 Web 控制台：选择 `scene/` 下 JSON5 模版、改常用根级参数、保存、一键跑 `render_from_template` 或 `pipeline_07`、预览 `output/` 成片。
+
+## 运行
+
+在 **`video-work` 根目录**：
+
+```bash
+pip install -r tools/config-studio/requirements.txt
+python3 tools/config-studio/server.py
+```
+
+浏览器打开：<http://127.0.0.1:8765>
+
+## 注意
+
+- **保存**使用 `json5` 序列化，会**去掉原文件中的注释**；请用 Git 管理或保留母版副本。
+- **仅 pipeline_07** 需已存在 `scene/.<stem>.minimax.pipeline.json`（先跑过全流程或 pipeline_06）。
+- 渲染子进程工作目录为 `video-work`，与你在终端手动执行脚本一致。
+
+## API（可选）
+
+- `GET /api/templates` — 列出 `scene/*.json5`
+- `GET /api/config?path=scene/xxx.json5`
+- `PUT /api/config` — body `{ "path", "config" }`
+- `POST /api/render` — `{ "template": "scene/xxx.json5", "mode": "full" | "pipeline07" }`
+- `GET /api/jobs/{id}` — 日志与退出码
+- `GET /api/preview?path=相对 output/` — 返回 mp4 流
+
+Git 分支：**`feature/config-studio-phase-a`**（在 **`video-work/` 仓库**根目录执行 `git branch`；本目录才是管线与子模块的 Git 根，不是上层 `workspace-yangsilang`）。

@@ -1,0 +1,4 @@
+# Config Studio · 阶段 A（本地调试控制台）
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+json5>=0.9.0

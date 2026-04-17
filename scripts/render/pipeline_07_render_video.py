@@ -194,6 +194,49 @@ def ffprobe_duration(path: Path) -> float:
     return float(p.stdout.strip())
 
 
+def _parse_r_frame_rate(s: str) -> float | None:
+    """解析 ffprobe 的 r_frame_rate（如 ``60/1``、``30000/1001``）为 float。"""
+    t = str(s).strip()
+    if not t or t in ("0/0", "N/A", "nan"):
+        return None
+    if "/" in t:
+        a, _, b = t.partition("/")
+        try:
+            x, y = float(a), float(b)
+            if y == 0:
+                return None
+            return x / y
+        except ValueError:
+            return None
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def ffprobe_video_r_frame_rate(path: Path) -> float | None:
+    """首个视频流的 ``r_frame_rate``；失败或无效时返回 ``None``。"""
+    cmd = [
+        ffprobe_bin(),
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=r_frame_rate",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    ]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    line = (p.stdout or "").strip().splitlines()
+    if not line:
+        return None
+    return _parse_r_frame_rate(line[0])
+
+
 def ffprobe_has_audio(path: Path) -> bool:
     cmd = [
         ffprobe_bin(),
@@ -9774,6 +9817,9 @@ def _append_background_visual_input(
     """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。
 
     仅视频底支持 media_playback_speed（setpts）；静图循环铺满时忽略倍速。
+
+    视频底：先 ``fps=源帧率:round=near`` 将解码流收成 CFR，再 ``setpts`` 变速，最后 ``scale/crop`` 后
+    ``fps=画布:round=near``。避免「先变速再硬拉 fps」导致重复/丢帧不均匀而产生顿挫感（尤其慢放、VFR 素材）。
     """
     if not background_is_video:
         cmd.extend(["-loop", "1", "-i", str(media_path)])
@@ -9784,6 +9830,11 @@ def _append_background_visual_input(
         cmd.extend(["-i", str(media_path)])
     parts: list[str] = []
     if background_is_video:
+        src_fr = ffprobe_video_r_frame_rate(media_path)
+        if src_fr is not None and src_fr > 1e-3:
+            # 不超过画布帧率，避免先无意义上采样；与画布对齐前的 CFR 基准
+            norm_fps = min(float(fps), max(1.0, float(src_fr)))
+            parts.append(f"fps={norm_fps:g}:round=near")
         spd = float(media_playback_speed)
         if not math.isfinite(spd) or spd <= 0:
             spd = 1.0
@@ -9795,7 +9846,7 @@ def _append_background_visual_input(
             f"scale={width}:{height}:force_original_aspect_ratio=increase",
             f"crop={width}:{height}",
             "setsar=1",
-            f"fps={fps}",
+            f"fps={fps}:round=near",
         ]
     )
     fc_parts.append(f"[0:v]{','.join(parts)}[{filter_out_label}]")

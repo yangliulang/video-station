@@ -122,8 +122,8 @@
     "enabled": true,
     "color": "#081018",
     "media": "material/brand/sence_loading.mp4",
-    // 底视频相对正常播放的倍速：>1 加快、<1 放慢（仅视频底；纯色/静图底忽略）。兼容键名 playback_speed
-    "media_playback_speed": 0.1
+    // 底视频倍速（仅视频底）：1.0=与原片一致；>1 更快，<1 更慢。勿写过小（如 0.1≈十分之一速，会像严重慢动作/卡顿）
+    "media_playback_speed": 0.3
   },
   // 可无 image/video：仅 mute_video、motion 等会并入无主素材的分镜；画面走上面的 background
   "default_assets": {
@@ -247,7 +247,7 @@
             "scale": 60
           },
           // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
-          "low_volume": "60%",
+          "low_volume": 0.6,
         },
         "hook_3": {
           "video": "material/brand/poster_video.mp4",

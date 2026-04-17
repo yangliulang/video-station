@@ -148,7 +148,7 @@
 
     <section class="card wide" id="scenesSection">
       <h2>分镜 <span class="tag">阶段 B</span></h2>
-      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。</p>
+      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。在口播框中<strong>选中</strong>与某条热词 <code>text</code>/<code>subtitle_match</code> 一致的短语后，点该分镜的<strong>编辑热词</strong>可改对应 <code>hotwords[]</code> 项。</p>
       <div class="row scene-actions">
         <button type="button" id="btnSceneAdd">＋ 末尾新增分镜</button>
         <button type="button" id="btnSceneDup">复制最后一镜</button>
@@ -216,6 +216,16 @@
   <footer class="foot">
     <span>API <code>/api/*</code> · 端口 8765</span>
   </footer>
+
+  <dialog id="hwDlg" class="hw-dlg">
+    <p id="hwDlgTitle" class="hw-dlg-title"></p>
+    <p class="hint">编辑保存后会写回该分镜的 <code>hotwords[]</code>；根对象，须为合法 JSON。</p>
+    <textarea id="hwDlgJson" class="jsonblk" rows="18" spellcheck="false"></textarea>
+    <div class="row hw-dlg-actions">
+      <button type="button" id="hwDlgCancel">取消</button>
+      <button type="button" id="hwDlgSave" class="primary">保存到本条热词</button>
+    </div>
+  </dialog>
 
   <script src="/app.js"></script>
 </body>

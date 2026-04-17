@@ -193,6 +193,10 @@ textarea.jsonblk {
   padding: 0.2rem 0.45rem;
   font-size: 0.75rem;
 }
+.scene-head .btn-hw {
+  color: #79c0ff;
+  border-color: #388bfd;
+}
 .scene-row textarea.scene-text {
   width: 100%;
   min-height: 5rem;
@@ -218,4 +222,34 @@ details.scene-bridge textarea {
   margin-top: 0.35rem;
   font-family: ui-monospace, monospace;
   font-size: 0.72rem;
+}
+
+dialog.hw-dlg {
+  max-width: min(640px, 96vw);
+  width: 100%;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  background: #161b22;
+  color: #e6edf3;
+  padding: 1rem 1.1rem;
+}
+dialog.hw-dlg::backdrop {
+  background: rgba(1, 4, 9, 0.72);
+}
+.hw-dlg-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #58a6ff;
+}
+.hw-dlg .hint {
+  margin-bottom: 0.5rem;
+}
+.hw-dlg #hwDlgJson {
+  width: 100%;
+  margin-top: 0.35rem;
+}
+.hw-dlg-actions {
+  margin-top: 0.75rem;
+  justify-content: flex-end;
 }

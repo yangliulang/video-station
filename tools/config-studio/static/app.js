@@ -46,26 +46,128 @@ function collectScenesFromDom() {
   if (!cfg) return;
   const rows = document.querySelectorAll("#sceneList .scene-row");
   const next = [];
-  rows.forEach((row) => {
-    const text = row.querySelector(".scene-text")?.value ?? "";
+  rows.forEach((row, idx) => {
+    const prev =
+      cfg.scenes &&
+      idx < cfg.scenes.length &&
+      typeof cfg.scenes[idx] === "object" &&
+      cfg.scenes[idx] !== null
+        ? { ...cfg.scenes[idx] }
+        : {};
+    const o = prev;
+    o.text = row.querySelector(".scene-text")?.value ?? "";
     const gapEl = row.querySelector(".scene-gap");
     const gap =
       gapEl && gapEl.value !== "" ? parseFloat(gapEl.value) : undefined;
     const rc = row.querySelector(".scene-rc")?.checked;
     const brRaw = row.querySelector(".scene-bridge-json")?.value?.trim();
-    const o = { text };
     if (gap !== undefined && !Number.isNaN(gap)) o.gap_after_sec = gap;
+    else delete o.gap_after_sec;
     if (rc) o.render_continue = true;
+    else delete o.render_continue;
     if (brRaw) {
       try {
         o.bridge_after = JSON.parse(brRaw);
       } catch (e) {
         throw new Error("bridge_after JSON 无效：" + (e && e.message));
       }
+    } else {
+      delete o.bridge_after;
     }
     next.push(o);
   });
   cfg.scenes = next;
+}
+
+/** 与管线 normalize_hotword_match_text 同思路：去空白、小写，便于选中与配置略有空格差时仍能匹配。 */
+function normHw(s) {
+  return String(s || "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function findHotwordIndex(hotwords, selected) {
+  if (!selected || !Array.isArray(hotwords)) return -1;
+  const s = selected.trim();
+  if (!s) return -1;
+  const n = normHw(s);
+  for (let j = 0; j < hotwords.length; j++) {
+    const hw = hotwords[j];
+    if (!hw || typeof hw !== "object") continue;
+    const sm = String(hw.subtitle_match != null ? hw.subtitle_match : "");
+    const tx = String(hw.text != null ? hw.text : "");
+    if (s === sm.trim() || s === tx.trim()) return j;
+    if (n && (n === normHw(sm) || n === normHw(tx))) return j;
+  }
+  return -1;
+}
+
+let hwEditSceneIdx = -1;
+let hwEditHotwordIdx = -1;
+
+function syncSceneTextFromRow(sceneIdx, rowEl) {
+  if (!cfg || !cfg.scenes[sceneIdx] || !rowEl) return;
+  const ta = rowEl.querySelector(".scene-text");
+  if (ta) cfg.scenes[sceneIdx].text = ta.value ?? "";
+}
+
+function openHotwordEditorFromRow(sceneIdx, rowEl) {
+  if (!cfg || !rowEl) return;
+  syncSceneTextFromRow(sceneIdx, rowEl);
+  const ta = rowEl.querySelector(".scene-text");
+  if (!ta) return;
+  const selected = (ta.value || "")
+    .slice(ta.selectionStart, ta.selectionEnd)
+    .trim();
+  const scene = cfg.scenes[sceneIdx];
+  const hotwords = scene && scene.hotwords;
+  if (!Array.isArray(hotwords) || hotwords.length === 0) {
+    alert(
+      "本分镜没有 hotwords 数组或为空。请先在「完整配置 JSON」或其它编辑器中添加 hotwords[]。"
+    );
+    return;
+  }
+  const j = findHotwordIndex(hotwords, selected);
+  if (j < 0) {
+    alert(
+      "未匹配到热词。请在口播框中选中与某条热词的 text 或 subtitle_match 一致的短语（可先精确复制配置里的字符串再粘贴选中）。"
+    );
+    return;
+  }
+  hwEditSceneIdx = sceneIdx;
+  hwEditHotwordIdx = j;
+  const item = hotwords[j];
+  const title = $("hwDlgTitle");
+  const jsonTa = $("hwDlgJson");
+  const dlg = $("hwDlg");
+  if (title) title.textContent = "分镜 #" + (sceneIdx + 1) + " · hotwords[" + j + "]";
+  if (jsonTa) jsonTa.value = JSON.stringify(item, null, 2);
+  if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+  else alert("当前浏览器不支持 dialog，请换用 Chrome / Edge / Safari 较新版本。");
+}
+
+function saveHotwordDialog() {
+  if (hwEditSceneIdx < 0 || hwEditHotwordIdx < 0) return;
+  const jsonTa = $("hwDlgJson");
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonTa ? jsonTa.value : "{}");
+  } catch (e) {
+    alert("JSON 无效：" + (e && e.message));
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    alert("热词条须为 JSON 对象");
+    return;
+  }
+  const sc = cfg.scenes[hwEditSceneIdx];
+  if (!sc) return;
+  if (!Array.isArray(sc.hotwords)) sc.hotwords = [];
+  sc.hotwords[hwEditHotwordIdx] = parsed;
+  const dlg = $("hwDlg");
+  if (dlg) dlg.close();
+  syncRawJsonFromCfg();
+  renderScenes();
 }
 
 function renderScenes() {
@@ -98,9 +200,16 @@ function renderScenes() {
     bDel.type = "button";
     bDel.className = "btn-mini btn-del";
     bDel.textContent = "删除";
+    const bHw = document.createElement("button");
+    bHw.type = "button";
+    bHw.className = "btn-mini btn-hw";
+    bHw.title =
+      "先在口播框中选中与热词 text/subtitle_match 一致的短语，再点此编辑该 hotwords[] 项";
+    bHw.textContent = "编辑热词";
     head.appendChild(bUp);
     head.appendChild(bDn);
     head.appendChild(bDel);
+    head.appendChild(bHw);
     const ta = document.createElement("textarea");
     ta.className = "scene-text";
     ta.value = sc.text != null ? String(sc.text) : "";
@@ -151,6 +260,7 @@ function renderScenes() {
     bUp.addEventListener("click", () => moveScene(i, -1));
     bDn.addEventListener("click", () => moveScene(i, 1));
     bDel.addEventListener("click", () => deleteScene(i));
+    bHw.addEventListener("click", () => openHotwordEditorFromRow(i, row));
   });
 }
 
@@ -739,6 +849,17 @@ function init() {
   if (btnPs) btnPs.addEventListener("click", () => savePreset().catch((e) => alert(e.message || e)));
   const btnPd = $("btnPresetDel");
   if (btnPd) btnPd.addEventListener("click", () => deletePreset().catch((e) => alert(e.message || e)));
+  const hwDlg = $("hwDlg");
+  if (hwDlg) {
+    hwDlg.addEventListener("close", () => {
+      hwEditSceneIdx = -1;
+      hwEditHotwordIdx = -1;
+    });
+  }
+  const hwCancel = $("hwDlgCancel");
+  if (hwCancel && hwDlg) hwCancel.addEventListener("click", () => hwDlg.close());
+  const hwSave = $("hwDlgSave");
+  if (hwSave) hwSave.addEventListener("click", () => saveHotwordDialog());
 }
 
 init();

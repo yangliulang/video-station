@@ -10,6 +10,7 @@ Config Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import threading
 import uuid
@@ -101,6 +102,12 @@ class RenderBody(BaseModel):
     extra_args: list[str] = Field(default_factory=list)
 
 
+class DuplicateBody(BaseModel):
+    source_path: str = Field(..., description="已存在的 scene 下模版")
+    target_path: str = Field(..., description="新路径，如 scene/新稿.json5")
+    overwrite: bool = Field(False, description="目标已存在时是否覆盖")
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "video_work": str(VIDEO_WORK)}
@@ -165,6 +172,24 @@ def patch_config(path: str, patch: dict[str, Any]) -> dict[str, Any]:
     text = json5.dumps(merged, indent=2, ensure_ascii=False)
     p.write_text(text + "\n", encoding="utf-8")
     return {"ok": True, "path": path}
+
+
+@app.post("/api/duplicate")
+def duplicate_template(body: DuplicateBody) -> dict[str, Any]:
+    """复制模版文件（字节级复制，可暂时保留源文件中的注释直至在 UI 中保存）。"""
+    src = safe_scene_config_path(body.source_path)
+    dst = safe_scene_config_path(body.target_path)
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="源文件不存在")
+    if dst.exists() and not body.overwrite:
+        raise HTTPException(
+            status_code=409,
+            detail="目标已存在，若需覆盖请设 overwrite=true",
+        )
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    rel = dst.relative_to(VIDEO_WORK).as_posix()
+    return {"ok": True, "path": rel}
 
 
 def _pipeline07_intermediate_path(template_rel: str) -> str:

@@ -8,6 +8,13 @@
 - **↑ / ↓** 调整顺序，**删除** 去掉该镜；**末尾新增**、**复制最后一镜** 快速加镜。
 - 保存时写入完整 `scenes`；`bridge_after` 须为合法 JSON。
 
+## 阶段 C（模版库与扩展表单）
+
+- **另存为新模版**：`POST /api/duplicate` 字节复制当前已加载路径到 `scene/新文件.json5`（可选覆盖），再自动加载新文件。
+- **表单**：`subtitles`（含 bridge 字幕样式）、`disclaimer`、`global_brand`、根级 `preview`、根级 `minimax`（含 cache.enabled）。
+- **JSON 扩展块**：`hotwords_defaults`、`hooks_defaults`、`scene_title_defaults`、`default_assets` — 文本框内为 JSON 对象，留空则保存时不写该键。
+- **完整 JSON**：可编辑，**应用 JSON** 用标准 `JSON.parse` 覆盖内存配置并刷新表单；管线文件仍以 **保存** 写盘为准。
+
 ## 运行
 
 在 **`video-work` 根目录**：

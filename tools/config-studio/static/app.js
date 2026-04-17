@@ -186,6 +186,26 @@ function dupLastScene() {
   renderScenes();
 }
 
+function mergeJsonObjTextarea(id, key) {
+  const el = $(id);
+  if (!el) return;
+  const t = el.value.trim();
+  if (!t) {
+    delete cfg[key];
+    return;
+  }
+  let v;
+  try {
+    v = JSON.parse(t);
+  } catch (e) {
+    throw new Error(key + ": " + (e && e.message));
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) {
+    throw new Error(key + " 须为 JSON 对象");
+  }
+  cfg[key] = v;
+}
+
 function formToConfig() {
   if (!cfg) cfg = {};
   collectScenesFromDom();
@@ -214,7 +234,72 @@ function formToConfig() {
   if (te) cfg.tts.engine = te;
   else delete cfg.tts.engine;
   if (cfg.tts && Object.keys(cfg.tts).length === 0) delete cfg.tts;
+
+  cfg.subtitles = Object.assign({}, cfg.subtitles || {}, {
+    font_name: $("st_fn").value.trim(),
+    font_size: parseInt($("st_fs").value, 10) || 48,
+    margin_v: parseInt($("st_mv").value, 10) || 20,
+    side_margin: parseInt($("st_sm").value, 10) || 96,
+    italic: $("st_it").checked,
+    strip_punctuation: $("st_sp").checked,
+    min_display_units: parseFloat($("st_mu").value) || 10,
+    bridge_font_name: $("st_bfn").value.trim(),
+    bridge_font_size: parseInt($("st_bfs").value, 10) || 40,
+    bridge_margin_v: parseInt($("st_bmv").value, 10) || 110,
+    bridge_italic: $("st_bit").checked,
+    bridge_underline: $("st_bu").checked,
+  });
+
+  cfg.disclaimer = Object.assign({}, cfg.disclaimer || {}, {
+    enabled: $("dis_en").checked,
+    text: $("dis_tx").value,
+    font_size: parseInt($("dis_fs").value, 10) || 16,
+  });
+
+  const gbop = $("gb_op").value.trim();
+  cfg.global_brand = Object.assign({}, cfg.global_brand || {}, {
+    enabled: $("gb_en").checked,
+    image: $("gb_img").value.trim(),
+    scale: parseFloat($("gb_sc").value) || 0.1,
+    opacity: gbop === "" ? 1 : parseFloat(gbop),
+    margin_h: parseInt($("gb_mh").value, 10) || 20,
+    margin_v: parseInt($("gb_mv").value, 10) || 22,
+  });
+
+  cfg.preview = Object.assign({}, cfg.preview || {}, {
+    enabled: $("pv_en").checked,
+    image: $("pv_img").value.trim(),
+    first_frame: $("pv_ff").checked,
+    last_frame: $("pv_lf").checked,
+    embed_in_mp4: $("pv_em").checked,
+    filename_suffix: $("pv_suf").value.trim() || "_poster",
+  });
+
+  cfg.minimax = Object.assign({}, cfg.minimax || {}, {
+    model: $("mm_mo").value.trim(),
+    speed: parseFloat($("mm_sp").value) || 1,
+    emotion: $("mm_em").value.trim() || "happy",
+    cache: Object.assign({}, (cfg.minimax && cfg.minimax.cache) || {}, {
+      enabled: $("mm_ce").checked,
+    }),
+  });
+
+  mergeJsonObjTextarea("j_hw", "hotwords_defaults");
+  mergeJsonObjTextarea("j_hk", "hooks_defaults");
+  mergeJsonObjTextarea("j_st", "scene_title_defaults");
+  mergeJsonObjTextarea("j_da", "default_assets");
+
   return cfg;
+}
+
+function fillJsonTa(id, obj) {
+  const el = $(id);
+  if (!el) return;
+  if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+    el.value = JSON.stringify(obj, null, 2);
+  } else {
+    el.value = "";
+  }
 }
 
 function configToForm(c) {
@@ -237,6 +322,59 @@ function configToForm(c) {
   $("bgm_gain").value =
     bgm.global && bgm.global.gain_db !== undefined ? bgm.global.gain_db : "";
   $("tts_eng").value = (c.tts && c.tts.engine) || "";
+
+  const sub = c.subtitles || {};
+  $("st_fn").value = sub.font_name || "";
+  $("st_fs").value = sub.font_size ?? "";
+  $("st_mv").value = sub.margin_v ?? "";
+  $("st_sm").value = sub.side_margin ?? "";
+  $("st_it").checked = !!sub.italic;
+  $("st_sp").checked = sub.strip_punctuation !== false;
+  $("st_mu").value = sub.min_display_units ?? "";
+  $("st_bfn").value = sub.bridge_font_name || "";
+  $("st_bfs").value = sub.bridge_font_size ?? "";
+  $("st_bmv").value = sub.bridge_margin_v ?? "";
+  $("st_bit").checked = !!sub.bridge_italic;
+  $("st_bu").checked = !!sub.bridge_underline;
+
+  const dis = c.disclaimer || {};
+  $("dis_en").checked = dis.enabled !== false;
+  $("dis_tx").value = dis.text || "";
+  $("dis_fs").value = dis.font_size ?? "";
+
+  const gb = c.global_brand || {};
+  $("gb_en").checked = gb.enabled !== false;
+  $("gb_img").value = gb.image || "";
+  $("gb_sc").value = gb.scale ?? "";
+  $("gb_op").value = gb.opacity ?? "";
+  $("gb_mh").value = gb.margin_h ?? "";
+  $("gb_mv").value = gb.margin_v ?? "";
+
+  const pv = c.preview || {};
+  $("pv_en").checked = pv.enabled !== false;
+  $("pv_img").value = pv.image || "";
+  $("pv_ff").checked = pv.first_frame !== false;
+  $("pv_lf").checked = pv.last_frame !== false;
+  $("pv_em").checked = !!pv.embed_in_mp4;
+  $("pv_suf").value = pv.filename_suffix || "";
+
+  const mm = c.minimax || {};
+  $("mm_mo").value = mm.model || "";
+  $("mm_sp").value = mm.speed ?? "";
+  $("mm_em").value = mm.emotion || "";
+  const mmc = mm.cache || {};
+  $("mm_ce").checked = mmc.enabled !== false;
+
+  fillJsonTa("j_hw", c.hotwords_defaults);
+  fillJsonTa("j_hk", c.hooks_defaults);
+  fillJsonTa("j_st", c.scene_title_defaults);
+  fillJsonTa("j_da", c.default_assets);
+}
+
+function syncRawJsonFromCfg() {
+  if ($("rawJson") && cfg) {
+    $("rawJson").value = JSON.stringify(cfg, null, 2);
+  }
 }
 
 async function refreshTemplates() {
@@ -259,7 +397,7 @@ async function loadTemplate() {
   cfg = data.config;
   configToForm(cfg);
   renderScenes();
-  $("rawJson").value = JSON.stringify(cfg, null, 2);
+  syncRawJsonFromCfg();
   const on = (cfg && cfg.output_name) || "";
   $("previewPath").value = on;
   setPlayerSrc(on);
@@ -291,7 +429,7 @@ async function save() {
     method: "PUT",
     body: JSON.stringify({ path: currentPath, config: cfg }),
   });
-  $("rawJson").value = JSON.stringify(cfg, null, 2);
+  syncRawJsonFromCfg();
   alert("已保存：" + currentPath);
 }
 
@@ -319,6 +457,62 @@ async function pollJob(jobId) {
   };
   await tick();
   pollTimer = setInterval(tick, 800);
+}
+
+async function duplicateTemplate() {
+  const target = $("dupTarget").value.trim();
+  if (!currentPath) {
+    alert("请先加载模版");
+    return;
+  }
+  if (!target) {
+    alert("请填写目标路径，如 scene/新选题.json5");
+    return;
+  }
+  try {
+    await api("/api/duplicate", {
+      method: "POST",
+      body: JSON.stringify({
+        source_path: currentPath,
+        target_path: target,
+        overwrite: $("dupOverwrite").checked,
+      }),
+    });
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  await refreshTemplates();
+  $("tplSelect").value = target;
+  await loadTemplate();
+  alert("已复制并加载：" + target);
+}
+
+function applyRawJson() {
+  let parsed;
+  try {
+    parsed = JSON.parse($("rawJson").value);
+  } catch (e) {
+    alert("JSON 解析失败：" + (e && e.message));
+    return;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    alert("根须为 JSON 对象");
+    return;
+  }
+  cfg = parsed;
+  configToForm(cfg);
+  renderScenes();
+  syncRawJsonFromCfg();
+}
+
+function fmtRawJson() {
+  try {
+    const o = JSON.parse($("rawJson").value);
+    $("rawJson").value = JSON.stringify(o, null, 2);
+  } catch (e) {
+    alert("格式化失败：" + (e && e.message));
+  }
 }
 
 async function runRender(mode) {
@@ -355,6 +549,16 @@ function init() {
   const dupBtn = $("btnSceneDup");
   if (addBtn) addBtn.addEventListener("click", addScene);
   if (dupBtn) dupBtn.addEventListener("click", dupLastScene);
+  const btnDup = $("btnDup");
+  if (btnDup) {
+    btnDup.addEventListener("click", () =>
+      duplicateTemplate().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnAj = $("btnApplyJson");
+  if (btnAj) btnAj.addEventListener("click", applyRawJson);
+  const btnFj = $("btnFmtJson");
+  if (btnFj) btnFj.addEventListener("click", fmtRawJson);
 }
 
 init();

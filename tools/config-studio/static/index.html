@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Config Studio · A / B</title>
+  <title>Config Studio · A–C</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="top">
     <h1>Video Config Studio</h1>
-    <p class="sub">阶段 A：常用参数与渲染预览 · 阶段 B：分镜增删改排序、bridge_after JSON（仅本机）</p>
+    <p class="sub">A 常用参数 · B 分镜 · C 模版另存、字幕/免责/角标/preview/MiniMax、JSON 扩展与整份编辑（仅本机）</p>
   </header>
 
   <main class="grid">
@@ -20,6 +20,13 @@
         <button type="button" id="btnLoad">加载</button>
       </div>
       <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
+      <h3 class="h3c">另存为新模版 <span class="tag c">C</span></h3>
+      <p class="hint">字节复制当前已加载文件到下列路径，然后自动加载新文件（便于从母版派生选题）。</p>
+      <label>目标路径 <input type="text" id="dupTarget" placeholder="scene/新选题.json5" /></label>
+      <div class="row2">
+        <label><input type="checkbox" id="dupOverwrite" /> 覆盖已存在文件</label>
+        <button type="button" id="btnDup">复制并打开</button>
+      </div>
     </section>
 
     <section class="card">
@@ -59,6 +66,86 @@
       </div>
     </section>
 
+    <section class="card wide">
+      <h2>字幕 <span class="tag c">C</span></h2>
+      <div class="row3">
+        <label>font_name <input type="text" id="st_fn" /></label>
+        <label>font_size <input type="number" id="st_fs" /></label>
+        <label>margin_v <input type="number" id="st_mv" /></label>
+      </div>
+      <div class="row3">
+        <label>side_margin <input type="number" id="st_sm" /></label>
+        <label><input type="checkbox" id="st_it" /> italic</label>
+        <label><input type="checkbox" id="st_sp" /> strip_punctuation</label>
+        <label>min_display_units <input type="number" id="st_mu" /></label>
+      </div>
+      <h3>过渡段字幕（bridge）</h3>
+      <div class="row3">
+        <label>bridge_font_name <input type="text" id="st_bfn" /></label>
+        <label>bridge_font_size <input type="number" id="st_bfs" /></label>
+        <label>bridge_margin_v <input type="number" id="st_bmv" /></label>
+      </div>
+      <div class="row2">
+        <label><input type="checkbox" id="st_bit" /> bridge_italic</label>
+        <label><input type="checkbox" id="st_bu" /> bridge_underline</label>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>免责与角标 <span class="tag c">C</span></h2>
+      <h3>disclaimer</h3>
+      <div class="row2">
+        <label><input type="checkbox" id="dis_en" /> enabled</label>
+        <label>font_size <input type="number" id="dis_fs" /></label>
+      </div>
+      <label>text <textarea id="dis_tx" rows="2"></textarea></label>
+      <h3>global_brand</h3>
+      <div class="row2">
+        <label><input type="checkbox" id="gb_en" /> enabled</label>
+      </div>
+      <label>image <input type="text" id="gb_img" placeholder="brand/poster_video.mp4" /></label>
+      <div class="row3">
+        <label>scale <input type="number" step="0.001" id="gb_sc" /></label>
+        <label>opacity <input type="number" step="0.01" id="gb_op" /></label>
+        <label>margin_h <input type="number" id="gb_mh" /></label>
+        <label>margin_v <input type="number" id="gb_mv" /></label>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>根级 preview（封面 / 嵌入 MP4）<span class="tag c">C</span></h2>
+      <p class="hint">与下方「成片播放器」不同：此处为模版里 <code>preview.*</code> 字段。</p>
+      <div class="row2">
+        <label><input type="checkbox" id="pv_en" /> enabled</label>
+      </div>
+      <label>image <input type="text" id="pv_img" /></label>
+      <div class="row2">
+        <label><input type="checkbox" id="pv_ff" /> first_frame</label>
+        <label><input type="checkbox" id="pv_lf" /> last_frame</label>
+        <label><input type="checkbox" id="pv_em" /> embed_in_mp4</label>
+      </div>
+      <label>filename_suffix <input type="text" id="pv_suf" /></label>
+    </section>
+
+    <section class="card wide">
+      <h2>MiniMax <span class="tag c">C</span></h2>
+      <div class="row3">
+        <label>model <input type="text" id="mm_mo" /></label>
+        <label>speed <input type="number" step="0.01" id="mm_sp" /></label>
+        <label>emotion <input type="text" id="mm_em" /></label>
+      </div>
+      <label><input type="checkbox" id="mm_ce" /> minimax.cache.enabled</label>
+    </section>
+
+    <section class="card wide">
+      <h2>JSON 扩展块 <span class="tag c">C</span></h2>
+      <p class="hint">须为合法 JSON 对象；留空表示不写该键。保存时与表单合并写入。</p>
+      <label>hotwords_defaults <textarea id="j_hw" class="jsonblk" rows="5" placeholder="{ }"></textarea></label>
+      <label>hooks_defaults <textarea id="j_hk" class="jsonblk" rows="5"></textarea></label>
+      <label>scene_title_defaults <textarea id="j_st" class="jsonblk" rows="5"></textarea></label>
+      <label>default_assets <textarea id="j_da" class="jsonblk" rows="4"></textarea></label>
+    </section>
+
     <section class="card wide" id="scenesSection">
       <h2>分镜 <span class="tag">阶段 B</span></h2>
       <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。</p>
@@ -69,10 +156,14 @@
       <div id="sceneList" class="scene-list"></div>
     </section>
 
-    <section class="card">
-      <h2>高级</h2>
-      <label>完整 JSON（只读展示；保存以左侧表单为准，不会从本框回写）</label>
-      <textarea id="rawJson" rows="14" readonly></textarea>
+    <section class="card wide">
+      <h2>完整配置 JSON <span class="tag c">C</span></h2>
+      <p class="hint">可手改；点「应用 JSON」会覆盖内存中的配置并刷新各表单（须为<strong>标准 JSON</strong>，非 JSON5）。保存仍点「保存到文件」。</p>
+      <div class="row">
+        <button type="button" id="btnApplyJson">应用 JSON</button>
+        <button type="button" id="btnFmtJson">格式化</button>
+      </div>
+      <textarea id="rawJson" rows="16" spellcheck="false"></textarea>
     </section>
 
     <section class="card wide">
@@ -86,7 +177,7 @@
     </section>
 
     <section class="card wide">
-      <h2>预览</h2>
+      <h2>成片播放器</h2>
       <div class="row">
         <label>相对 output/ 的路径 <input type="text" id="previewPath" class="grow" placeholder="2026-04-17/石油/video.mp4" /></label>
         <button type="button" id="btnPreview">刷新播放器</button>

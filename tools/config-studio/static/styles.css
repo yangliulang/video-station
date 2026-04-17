@@ -119,6 +119,26 @@ video#player {
   color: #3fb950;
   vertical-align: middle;
 }
+.tag.c {
+  color: #d2a8ff;
+}
+.h3c {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.9rem;
+  color: #8b949e;
+  font-weight: 600;
+}
+textarea.jsonblk {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  margin-top: 0.25rem;
+  background: #0d1117;
+  color: #e6edf3;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  padding: 0.45rem;
+}
 .scene-actions {
   margin-bottom: 0.75rem;
 }

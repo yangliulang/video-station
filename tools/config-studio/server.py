@@ -9,7 +9,10 @@ Config Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触
 """
 from __future__ import annotations
 
+import difflib
+import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -26,6 +29,8 @@ from pydantic import BaseModel, Field
 
 HERE = Path(__file__).resolve().parent
 VIDEO_WORK = HERE.parent.parent
+PRESETS_DIR = HERE / "presets"
+MAX_DIFF_LINES = 4500
 
 
 def _within_dir(path: Path, root: Path) -> bool:
@@ -62,6 +67,55 @@ def safe_output_video_path(rel: str) -> Path:
     if p.suffix.lower() not in (".mp4", ".webm", ".mov", ".mkv"):
         raise HTTPException(status_code=400, detail="不支持的预览类型")
     return p
+
+
+def _ensure_presets_dir() -> None:
+    PRESETS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def safe_preset_stem(name: str) -> str:
+    name = name.strip()
+    if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", name):
+        raise HTTPException(
+            status_code=400,
+            detail="预设名须为字母数字开头，可含 -/_，长度 1–64",
+        )
+    return name
+
+
+def validate_config_dict(c: Any) -> dict[str, Any]:
+    """返回 { ok, errors[], warnings[] }，供保存前自检。"""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(c, dict):
+        errors.append("根须为 JSON 对象")
+        return {"ok": False, "errors": errors, "warnings": warnings}
+    scenes = c.get("scenes")
+    if not isinstance(scenes, list) or len(scenes) == 0:
+        errors.append("scenes 须为非空数组")
+    else:
+        for i, sc in enumerate(scenes):
+            if not isinstance(sc, dict):
+                errors.append(f"scenes[{i}] 须为对象")
+                continue
+            br = sc.get("bridge_after")
+            if br is not None and not isinstance(br, (dict, list)):
+                errors.append(f"scenes[{i}].bridge_after 须为对象或数组")
+    on = c.get("output_name")
+    if on is None or not str(on).strip():
+        warnings.append("output_name 为空，成片与播放器路径可能未设置")
+    for key in (
+        "hotwords_defaults",
+        "hooks_defaults",
+        "scene_title_defaults",
+        "default_assets",
+    ):
+        v = c.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, dict):
+            errors.append(f"{key} 须为 JSON 对象")
+    return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
 
 
 def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -106,6 +160,20 @@ class DuplicateBody(BaseModel):
     source_path: str = Field(..., description="已存在的 scene 下模版")
     target_path: str = Field(..., description="新路径，如 scene/新稿.json5")
     overwrite: bool = Field(False, description="目标已存在时是否覆盖")
+
+
+class ValidateBody(BaseModel):
+    config: dict[str, Any]
+
+
+class DiffDiskBody(BaseModel):
+    path: str = Field(..., description="scene 下模版路径")
+    config: dict[str, Any]
+
+
+class PresetPutBody(BaseModel):
+    name: str = Field(..., description="预设文件名（不含 .json）")
+    config: dict[str, Any] = Field(..., description="写入预设的 JSON 对象")
 
 
 @app.get("/api/health")
@@ -172,6 +240,102 @@ def patch_config(path: str, patch: dict[str, Any]) -> dict[str, Any]:
     text = json5.dumps(merged, indent=2, ensure_ascii=False)
     p.write_text(text + "\n", encoding="utf-8")
     return {"ok": True, "path": path}
+
+
+@app.post("/api/validate")
+def post_validate(body: ValidateBody) -> dict[str, Any]:
+    """检查配置结构（保存 / 渲染前的轻量校验）。"""
+    r = validate_config_dict(body.config)
+    return r
+
+
+@app.post("/api/diff-disk")
+def post_diff_disk(body: DiffDiskBody) -> dict[str, Any]:
+    """将内存中的 config 与磁盘上已保存文件做 unified diff（规范化 JSON 后逐行对比）。"""
+    p = safe_scene_config_path(body.path)
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="磁盘文件不存在")
+    try:
+        disk_obj = json5.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"磁盘文件解析失败: {e}") from e
+    if not isinstance(disk_obj, dict):
+        raise HTTPException(status_code=400, detail="磁盘根须为对象")
+    editor_obj = body.config
+    if not isinstance(editor_obj, dict):
+        raise HTTPException(status_code=400, detail="内存配置根须为对象")
+
+    text_a = json.dumps(disk_obj, ensure_ascii=False, indent=2, sort_keys=True)
+    text_b = json.dumps(editor_obj, ensure_ascii=False, indent=2, sort_keys=True)
+    diff_lines = list(
+        difflib.unified_diff(
+            text_a.splitlines(),
+            text_b.splitlines(),
+            fromfile="disk/" + body.path,
+            tofile="editor/memory",
+            lineterm="",
+        )
+    )
+    total = len(diff_lines)
+    joined = "\n".join(diff_lines) + ("\n" if diff_lines else "")
+    if total > MAX_DIFF_LINES:
+        head = "\n".join(diff_lines[:MAX_DIFF_LINES]) + "\n"
+        diff_text = head + f"... [已截断，共 {total} 行，可在本地用 diff 工具完整对比]\n"
+    else:
+        diff_text = joined
+    same = disk_obj == editor_obj
+    return {"same": same, "diff": diff_text, "line_count": total}
+
+
+@app.get("/api/presets")
+def list_presets() -> dict[str, list[dict[str, Any]]]:
+    _ensure_presets_dir()
+    out: list[dict[str, Any]] = []
+    for p in sorted(PRESETS_DIR.glob("*.json")):
+        st = p.stat()
+        out.append(
+            {
+                "name": p.stem,
+                "bytes": st.st_size,
+                "mtime": int(st.st_mtime),
+            }
+        )
+    return {"presets": out}
+
+
+@app.get("/api/preset/{name}")
+def get_preset(name: str) -> JSONResponse:
+    stem = safe_preset_stem(name)
+    fp = PRESETS_DIR / f"{stem}.json"
+    if not fp.is_file():
+        raise HTTPException(status_code=404, detail="预设不存在")
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"预设 JSON 无效: {e}") from e
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="预设根须为对象")
+    return JSONResponse(content=data)
+
+
+@app.put("/api/preset")
+def put_preset(body: PresetPutBody) -> dict[str, Any]:
+    _ensure_presets_dir()
+    stem = safe_preset_stem(body.name)
+    fp = PRESETS_DIR / f"{stem}.json"
+    text = json.dumps(body.config, indent=2, ensure_ascii=False) + "\n"
+    fp.write_text(text, encoding="utf-8")
+    return {"ok": True, "name": stem, "path": fp.relative_to(HERE).as_posix()}
+
+
+@app.delete("/api/preset/{name}")
+def delete_preset(name: str) -> dict[str, Any]:
+    stem = safe_preset_stem(name)
+    fp = PRESETS_DIR / f"{stem}.json"
+    if not fp.is_file():
+        raise HTTPException(status_code=404, detail="预设不存在")
+    fp.unlink()
+    return {"ok": True, "name": stem}
 
 
 @app.post("/api/duplicate")

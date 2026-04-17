@@ -122,6 +122,28 @@ video#player {
 .tag.c {
   color: #d2a8ff;
 }
+.tag.d {
+  color: #79c0ff;
+}
+.val-box,
+.diff-box {
+  min-height: 3rem;
+  max-height: 240px;
+  overflow: auto;
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-box {
+  max-height: 320px;
+  color: #c9d1d9;
+}
 .h3c {
   margin: 0.75rem 0 0.35rem;
   font-size: 0.9rem;

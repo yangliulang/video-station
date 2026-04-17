@@ -3,6 +3,31 @@ const $ = (id) => document.getElementById(id);
 let currentPath = "";
 let cfg = null;
 
+/** 深度合并对象；数组与标量由 patch 覆盖整项。 */
+function deepMerge(base, patch) {
+  const b =
+    base && typeof base === "object" && !Array.isArray(base) ? base : {};
+  const out = { ...b };
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return out;
+  for (const k of Object.keys(patch)) {
+    const v = patch[k];
+    const cur = out[k];
+    if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      cur &&
+      typeof cur === "object" &&
+      !Array.isArray(cur)
+    ) {
+      out[k] = deepMerge(cur, v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 async function api(path, opt = {}) {
   const r = await fetch(path, {
     headers: { "Content-Type": "application/json", ...opt.headers },
@@ -377,6 +402,27 @@ function syncRawJsonFromCfg() {
   }
 }
 
+async function refreshPresets() {
+  const { presets } = await api("/api/presets");
+  const sel = $("presetSelect");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = "";
+  const ph = document.createElement("option");
+  ph.value = "";
+  ph.textContent = "— 选择 —";
+  sel.appendChild(ph);
+  for (const p of presets) {
+    const o = document.createElement("option");
+    o.value = p.name;
+    o.textContent = p.name + " (" + p.bytes + " B)";
+    sel.appendChild(o);
+  }
+  if (prev && [...sel.options].some((opt) => opt.value === prev)) {
+    sel.value = prev;
+  }
+}
+
 async function refreshTemplates() {
   const { templates } = await api("/api/templates");
   const sel = $("tplSelect");
@@ -515,6 +561,129 @@ function fmtRawJson() {
   }
 }
 
+async function runValidate() {
+  if (!cfg) {
+    alert("请先加载模版");
+    return;
+  }
+  const box = $("valBox");
+  try {
+    formToConfig();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  try {
+    const r = await api("/api/validate", {
+      method: "POST",
+      body: JSON.stringify({ config: cfg }),
+    });
+    let t = "";
+    if (r.ok) t += "✓ 校验通过\n";
+    else t += "✗ 存在问题\n";
+    if (r.errors && r.errors.length) {
+      t += "\n错误：\n" + r.errors.map((x) => "  - " + x).join("\n");
+    }
+    if (r.warnings && r.warnings.length) {
+      t += "\n提示：\n" + r.warnings.map((x) => "  - " + x).join("\n");
+    }
+    if (box) box.textContent = t;
+  } catch (e) {
+    if (box) box.textContent = String(e.message || e);
+  }
+}
+
+async function runDiffDisk() {
+  if (!currentPath) {
+    alert("请先加载模版");
+    return;
+  }
+  const box = $("diffBox");
+  try {
+    formToConfig();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  try {
+    const r = await api("/api/diff-disk", {
+      method: "POST",
+      body: JSON.stringify({ path: currentPath, config: cfg }),
+    });
+    if (box) {
+      box.textContent = r.same
+        ? "（与磁盘已保存内容一致，规范化 JSON 后无差异）"
+        : r.diff || "";
+    }
+  } catch (e) {
+    if (box) box.textContent = String(e.message || e);
+  }
+}
+
+async function applyPreset() {
+  const name = $("presetSelect") && $("presetSelect").value;
+  if (!name) {
+    alert("请选择预设");
+    return;
+  }
+  try {
+    formToConfig();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  try {
+    const patch = await api("/api/preset/" + encodeURIComponent(name));
+    cfg = deepMerge(cfg, patch);
+    configToForm(cfg);
+    renderScenes();
+    syncRawJsonFromCfg();
+  } catch (e) {
+    alert(e.message || e);
+  }
+}
+
+async function savePreset() {
+  const name = ($("presetName") && $("presetName").value.trim()) || "";
+  if (!name) {
+    alert("请填写预设名（字母数字开头，可含 -/_）");
+    return;
+  }
+  try {
+    formToConfig();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  try {
+    await api("/api/preset", {
+      method: "PUT",
+      body: JSON.stringify({ name, config: cfg }),
+    });
+    if ($("presetName")) $("presetName").value = "";
+    await refreshPresets();
+    if ($("presetSelect")) $("presetSelect").value = name;
+    alert("已保存预设：" + name);
+  } catch (e) {
+    alert(e.message || e);
+  }
+}
+
+async function deletePreset() {
+  const name = $("presetSelect") && $("presetSelect").value;
+  if (!name) {
+    alert("请选择要删除的预设");
+    return;
+  }
+  if (!confirm("确定删除预设「" + name + "」？")) return;
+  try {
+    await api("/api/preset/" + encodeURIComponent(name), { method: "DELETE" });
+    await refreshPresets();
+  } catch (e) {
+    alert(e.message || e);
+  }
+}
+
 async function runRender(mode) {
   if (!currentPath) {
     alert("请先加载模版");
@@ -530,6 +699,7 @@ async function runRender(mode) {
 
 function init() {
   refreshTemplates().catch((e) => alert("加载模版列表失败: " + e));
+  refreshPresets().catch((e) => alert("加载预设列表失败: " + e));
   $("btnLoad").addEventListener("click", () =>
     loadTemplate().catch((e) => alert(e.message || e))
   );
@@ -559,6 +729,16 @@ function init() {
   if (btnAj) btnAj.addEventListener("click", applyRawJson);
   const btnFj = $("btnFmtJson");
   if (btnFj) btnFj.addEventListener("click", fmtRawJson);
+  const btnV = $("btnValidate");
+  if (btnV) btnV.addEventListener("click", () => runValidate().catch((e) => alert(e.message || e)));
+  const btnD = $("btnDiffDisk");
+  if (btnD) btnD.addEventListener("click", () => runDiffDisk().catch((e) => alert(e.message || e)));
+  const btnPa = $("btnPresetApply");
+  if (btnPa) btnPa.addEventListener("click", () => applyPreset().catch((e) => alert(e.message || e)));
+  const btnPs = $("btnPresetSave");
+  if (btnPs) btnPs.addEventListener("click", () => savePreset().catch((e) => alert(e.message || e)));
+  const btnPd = $("btnPresetDel");
+  if (btnPd) btnPd.addEventListener("click", () => deletePreset().catch((e) => alert(e.message || e)));
 }
 
 init();

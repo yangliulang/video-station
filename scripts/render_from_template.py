@@ -2,8 +2,8 @@
 """
 从口播模版一键跑完全流程（与 pipeline_06 相同逻辑）：
 
-  1. MiniMax voice_clone（复刻）或复用缓存 / 已有 voice_id
-  2. 各镜 T2A → minimax/voice/<stem>_sNNN.mp3，并写入 scenes[].audio
+  1. 各镜 MiniMax T2A（需 account/minimax.env 中 MINIMAX_TTS_VOICE_ID 或场景 minimax.voice_id / --voice-id）
+  2. 输出 minimax/voice/<stem>_sNNN.mp3，并写入 scenes[].audio
   3. 写出 scene/.<stem>.minimax.pipeline.json
   4. 调用 pipeline_07_render_video 成片（字幕 / 角标 / BGM 等按模版）
 
@@ -11,8 +11,8 @@
 
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
 
-  交互式终端会先列出 MiniMax 选项（仅当 local_tts_debug 不为 true）：↑/↓ 移动，空格或回车
-  确认并继续。若模版里开了 local_tts_debug / render_debug，会在相应时机打印对应说明。
+  交互式终端会列出 MiniMax 缓存选项（仅当 local_tts_debug 不为 true）：↑↓ 移动，回车确认（不可用则回退为输入 1/2）。
+  若模版里开了 local_tts_debug / render_debug，会在相应时机打印对应说明。
   自动化可加 -y 跳过询问（默认走本地缓存）；已带 --no-minimax-cache 时不再询问（仍会先打印上述模版提示）。
 
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --voice-id 已有音色ID
@@ -27,7 +27,9 @@ from __future__ import annotations
 import argparse
 import os
 import select
+import shutil
 import sys
+import unicodedata
 from pathlib import Path
 
 VIDEO_WORK = Path(__file__).resolve().parent.parent
@@ -121,181 +123,6 @@ def _read_line_crlf_compat(prompt: str) -> str:
     return line
 
 
-VOICE_MENU_LINES = (
-    "远程 API — 强制 voice_clone（若需要）与 T2A，不复用 minimax 缓存",
-    "本地缓存 — 复刻/T2A 指纹命中则跳过请求（默认，省额度、速度快）",
-)
-# 标题 + 操作说明 + 两行选项
-_VOICE_MENU_BLOCK_LINES = 4
-
-
-def _read_nav_key_unix_raw(fd: int) -> str:
-    """在 raw/cbreak 下读取一次按键：up / down / enter / space / esc / eof / unknown。"""
-    b = os.read(fd, 1)
-    if not b:
-        return "eof"
-    o = b[0]
-    if o in (10, 13):
-        return "enter"
-    if o == 32:
-        return "space"
-    if o == 3:
-        raise KeyboardInterrupt
-    if o == 27:  # ESC
-        r, _, _ = select.select([fd], [], [], 0.05)
-        if not r:
-            return "esc"
-        b2 = os.read(fd, 1)
-        if b2 == b"[":
-            b3 = os.read(fd, 1)
-            if b3 == b"A":
-                return "up"
-            if b3 == b"B":
-                return "down"
-            return "unknown"
-        if b2 == b"O":
-            b3 = os.read(fd, 1)
-            if b3 == b"A":
-                return "up"
-            if b3 == b"B":
-                return "down"
-        return "unknown"
-    # 可选：vim j/k
-    if o == ord("k"):
-        return "up"
-    if o == ord("j"):
-        return "down"
-    return "unknown"
-
-
-def _read_nav_key_win_msvcrt() -> str:
-    import msvcrt
-
-    ch = msvcrt.getwch()
-    if ch in "\r\n":
-        return "enter"
-    if ch == " ":
-        return "space"
-    if ch in "\x00\xe0":
-        ch2 = msvcrt.getwch()
-        if ch2 == "H":
-            return "up"
-        if ch2 == "P":
-            return "down"
-        return "unknown"
-    if ch in "kK":
-        return "up"
-    if ch in "jJ":
-        return "down"
-    return "unknown"
-
-
-def _emit_voice_choice_confirmation(use_remote: bool) -> None:
-    if use_remote:
-        print(
-            "→ 已选：远程 API（不复用 minimax 缓存），开始执行…",
-            file=sys.stderr,
-        )
-    else:
-        print("→ 已选：本地缓存，开始执行…", file=sys.stderr)
-
-
-def _render_voice_menu_block(idx: int, *, first: bool) -> None:
-    """在 stderr 上绘制或重绘四行菜单块（不含上方的模版提示）。"""
-    title = "MiniMax 语音：请选择本次执行方式"
-    hint = "  ↑ / ↓ 移动 · 空格或回车确认并继续"
-    lines: list[str] = []
-    for i, text in enumerate(VOICE_MENU_LINES):
-        if i == idx:
-            lines.append(f"  \033[7m❯ {text}\033[0m")
-        else:
-            lines.append(f"    {text}")
-    block = "\n".join([title, hint, lines[0], lines[1]])
-    if first:
-        print("", file=sys.stderr)
-        sys.stderr.write(block + "\n")
-    else:
-        sys.stderr.write(f"\033[{_VOICE_MENU_BLOCK_LINES}A\r\033[J")
-        sys.stderr.write(block + "\n")
-    sys.stderr.flush()
-
-
-def _prompt_voice_menu_tui() -> bool | None:
-    """
-    箭头菜单选择。成功返回是否远程（True=no cache）；失败返回 None 以便回退到逐行输入。
-    """
-    fd = sys.stdin.fileno()
-    if not os.isatty(fd):
-        return None
-
-    if sys.platform == "win32":
-        try:
-            import msvcrt  # noqa: F401 — 预检，避免菜单绘出后才发现不可用
-        except ImportError:
-            return None
-        idx = 1  # 默认：本地缓存
-        _render_voice_menu_block(idx, first=True)
-        while True:
-            key = _read_nav_key_win_msvcrt()
-            if key in ("enter", "space"):
-                break
-            if key == "up":
-                idx = 0
-                _render_voice_menu_block(idx, first=False)
-            elif key == "down":
-                idx = 1
-                _render_voice_menu_block(idx, first=False)
-        use_remote = idx == 0
-        _emit_voice_choice_confirmation(use_remote)
-        return use_remote
-
-    try:
-        import termios
-        import tty
-    except ImportError:
-        return None
-
-    try:
-        old = termios.tcgetattr(fd)
-    except (OSError, termios.error):  # type: ignore[attr-defined]
-        return None
-
-    idx = 1
-    _render_voice_menu_block(idx, first=True)
-    done = False
-    use_remote = False
-    try:
-        tty.setraw(fd)
-        sys.stderr.write("\033[?25l")
-        sys.stderr.flush()
-        while True:
-            key = _read_nav_key_unix_raw(fd)
-            if key in ("enter", "space"):
-                use_remote = idx == 0
-                done = True
-                break
-            if key == "up":
-                idx = 0
-                _render_voice_menu_block(idx, first=False)
-            elif key == "down":
-                idx = 1
-                _render_voice_menu_block(idx, first=False)
-            elif key == "eof":
-                return None
-    finally:
-        try:
-            termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        except (OSError, termios.error):  # type: ignore[attr-defined]
-            pass
-        sys.stderr.write("\033[?25h")
-        sys.stderr.flush()
-
-    if not done:
-        return None
-    _emit_voice_choice_confirmation(use_remote)
-    return use_remote
-
-
 def _parse_voice_mode_choice(raw: str) -> str | None:
     """
     解析用户输入：返回 '1'、'2' 表示选项；None 表示无法识别。
@@ -315,12 +142,228 @@ def _parse_voice_mode_choice(raw: str) -> str | None:
     return None
 
 
+def _term_cols() -> int:
+    try:
+        return max(40, shutil.get_terminal_size((80, 24)).columns)
+    except OSError:
+        return 80
+
+
+def _cell_advance(ch: str) -> int:
+    """终端显示宽度：中日韩等宽字符计 2，其余计 1（与常见等宽终端一致）。"""
+    try:
+        ea = unicodedata.east_asian_width(ch)
+    except (TypeError, ValueError):
+        return 1
+    if ea in ("W", "F"):
+        return 2
+    if ea in ("A",):
+        return 1
+    return 1
+
+
+def _display_width(s: str) -> int:
+    return sum(_cell_advance(c) for c in s)
+
+
+def _trunc_cells(s: str, max_cells: int) -> str:
+    """按显示宽度截断，超出则加省略号（避免中文按 len 截断仍换行导致「阶梯」错位）。"""
+    if max_cells < 1:
+        return ""
+    if _display_width(s) <= max_cells:
+        return s
+    if max_cells == 1:
+        return "…"
+    budget = max_cells - 1
+    out: list[str] = []
+    used = 0
+    for c in s:
+        adv = _cell_advance(c)
+        if used + adv > budget:
+            break
+        out.append(c)
+        used += adv
+    return "".join(out) + "…"
+
+
+def _minimax_menu_paint(sel: int) -> None:
+    """在备用屏幕内整屏重绘；每行按列宽截断，禁止自动换行。"""
+    w = _term_cols()
+    title = _trunc_cells("MiniMax T2A 缓存策略 *", w)
+    hint = _trunc_cells("↑↓ / j·k 移动 · 回车确认 · Esc=本地缓存(默认)", w)
+    inner = w - 2
+    row_remote = _trunc_cells("□ remote — 强制远程合成，不复用 minimax 旁路缓存", inner)
+    row_local = _trunc_cells("□ local — 使用本地缓存；指纹命中则跳过 API（默认）", inner)
+    lines: list[str] = [
+        f"\033[1;94m{title}\033[0m",
+        f"\033[2m{hint}\033[0m",
+        "",
+    ]
+    for i, text in enumerate((row_remote, row_local)):
+        if i == sel:
+            lines.append(f"\033[94m>\033[0m \033[7m{text}\033[0m")
+        else:
+            lines.append(f"  {text}")
+    sys.stderr.write("\033[2J\033[H")
+    for line in lines:
+        sys.stderr.write("\r\033[K" + line + "\n")
+    sys.stderr.flush()
+
+
+def _read_menu_key_unix(fd: int) -> str:
+    """up / down / enter / esc / j / k / eof / unknown。"""
+    b = os.read(fd, 1)
+    if not b:
+        return "eof"
+    o = b[0]
+    if o in (10, 13):
+        return "enter"
+    if o == 3:
+        return "interrupt"
+    if o == 27:  # ESC 或方向键前缀
+        r, _, _ = select.select([fd], [], [], 0.06)
+        if not r:
+            return "esc"
+        b2 = os.read(fd, 1)
+        if b2 == b"[":
+            b3 = os.read(fd, 1)
+            if b3 == b"A":
+                return "up"
+            if b3 == b"B":
+                return "down"
+            return "unknown"
+        if b2 == b"O":
+            b3 = os.read(fd, 1)
+            if b3 == b"A":
+                return "up"
+            if b3 == b"B":
+                return "down"
+        return "unknown"
+    if o in (106, 74):  # j
+        return "down"
+    if o in (107, 75):  # k
+        return "up"
+    return "unknown"
+
+
+def _prompt_minimax_voice_list_ui_unix() -> bool | None:
+    fd = sys.stdin.fileno()
+    try:
+        import termios
+        import tty
+    except ImportError:
+        return None
+    try:
+        old = termios.tcgetattr(fd)
+    except (OSError, termios.error):  # type: ignore[attr-defined]
+        return None
+
+    sel = 1
+    result: bool | None = None
+    user_interrupt = False
+    try:
+        tty.setraw(fd)
+        sys.stderr.write("\033[?1049h\033[2J\033[H\033[?25l")
+        sys.stderr.flush()
+        _minimax_menu_paint(sel)
+        while True:
+            key = _read_menu_key_unix(fd)
+            if key == "interrupt":
+                user_interrupt = True
+                break
+            if key == "enter":
+                result = sel == 0
+                break
+            if key == "up":
+                sel = 0
+                _minimax_menu_paint(sel)
+            elif key == "down":
+                sel = 1
+                _minimax_menu_paint(sel)
+            elif key == "esc":
+                result = False
+                break
+            elif key == "eof":
+                result = False
+                break
+    finally:
+        try:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except (OSError, termios.error):  # type: ignore[attr-defined]
+            pass
+        sys.stderr.write("\033[?25h\033[?1049l")
+        sys.stderr.flush()
+
+    if user_interrupt:
+        sys.stderr.write("\n已中断，退出脚本执行。\n")
+        sys.stderr.flush()
+        raise SystemExit(130)
+
+    if result is not None:
+        sys.stderr.write(f"→ 已选：{'远程 T2A' if result else '本地缓存'}\n")
+        sys.stderr.flush()
+    return result
+
+
+def _prompt_minimax_voice_list_ui_win() -> bool | None:
+    try:
+        import msvcrt
+    except ImportError:
+        return None
+
+    sel = 1
+    result: bool | None = None
+    try:
+        sys.stderr.write("\033[?1049h\033[2J\033[H\033[?25l")
+        sys.stderr.flush()
+        _minimax_menu_paint(sel)
+        while True:
+            ch = msvcrt.getwch()
+            if ch in "\r\n":
+                result = sel == 0
+                break
+            if ch == "\x1b":
+                result = False
+                break
+            if ch in "\x00\xe0":
+                ch2 = msvcrt.getwch()
+                if ch2 == "H":
+                    sel = 0
+                    _minimax_menu_paint(sel)
+                elif ch2 == "P":
+                    sel = 1
+                    _minimax_menu_paint(sel)
+            elif ch in "kK":
+                sel = 0
+                _minimax_menu_paint(sel)
+            elif ch in "jJ":
+                sel = 1
+                _minimax_menu_paint(sel)
+    finally:
+        sys.stderr.write("\033[?25h\033[?1049l")
+        sys.stderr.flush()
+
+    if result is not None:
+        sys.stderr.write(f"→ 已选：{'远程 T2A' if result else '本地缓存'}\n")
+        sys.stderr.flush()
+    return result
+
+
+def _prompt_minimax_voice_list_ui() -> bool | None:
+    """类列表 TUI；失败返回 None 以回退为数字输入。"""
+    if not sys.stdin.isatty():
+        return None
+    if sys.platform == "win32":
+        return _prompt_minimax_voice_list_ui_win()
+    return _prompt_minimax_voice_list_ui_unix()
+
+
 def _print_template_debug_hints(cfg: dict) -> None:
     """根据模版根级开关在交互前提示含义（与 pipeline_06 / pipeline_07 行为一致）。"""
     if bool(cfg.get("local_tts_debug", False)):
         print("", file=sys.stderr)
         print(
-            "模版 · local_tts_debug：本机 TTS，无 MiniMax；菜单若出现，缓存选项仍影响 minimax.cache 下的本机口播。",
+            "模版 · local_tts_debug：本机 TTS，不经过 MiniMax。",
             file=sys.stderr,
         )
     if bool(cfg.get("render_debug", False)):
@@ -333,45 +376,33 @@ def _print_template_debug_hints(cfg: dict) -> None:
 
 def prompt_minimax_voice_mode(cfg: dict) -> bool:
     """
-    询问用户是否强制走远程 API（不复用 minimax 复刻/T2A 缓存）。
+    询问用户是否强制走远程 T2A（不复用 minimax T2A 缓存）。
 
     Returns:
-        True  → 等价于传入 --no-minimax-cache（远程 voice_clone 如需 + T2A）
+        True  → 等价于传入 --no-minimax-cache（强制远程 T2A）
         False → 使用本地缓存策略（与默认一致）
     """
     _print_template_debug_hints(cfg)
-    picked = _prompt_voice_menu_tui()
+    picked = _prompt_minimax_voice_list_ui()
     if picked is not None:
         return picked
-
-    print("", file=sys.stderr)
-    print("MiniMax 语音：请选择本次执行方式（终端不支持箭头菜单时回退为输入数字）", file=sys.stderr)
-    print(
-        "  [1] 远程 API — 强制 voice_clone（若需要）与 T2A，不复用 minimax 缓存",
-        file=sys.stderr,
-    )
-    print(
-        "  [2] 本地缓存 — 复刻/T2A 指纹命中则跳过请求（默认，省额度、速度快）",
-        file=sys.stderr,
-    )
-    print(
-        "输入 1 或 2 后按回车即开始后续流程（直接回车等同 2）。",
-        file=sys.stderr,
-    )
     while True:
         try:
             raw = _read_line_crlf_compat(
-                "请输入 1 或 2（直接回车等同 2）: ",
+                "MiniMax [1]远程 [2]本地(默认) — 输入 1/2 回车： ",
             )
         except EOFError:
-            print("", file=sys.stderr)
+            sys.stderr.write("\n")
+            sys.stderr.flush()
             return False
         choice = _parse_voice_mode_choice(raw)
         if choice is None:
-            print("无效输入，请只输入 1 或 2（或留空表示 2）。", file=sys.stderr)
+            sys.stderr.write("无效，请输入 1 或 2（空=2）。\n")
+            sys.stderr.flush()
             continue
         use_remote = choice == "1"
-        _emit_voice_choice_confirmation(use_remote)
+        sys.stderr.write(f"→ {'远程 T2A' if use_remote else '本地缓存'}\n")
+        sys.stderr.flush()
         return use_remote
 
 
@@ -385,7 +416,7 @@ def build_minimax_argv(
     if no_minimax_cache:
         return ["--no-minimax-cache"]
     if bool(cfg.get("local_tts_debug", False)):
-        # 本机 TTS，不经过 MiniMax voice_clone / 远程 T2A，无需询问远程/缓存
+        # 本机 TTS，不经过 MiniMax 远程 T2A，无需询问远程/缓存
         return []
     if yes_skip_prompt:
         return []
@@ -414,7 +445,7 @@ def resolve_template_path(arg: str) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="模版驱动全流程：MiniMax 声音复刻 + 分镜 T2A + 成片渲染",
+        description="模版驱动全流程：MiniMax 分镜 T2A + 成片渲染（需配置 voice_id）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="等价命令: python3 scripts/minimax/pipeline_06_minimax_tts_render.py <模版> [选项]",
     )
@@ -433,12 +464,12 @@ def main() -> None:
         type=str,
         default=None,
         metavar="ID",
-        help="已有 MiniMax voice_id 时跳过 voice_clone，仅 T2A",
+        help="MiniMax voice_id（覆盖 MINIMAX_TTS_VOICE_ID / minimax.voice_id）",
     )
     ap.add_argument(
         "--no-minimax-cache",
         action="store_true",
-        help="不复用复刻/T2A 缓存，强制请求 MiniMax API（若指定则不再交互询问）",
+        help="不复用 T2A 缓存，强制请求 MiniMax API（若指定则不再交互询问）",
     )
     ap.add_argument(
         "-y",
@@ -475,4 +506,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.stderr.write("\n已中断，退出脚本执行。\n")
+        sys.stderr.flush()
+        raise SystemExit(130)

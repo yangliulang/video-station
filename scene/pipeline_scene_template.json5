@@ -2,7 +2,7 @@
 // 各镜已配置 assets（主轨 + 部分镜 broll）；根级 default_assets 作兜底；全局 bgm；分镜 scene_title 仅写 text（样式见根级 scene_title_defaults）与 hotwords。
 // 热词：根级 hotwords_defaults 与 scene/test_hotwords_video.json5 定型一致（left_stack_center + paper_slip + paste）；可改 spider_web 等见 docs/pipeline_scene_template.usage.md §13。
 // 仅渲染（各镜已有 scenes[].audio）：python3 scripts/render/pipeline_07_render_video.py scene/.<stem>.minimax.pipeline.json
-// 全流程（MiniMax 复刻 + 分镜 T2A + 渲染）：python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
+// 全流程（MiniMax 分镜 T2A + 渲染；voice_id 见 account/minimax.env 的 MINIMAX_TTS_VOICE_ID）：python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
 // （同义）python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_scene_template.json5
 {
   "output_name": "2026-04-15/优化剪辑效果/video.mp4",
@@ -11,15 +11,14 @@
   "canvas": {
     "width": 1280,
     "height": 720,
-    "fps": 30
+    "fps": 60
   },
-  // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax 复刻+T2A
+  // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax T2A
   // 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 minimax/voice/*.mp3 与 .minimax.pipeline.json；只跑 pipeline_07 仍用旧旁白文件
   // 若曾用本机 TTS 生成过 m4a，改回 MiniMax 后建议加 --no-minimax-cache 或暂时 minimax.cache.enabled:false，避免 T2A 缓存仍命中旧逻辑误以为「只有标题换了」
   // "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
-    "skip_clone": false,
     "cache": {
       "enabled": true,
       "dir": "minimax/voice/.minimax_cache"
@@ -107,7 +106,9 @@
   "background": {
     "enabled": true,
     "color": "#081018",
-    "media": "material/brand/sence_loading.mp4"
+    "media": "material/brand/sence_loading.mp4",
+    // 底视频相对正常播放的倍速：>1 加快、<1 放慢（仅视频底；纯色/静图底忽略）。兼容键名 playback_speed
+    "media_playback_speed": 0.3
   },
   // 可无 image/video：仅 mute_video、motion 等会并入无主素材的分镜；画面走上面的 background
   "default_assets": {
@@ -197,14 +198,14 @@
   "scenes": [
     {
       "render_break": true,
-      // "scene_title": {
-      //   "text": ""
-      // },
+      "scene_title": {
+        "text": "嗨！大家好，我是六郎。"
+      },
       "gap_after_sec": 0.16,
       // render_break：为 true 时仅保留本分镜及之前分镜参与 MiniMax 与成片，后续分镜丢弃（多镜标记取最先出现的分镜）
       // render_continue：为 true 时跳过本分镜（不写该镜 T2A/音画/时间线；pipeline_06 亦不复刻该镜）。须至少一镜未标记。勿与仅保留首镜的 render_break 同镜误用致成片为空
       // "render_continue": true,
-      "text": "我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>这里是演示视频</hook>这个开场动画是AI生成的，以后有能力了，可以单独制作一版。像热词、热词组、钩子功能。都已完成，不必再和手剪对齐死磕。另一个常见坑，是热词和叠层抢画面，这样一来，层次会干净很多。<hook id='hook_2'>演示</hook>经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。<hook id='hook_3'>演示</hook>没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
+      "text": "我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>这里是演示视频</hook>这个开场动画是AI生成的，以后有能力了，可以单独制作一版。像热词、热词组、钩子功能、都已完成，不必再和手剪对齐死磕。另一个常见坑，是热词和叠层抢画面，这样一来，层次会干净很多。<hook id='hook_2'>演示</hook>经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。<hook id='hook_3'>演示</hook>没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
       "hooks": {
         "hook_1": {
           // "text": "hahahah~",

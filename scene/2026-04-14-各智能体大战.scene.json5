@@ -10,7 +10,6 @@
   },
   "minimax": {
     "model": "speech-2.8-hd",
-    "skip_clone": false,
     "cache": {
       "enabled": true,
       "dir": "minimax/voice/.minimax_cache"

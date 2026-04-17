@@ -26,6 +26,7 @@
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
+  - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；静图/纯色底忽略
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
   - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
@@ -35,7 +36,7 @@
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
   - `scenes[].render_break`：为 true 时成片只渲染从首镜到该镜（含），**其下分镜不参与成片**（加载配置后截断）；与 `pipeline_06` 一致，便于只测前半段。多镜标记时以最先出现的分镜为准
-  - `scenes[].render_continue`：为 true 时**跳过本分镜**（不跑该镜 TTS/音轨扩展/画面编码，不参与时间线；`pipeline_06` 亦跳过该镜 T2A，voice_clone 试听文案顺延至首个未跳过镜）。须至少有一镜未标记，否则无可成片
+  - `scenes[].render_continue`：为 true 时**跳过本分镜**（不跑该镜 TTS/音轨扩展/画面编码，不参与时间线；`pipeline_06` 亦跳过该镜 T2A）。须至少有一镜未标记，否则无可成片
 
 依赖：ffmpeg-full（含 subtitles）、ffprobe。
 
@@ -89,6 +90,7 @@ from load_json_config import (
     truncate_scenes_at_render_break,
 )
 from term_style import (
+    SpinnerThread,
     fmt_label_path,
     path_for_log,
     style_dim,
@@ -96,6 +98,7 @@ from term_style import (
     style_path,
     style_tag,
     style_warn,
+    tty_spinner_stream,
 )
 
 try:
@@ -4248,6 +4251,16 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
                 "请使用 PNG/JPG/JPEG/WEBP/GIF/BMP 或 MP4/MOV/M4V/AVI/MKV/WEBM"
             )
         background_is_video = ext in _SUPPORTED_VIDEO_EXTS
+    raw_sp = raw.get("media_playback_speed", raw.get("playback_speed", 1.0))
+    try:
+        media_playback_speed = float(raw_sp)
+    except (TypeError, ValueError):
+        raise SystemExit(f"background.media_playback_speed 无效: {raw_sp!r}")
+    if not math.isfinite(media_playback_speed) or media_playback_speed <= 0:
+        raise SystemExit(
+            f"background.media_playback_speed 须为正数，当前: {media_playback_speed!r}"
+        )
+    media_playback_speed = max(0.05, min(20.0, media_playback_speed))
     return {
         "enabled": True,
         "color": str(raw.get("color", "#101010")).strip() or "#101010",
@@ -4256,6 +4269,7 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
         "background_is_video": background_is_video,
         "foreground_fit": str(raw.get("foreground_fit", "cover")).strip().lower() or "cover",
         "foreground_scale": float(raw.get("foreground_scale", 1.0)),
+        "media_playback_speed": media_playback_speed,
     }
 
 
@@ -9724,8 +9738,12 @@ def _append_background_visual_input(
     fps: int,
     scene_duration: float,
     filter_out_label: str,
+    media_playback_speed: float = 1.0,
 ) -> None:
-    """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。"""
+    """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。
+
+    仅视频底支持 media_playback_speed（setpts）；静图循环铺满时忽略倍速。
+    """
     if not background_is_video:
         cmd.extend(["-loop", "1", "-i", str(media_path)])
     else:
@@ -9733,10 +9751,23 @@ def _append_background_visual_input(
         if vlen + 0.05 < scene_duration:
             cmd.extend(["-stream_loop", "-1"])
         cmd.extend(["-i", str(media_path)])
-    fc_parts.append(
-        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},setsar=1,fps={fps}[{filter_out_label}]"
+    parts: list[str] = []
+    if background_is_video:
+        spd = float(media_playback_speed)
+        if not math.isfinite(spd) or spd <= 0:
+            spd = 1.0
+        spd = max(0.05, min(20.0, spd))
+        if abs(spd - 1.0) > 1e-9:
+            parts.append(f"setpts=PTS/{spd}")
+    parts.extend(
+        [
+            f"scale={width}:{height}:force_original_aspect_ratio=increase",
+            f"crop={width}:{height}",
+            "setsar=1",
+            f"fps={fps}",
+        ]
     )
+    fc_parts.append(f"[0:v]{','.join(parts)}[{filter_out_label}]")
 
 
 def render_media_to_duration(
@@ -9872,6 +9903,7 @@ def render_media_to_duration(
     fc_parts: list[str] = []
     cmd = [ffmpeg_bin(), "-y"]
     if bg_path is not None:
+        bg_speed = float(background_cfg.get("media_playback_speed", 1.0))
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -9882,6 +9914,7 @@ def render_media_to_duration(
             fps=fps,
             scene_duration=duration,
             filter_out_label="bg",
+            media_playback_speed=bg_speed,
         )
     else:
         cmd.extend(
@@ -10116,6 +10149,7 @@ def render_intro_hold_background(
     cmd = [ffmpeg_bin(), "-y"]
     fc_parts: list[str] = []
     if bg_path is not None and bg_path.is_file():
+        bg_speed = float(background_cfg.get("media_playback_speed", 1.0))
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -10126,6 +10160,7 @@ def render_intro_hold_background(
             fps=fps,
             scene_duration=duration,
             filter_out_label="outv",
+            media_playback_speed=bg_speed,
         )
     else:
         cmd.extend(
@@ -10528,119 +10563,128 @@ def resolve_scene_transition_timing(cfg: dict) -> tuple[float, float]:
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parents[2]
-    # 支持：python3 ... scene/foo.json --no-cache 或 python3 ... --no-cache scene/foo.json
-    positional = [a for a in sys.argv[1:] if not str(a).startswith("-")]
-    cfg_name = positional[0] if positional else "scene/pipeline_scene_template.json5"
-    cfg_path = root / cfg_name
-    cfg = load_json_config(cfg_path)
-    rb = truncate_scenes_at_render_break(cfg)
-    if rb:
-        print(rb, end="", file=sys.stderr)
-    out_rel = Path(cfg.get("output_name", "scene_out.mp4"))
+    _init_spin = SpinnerThread(
+        "成片流水线初始化（配置、缓存与逐镜准备）…",
+        tty_spinner_stream(),
+    )
+    _init_spin.start()
+    try:
+        root = Path(__file__).resolve().parents[2]
+        # 支持：python3 ... scene/foo.json --no-cache 或 python3 ... --no-cache scene/foo.json
+        positional = [a for a in sys.argv[1:] if not str(a).startswith("-")]
+        cfg_name = positional[0] if positional else "scene/pipeline_scene_template.json5"
+        cfg_path = root / cfg_name
+        cfg = load_json_config(cfg_path)
+        rb = truncate_scenes_at_render_break(cfg)
+        if rb:
+            print(rb, end="", file=sys.stderr)
+        out_rel = Path(cfg.get("output_name", "scene_out.mp4"))
 
-    scenes = cfg["scenes"]
-    if not scenes:
-        raise SystemExit("scenes 为空")
-    merge_root_hotwords_defaults_into_scenes(cfg, scenes)
-    merge_root_hooks_defaults_into_scenes(cfg, scenes)
-    merge_root_scene_title_defaults_into_scenes(cfg, scenes)
+        scenes = cfg["scenes"]
+        if not scenes:
+            raise SystemExit("scenes 为空")
+        merge_root_hotwords_defaults_into_scenes(cfg, scenes)
+        merge_root_hooks_defaults_into_scenes(cfg, scenes)
+        merge_root_scene_title_defaults_into_scenes(cfg, scenes)
 
-    w = int(cfg.get("canvas", {}).get("width", 1080))
-    h = int(cfg.get("canvas", {}).get("height", 1920))
-    fps = int(cfg.get("canvas", {}).get("fps", 30))
-    tts = cfg.get("tts", {})
-    if not isinstance(tts, dict):
-        tts = {}
-    if bool(cfg.get("local_tts_debug", False)):
-        tts = dict(tts)
-        tts.setdefault("engine", "say")
-        cfg["tts"] = tts
-    subtitle_cfg = cfg.get("subtitles", {})
-    subtitle_font = subtitle_cfg.get("font_name", "PingFang SC")
-    subtitle_font_size = int(subtitle_cfg.get("font_size", 52 if h > w else 38))
-    subtitle_margin_v = int(subtitle_cfg.get("margin_v", 160 if h > w else 90))
-    subtitle_side_margin = int(subtitle_cfg.get("side_margin", 96 if h > w else 72))
-    subtitle_italic = bool(subtitle_cfg.get("italic", False))
-    subtitle_strip_punctuation = bool(subtitle_cfg.get("strip_punctuation", True))
-    subtitle_max_chars = int(
-        subtitle_cfg.get(
-            "max_chars",
-            derive_subtitle_max_chars(w, subtitle_font_size, subtitle_side_margin),
+        w = int(cfg.get("canvas", {}).get("width", 1080))
+        h = int(cfg.get("canvas", {}).get("height", 1920))
+        fps = int(cfg.get("canvas", {}).get("fps", 30))
+        tts = cfg.get("tts", {})
+        if not isinstance(tts, dict):
+            tts = {}
+        if bool(cfg.get("local_tts_debug", False)):
+            tts = dict(tts)
+            tts.setdefault("engine", "say")
+            cfg["tts"] = tts
+        subtitle_cfg = cfg.get("subtitles", {})
+        subtitle_font = subtitle_cfg.get("font_name", "PingFang SC")
+        subtitle_font_size = int(subtitle_cfg.get("font_size", 52 if h > w else 38))
+        subtitle_margin_v = int(subtitle_cfg.get("margin_v", 160 if h > w else 90))
+        subtitle_side_margin = int(subtitle_cfg.get("side_margin", 96 if h > w else 72))
+        subtitle_italic = bool(subtitle_cfg.get("italic", False))
+        subtitle_strip_punctuation = bool(subtitle_cfg.get("strip_punctuation", True))
+        subtitle_max_chars = int(
+            subtitle_cfg.get(
+                "max_chars",
+                derive_subtitle_max_chars(w, subtitle_font_size, subtitle_side_margin),
+            )
         )
-    )
-    fade_seconds, scene_gap_seconds = resolve_scene_transition_timing(cfg)
-    subtitle_min_display = float(subtitle_cfg.get("min_display_units", 10.0))
-    if subtitle_min_display < 0:
-        subtitle_min_display = 0.0
-    bridge_sub_font = str(subtitle_cfg.get("bridge_font_name", "PingFang SC")).strip() or "PingFang SC"
-    bridge_sub_size = int(
-        subtitle_cfg.get("bridge_font_size", max(28, subtitle_font_size - 8))
-    )
-    bridge_sub_margin_v = int(
-        subtitle_cfg.get("bridge_margin_v", subtitle_margin_v + 20)
-    )
-    bridge_sub_italic = bool(subtitle_cfg.get("bridge_italic", False))
-    bridge_sub_underline = bool(subtitle_cfg.get("bridge_underline", False))
-    render_cfg = cfg.get("render", {})
-    render_workers = int(
-        render_cfg.get(
-            "workers",
-            min(4, max(1, (os.cpu_count() or 4) // 2)),
+        fade_seconds, scene_gap_seconds = resolve_scene_transition_timing(cfg)
+        subtitle_min_display = float(subtitle_cfg.get("min_display_units", 10.0))
+        if subtitle_min_display < 0:
+            subtitle_min_display = 0.0
+        bridge_sub_font = str(subtitle_cfg.get("bridge_font_name", "PingFang SC")).strip() or "PingFang SC"
+        bridge_sub_size = int(
+            subtitle_cfg.get("bridge_font_size", max(28, subtitle_font_size - 8))
         )
-    )
-    audio_fx_parsed = parse_audio_fx_config(cfg, root)
-    bgm_parsed = parse_bgm_config(cfg, root, scenes)
-    background_cfg = parse_background_config(cfg, root)
-    scene_sfx_library = (
-        audio_fx_parsed["library_dir"]
-        if audio_fx_parsed is not None
-        else (root / "audio").resolve()
-    )
+        bridge_sub_margin_v = int(
+            subtitle_cfg.get("bridge_margin_v", subtitle_margin_v + 20)
+        )
+        bridge_sub_italic = bool(subtitle_cfg.get("bridge_italic", False))
+        bridge_sub_underline = bool(subtitle_cfg.get("bridge_underline", False))
+        render_cfg = cfg.get("render", {})
+        render_workers = int(
+            render_cfg.get(
+                "workers",
+                min(4, max(1, (os.cpu_count() or 4) // 2)),
+            )
+        )
+        audio_fx_parsed = parse_audio_fx_config(cfg, root)
+        bgm_parsed = parse_bgm_config(cfg, root, scenes)
+        background_cfg = parse_background_config(cfg, root)
+        scene_sfx_library = (
+            audio_fx_parsed["library_dir"]
+            if audio_fx_parsed is not None
+            else (root / "audio").resolve()
+        )
 
-    out_dir = root / "output"
-    out_dir.mkdir(exist_ok=True)
-    out_path = out_dir / out_rel
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    work = out_path.parent / "_scenes_work"
-    work.mkdir(parents=True, exist_ok=True)
+        out_dir = root / "output"
+        out_dir.mkdir(exist_ok=True)
+        out_path = out_dir / out_rel
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        work = out_path.parent / "_scenes_work"
+        work.mkdir(parents=True, exist_ok=True)
 
-    from render_cache import (
-        CACHE_SCHEMA_VERSION,
-        cache_enabled_flag,
-        cache_root_dir,
-        collect_scene_media_paths_for_cache,
-        collect_tts_weight_sigs,
-        file_sig,
-        fingerprint,
-        pipeline_cache_stamp,
-        read_audio_cache_bundle,
-        save_audio_cache,
-        save_bridge_cache,
-        save_video_cache,
-        scene_public_dict,
-        try_load_bridge_cache,
-        try_load_video_cache,
-        visual_plan_from_jsonable,
-        visual_plan_to_jsonable,
-    )
+        from render_cache import (
+            CACHE_SCHEMA_VERSION,
+            cache_enabled_flag,
+            cache_root_dir,
+            collect_scene_media_paths_for_cache,
+            collect_tts_weight_sigs,
+            file_sig,
+            fingerprint,
+            pipeline_cache_stamp,
+            read_audio_cache_bundle,
+            save_audio_cache,
+            save_bridge_cache,
+            save_video_cache,
+            scene_public_dict,
+            try_load_bridge_cache,
+            try_load_video_cache,
+            visual_plan_from_jsonable,
+            visual_plan_to_jsonable,
+        )
 
-    cache_on = cache_enabled_flag(cfg, sys.argv[1:])
-    cache_base = cache_root_dir(cfg, root)
-    if cache_on:
-        cache_base.mkdir(parents=True, exist_ok=True)
-    n_audio_hit = 0
-    n_audio_miss = 0
-    n_video_hit = 0
-    n_video_miss = 0
-    n_bridge_hit = 0
-    n_bridge_miss = 0
+        cache_on = cache_enabled_flag(cfg, sys.argv[1:])
+        cache_base = cache_root_dir(cfg, root)
+        if cache_on:
+            cache_base.mkdir(parents=True, exist_ok=True)
+        n_audio_hit = 0
+        n_audio_miss = 0
+        n_video_hit = 0
+        n_video_miss = 0
+        n_bridge_hit = 0
+        n_bridge_miss = 0
 
-    scene_subs: list[dict] = []
-    render_jobs: list[dict] = []
-    t_cursor = 0.0
-    n_scenes = len(scenes)
-    skipped_render_continue: set[int] = set()
+        scene_subs: list[dict] = []
+        render_jobs: list[dict] = []
+        t_cursor = 0.0
+        n_scenes = len(scenes)
+        skipped_render_continue: set[int] = set()
+
+    finally:
+        _init_spin.stop()
 
     for i, sc in enumerate(scenes):
         merge_default_assets_into_scene(sc, cfg)

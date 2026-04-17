@@ -1,5 +1,5 @@
 """
-MiniMax 复刻 / T2A 增量缓存：口播与复刻参数未变时跳过 voice_clone、跳过 t2a_v2。
+MiniMax T2A 增量缓存（及可选的复刻缓存工具函数，供 pipeline_05 等使用）：指纹未变时跳过 t2a_v2。
 
 `local_tts_debug` 本机 TTS（edge_tts / say 等）使用同一套开关与 stamp：口播文案 + 合并后的分镜
 `tts` 参数指纹未变且输出 m4a 存在时跳过重新合成；sidecar 为 `*.m4a.local_tts.meta.json`。

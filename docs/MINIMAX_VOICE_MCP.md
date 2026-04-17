@@ -13,6 +13,8 @@
 3. 可选 **`MINIMAX_ENV_FILE`**：指定其它 env 文件路径（相对路径相对 video-work 根目录）。
 4. 可选 **`MINIMAX_API_BASE`**：默认 `https://api.minimaxi.com`；也可写在 `minimax.env` 中。
 
+成片管线另需 **`MINIMAX_TTS_VOICE_ID`**（可写入 `minimax.env`，与 `pipeline_05` 的 `load_minimax_env_from_file` 白名单一致），或写在场景 `minimax.voice_id`、或传 `--voice-id`。
+
 `account/minimax.env` 已列入 **`.gitignore`**，请勿把密钥提交到 Git。
 
 ## 命令行
@@ -71,14 +73,13 @@ out = voice_clone(voice_clone_body_for_demo("你好，我是杨六郎"))
 
 ## 与成片管线衔接
 
-### 一键：复刻 → 分镜 T2A → 渲染
+### 一键：分镜 T2A → 渲染
 
-脚本 **`scripts/minimax/pipeline_06_minimax_tts_render.py`** 会：
+脚本 **`scripts/minimax/pipeline_06_minimax_tts_render.py`** **不调用** `voice_clone`；须先在 MiniMax 侧创建音色，再提供 `voice_id`（`account/minimax.env` 的 **`MINIMAX_TTS_VOICE_ID`**，或场景 `minimax.voice_id`，或 `--voice-id`，优先级依次降低）。随后：
 
-1. 若无 `minimax.voice_id` / `MINIMAX_TTS_VOICE_ID`：用**首镜口播**调一次 `voice_clone` 注册音色，并保存试听；  
-2. 对每一镜用 `tts_text` 或 `text` 调 **`t2a_v2`**，将 MP3 存到 `minimax/voice/<配置名>_s000.mp3`…；  
-3. 把各镜 `audio` 指向上述文件，写出中间配置 `scene/.<stem>.minimax.pipeline.json`；  
-4. 调用 **`pipeline_07_render_video.py`** 出成片。
+1. 对每一镜用 `tts_text` 或 `text` 调 **`t2a_v2`**，将 MP3 存到 `minimax/voice/<配置名>_s000.mp3`…；  
+2. 把各镜 `audio` 指向上述文件，写出中间配置 `scene/.<stem>.minimax.pipeline.json`；  
+3. 调用 **`pipeline_07_render_video.py`** 出成片。
 
 ```bash
 cd video-work
@@ -86,16 +87,17 @@ cd video-work
 python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_yangyong_minimax_test.json5
 ```
 
-已有复刻音色、只想重新合成口播与渲染时，在配置中加 `"minimax": { "voice_id": "你的ID", "skip_clone": true }`，或：`MINIMAX_TTS_VOICE_ID=... python3 scripts/minimax/pipeline_06_minimax_tts_render.py ...`
+也可仅通过环境变量：`MINIMAX_TTS_VOICE_ID=... python3 scripts/minimax/pipeline_06_minimax_tts_render.py ...`（与 `minimax.voice_id` 等价，CLI `--voice-id` 覆盖二者）。
 
 仅生成音频与中间 JSON、不渲染：`--skip-render`。
 
-### 增量缓存（复刻 + T2A）
+### 增量缓存（T2A）
 
-与成片 `render.cache` 类似，编排脚本默认启用 **`minimax` 侧缓存**（实现见 `scripts/minimax/minimax_voice_cache.py`）：
+与成片 `render.cache` 类似，编排脚本默认启用 **`minimax` 侧 T2A 缓存**（实现见 `scripts/minimax/minimax_voice_cache.py`）：
 
-- **复刻**：首镜口播文案 + 复刻参数（`MINIMAX_CLONE_FILE_ID` / `clone_prompt` 等，与 `voice_clone_identity_for_cache` 一致）未变时，从 `minimax/voice/.minimax_cache/clone/<指纹>/meta.json` 读取已保存的 `voice_id`，**不调用** `voice_clone`。
 - **T2A**：每镜旁白 + `voice_id` + `model` 未变，且对应 MP3 与旁路 `*.mp3.minimax.meta.json` 一致时，**不调用** `t2a_v2`。
+
+（若仍用 `pipeline_05_minimax_voice.py clone` 做本地快速复刻，复刻参数与 `minimax/voice/.minimax_cache/clone/` 逻辑仍由 `pipeline_05` / `minimax_voice_cache` 维护，与 `pipeline_06` 无关。）
 
 关闭缓存：`--no-minimax-cache` 或环境变量 **`MINIMAX_VOICE_CACHE=0`**。根配置可选：
 

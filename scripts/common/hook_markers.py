@@ -19,7 +19,7 @@ def strip_hook_markers(text: str) -> str:
 
 def minimax_voice_cache_text(text: str) -> str:
     """
-    用于 ``pipeline_06`` 的 voice_clone 试听指纹与整段 T2A（``t2a_identity`` 所用口播串）。
+    用于 ``pipeline_06`` 的整段 T2A 缓存指纹（``t2a_identity`` 所用口播串）。
 
     与 :func:`strip_hook_markers` 等价。``is_mixin_timeline`` **不参与**本串——该字段仅
     ``pipeline_07`` 用于时间线分段/叠层；本脚本里复刻与整段 MP3 缓存只认「去钩后的口播稿」。

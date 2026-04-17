@@ -237,6 +237,7 @@ def load_minimax_env_from_file() -> None:
             "MINIMAX_API_KEY",
             "MINIMAX_API_TOKEN",
             "MINIMAX_API_BASE",
+            "MINIMAX_TTS_VOICE_ID",
             "MINIMAX_SSL_CA_BUNDLE",
             "SSL_CERT_FILE",
             "MINIMAX_CLONE_STYLE",
@@ -254,6 +255,11 @@ def load_minimax_env_from_file() -> None:
 def api_base() -> str:
     load_minimax_env_from_file()
     return os.environ.get("MINIMAX_API_BASE", DEFAULT_API_BASE).strip().rstrip("/")
+
+
+def t2a_v2_endpoint_url() -> str:
+    """与 ``t2a_v2_to_mp3`` 相同的 POST 目标（含 ``MINIMAX_API_BASE``）。"""
+    return f"{api_base()}/v1/t2a_v2"
 
 
 def api_key() -> str:

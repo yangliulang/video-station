@@ -1,43 +1,42 @@
 #!/usr/bin/env python3
 """
-MiniMax + 成片编排：先复刻音色（可选）→ 按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 调用 pipeline_07_render_video。
+MiniMax + 成片编排：按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 调用 pipeline_07_render_video。
+本脚本不调用 voice_clone；音色须在 MiniMax 侧先创建好，再通过下面任一方式提供 voice_id。
 
 用法（在 video-work/ 下）：
   python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_yangyong_minimax_test.json5
 
-根配置可选块 minimax（均为可选）：
-  voice_id      已有复刻音色 ID 时填写，则跳过 voice_clone，仅 T2A
-  skip_clone    默认 false；与 voice_id 二选一语义：有 voice_id 则不再 clone
-  model         T2A / 复刻试听模型，默认 speech-2.8-hd
+根配置可选块 minimax：
+  voice_id      MiniMax 音色 ID（可选；见下方优先级）
+  model         T2A 模型，默认 speech-2.8-hd
 
-环境变量：
-  MINIMAX_TTS_VOICE_ID   等同 minimax.voice_id，优先使用
+环境变量（account/minimax.env 会加载 MINIMAX_TTS_VOICE_ID）：
+  MINIMAX_TTS_VOICE_ID   与 minimax.voice_id 二选一即可；CLI --voice-id 优先
   MINIMAX_SSL_CA_BUNDLE  企业代理根证书 PEM 路径（可写进 account/minimax.env；相对路径相对 video-work）
   SSL_CERT_FILE            同上，标准变量，二选一
   MINIMAX_SSL_INSECURE=1   关闭证书校验（仅应急；正常应装 certifi + 上述 CA）
-  MINIMAX_VOICE_CACHE=0  关闭复刻/T2A 增量缓存（等同 --no-minimax-cache）
+  MINIMAX_VOICE_CACHE=0  关闭 T2A 增量缓存（等同 --no-minimax-cache）
 
 根配置可选 minimax.cache：
-  enabled   默认 true；为 false 时不复用复刻与 T2A 结果
+  enabled   默认 true；为 false 时不复用 T2A 结果
   dir       缓存根目录，默认 minimax/voice/.minimax_cache（相对 video-work）
 
-复刻 / 整段 T2A 缓存键只看 ``hook_markers.minimax_voice_cache_text``（去钩口播稿），**不看**
+整段 T2A 缓存键只看 ``hook_markers.minimax_voice_cache_text``（去钩口播稿），**不看**
 ``hooks.*.is_mixin_timeline``（该字段仅 pipeline_07 使用）。插入仅叠层用的非 mixin 钩时，只要
 去钩稿与已定稿一致，即继续命中 minimax.cache；改为 mixin、或改钩内字导致去钩稿变化，则按新稿
 走缓存规则。成片侧 mixin 分段 T2A 另有独立缓存目录，与整段 MP3 指纹无关。
 
-根级 `local_tts_debug`（可选）：为 true 时**不调用** MiniMax voice_clone / T2A，按根级 `tts` 在本机生成分镜 `audio`（m4a）及 bridge 口播；**未写 `tts.engine` 时默认 `say`（本机、不走网）**，需在线音色可显式写 `edge_tts` 等。与 `pipeline_07` 行为一致。**本机 TTS 增量缓存**与 `minimax.cache` 同一套开关；调好后改回 false 再走远程复刻。
+根级 `local_tts_debug`（可选）：为 true 时**不调用** MiniMax T2A，按根级 `tts` 在本机生成分镜 `audio`（m4a）及 bridge 口播；**未写 `tts.engine` 时默认 `say`（本机、不走网）**，需在线音色可显式写 `edge_tts` 等。与 `pipeline_07` 行为一致。**本机 TTS 增量缓存**与 `minimax.cache` 同一套开关；调好后改回 false 再走远程 T2A。
 
 分镜级 `scenes[].render_break`（可选）：为 true 时只处理从首镜到该镜（含）的分镜，其下分镜丢弃，
 不跑 T2A、不写 audio、不调用成片（与 pipeline_07 行为一致，见 load_json_config.truncate_scenes_at_render_break）。
-分镜级 `scenes[].render_continue`（可选）：为 true 时**跳过本分镜**（不写该镜 `audio`、不参与 voice_clone 试听文案若首镜被跳过则顺延下一镜）。
+分镜级 `scenes[].render_continue`（可选）：为 true 时**跳过本分镜**（不写该镜 `audio`）。
 
-复刻缓存：首镜口播 + 复刻参数（file_id、clone_prompt 等）未变时直接复用已保存的 voice_id，不调用 voice_clone。
 T2A 缓存：每镜旁白 + voice_id + model 未变且对应 MP3 存在时跳过 t2a_v2。
 
 分镜标题先读（scene_title 中 speak_before_body；旧稿 overlay_text 仍兼容）：与 pipeline_07 一致，对标题与正文分别调用
 pipeline_05 的 t2a_v2_to_mp3，中间插入静音后拼接为单条 scenes[].audio，并写入 _scene_speech_intro_sec 等元数据供成片对齐字幕。
-首镜 voice_clone 试听文案为「标题 + 换行 + 正文」，若首镜含 `bridge_after` 且写了 `subtitle`/`text`/`scene_title.text`，再追加一行过渡口播，与成片 bridge 字幕一致。
+远程 T2A 时 stderr 会先打印 ``POST <t2a_v2 完整 URL>``（与 ``MINIMAX_API_BASE`` 一致），并在交互式终端显示等待动画直至响应返回。
 `scenes[i].bridge_after` 含上述口播时：在本分镜 T2A 完成后另生成 `minimax/voice/{stem}_bridge_{i:03d}.mp3`，并写入 `bridge_after._pipeline_bridge_tts_mp3`；pipeline_07 优先用该音轨替代素材抽轨。
 
 依赖：json5（与 pipeline 一致）、account/minimax.env 中的 API Key；拼接需本机 ffmpeg/ffprobe。
@@ -46,13 +45,12 @@ pipeline_05 的 t2a_v2_to_mp3，中间插入静音后拼接为单条 scenes[].au
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -65,11 +63,13 @@ from hook_markers import minimax_voice_cache_text, strip_hook_markers  # noqa: E
 from paths import MINIMAX_VOICE_DIR  # noqa: E402
 from term_style import (  # noqa: E402
     path_for_log,
+    run_with_spinner,
     style_cache,
     style_dim,
     style_emphasis,
     style_heading,
     style_path,
+    tty_spinner_stream,
 )
 
 from pipeline_07_render_video import (
@@ -91,23 +91,17 @@ from load_json_config import (  # noqa: E402
 from minimax_voice_cache import (  # noqa: E402
     local_tts_identity,
     minimax_cache_enabled,
-    minimax_cache_root,
-    save_clone_cache,
     save_local_tts_sidecar,
     save_t2a_sidecar,
     t2a_identity,
-    try_load_clone_voice_id,
     try_skip_local_tts,
     try_skip_t2a,
 )
 from pipeline_05_minimax_voice import (  # noqa: E402
-    generated_clone_voice_id,
-    save_clone_demo_audio,
+    load_minimax_env_from_file,
+    t2a_v2_endpoint_url,
     t2a_v2_to_mp3,
     video_work_root,
-    voice_clone,
-    voice_clone_body_for_demo,
-    voice_clone_identity_for_cache,
 )
 
 
@@ -129,7 +123,7 @@ def _resolve_scene_overlay_dict(scene: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _speak_before_pair(scene: dict[str, Any]) -> tuple[str, str] | None:
-    """scene_title.speak_before_body 为真时返回 (标题文案, 正文口播文案)；标题亦去钩以稳定复刻/T2A 缓存。"""
+    """scene_title.speak_before_body 为真时返回 (标题文案, 正文口播文案)；标题亦去钩以稳定 T2A 缓存。"""
     ov = _resolve_scene_overlay_dict(scene)
     if not isinstance(ov, dict):
         return None
@@ -153,21 +147,6 @@ def _bridge_after_speech_text(br: Any) -> str:
     if isinstance(st, dict):
         return minimax_voice_cache_text(str(st.get("text", "")).strip())
     return ""
-
-
-def _clone_text_first_scene(scene0: dict[str, Any]) -> str:
-    """首镜 voice_clone 试听文案：若标题先读则为「标题\\n正文」，否则同 _scene_narration；若有 bridge 口播再追加一行。"""
-    pair = _speak_before_pair(scene0)
-    if pair:
-        t, b = pair
-        base = f"{t}\n{b}"
-    else:
-        base = _scene_narration(scene0)
-    br = scene0.get("bridge_after")
-    bx = _bridge_after_speech_text(br)
-    if bx:
-        return f"{base}\n{bx}"
-    return base
 
 
 def _ffmpeg_bin() -> str:
@@ -294,6 +273,38 @@ def _log_stderr_line(
     print(f"{pad}{msg}", file=sys.stderr)
 
 
+def _stderr_spinner_while(fn: Callable[[], None], *, label: str = "等待远端响应…") -> None:
+    """阻塞执行 fn，stderr 为 TTY 时显示简单 loading（非 TTY 则直接执行）。"""
+    run_with_spinner(fn, label=label, stream=sys.stderr)
+
+
+def _subprocess_run_pipeline07(cmd: list[str], cwd: str) -> int:
+    """子进程跑 pipeline_07 时于 stdout（若可用）显示 loading，避免与子进程 stderr 日志抢行。"""
+    return int(
+        run_with_spinner(
+            lambda: subprocess.run(cmd, cwd=cwd).returncode,
+            label="pipeline_07 成片渲染中…",
+            stream=tty_spinner_stream(),
+        )
+    )
+
+
+def _t2a_v2_remote(
+    text: str,
+    voice_id: str,
+    dest: Path,
+    *,
+    model: str,
+) -> None:
+    url = t2a_v2_endpoint_url()
+    _log_stderr_line(f"POST {url}", indent=4, tone="dim")
+
+    def run() -> None:
+        t2a_v2_to_mp3(text, voice_id, dest, model=model)
+
+    _stderr_spinner_while(run, label="MiniMax T2A 合成中…")
+
+
 def _clear_minimax_title_meta(sc: dict[str, Any]) -> None:
     for k in (
         "_scene_speech_intro_sec",
@@ -347,7 +358,7 @@ def _run_local_tts_debug(
     skip_render: bool,
     argv: list[str],
 ) -> None:
-    """根级 `local_tts_debug: true`：用根级 `tts` 本机合成，跳过 MiniMax 复刻与 T2A。"""
+    """根级 `local_tts_debug: true`：用根级 `tts` 本机合成，跳过 MiniMax T2A。"""
     cache_on = minimax_cache_enabled(cfg, argv)
     tts_root = dict(cfg.get("tts") or {})
     # 调试默认 say，免走 edge-tts 外网；显式写 engine 时仍尊重配置
@@ -491,9 +502,9 @@ def _run_local_tts_debug(
         f"python3 scripts/render/pipeline_07_render_video.py {cfg_rel}",
         tone="dim",
     )
-    r = subprocess.run(cmd, cwd=str(ROOT))
-    if r.returncode != 0:
-        raise SystemExit(r.returncode)
+    rc = _subprocess_run_pipeline07(cmd, str(ROOT))
+    if rc != 0:
+        raise SystemExit(rc)
 
 
 def run(
@@ -518,68 +529,30 @@ def run(
         _run_local_tts_debug(cfg, cfg_path, scenes, vw, stem, skip_render, argv)
         return
 
+    load_minimax_env_from_file()
+
     cache_on = minimax_cache_enabled(cfg, argv)
-    cache_root = minimax_cache_root(cfg, vw)
 
     minimax_cfg = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
     model = str(minimax_cfg.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
-    want_skip_clone = bool(minimax_cfg.get("skip_clone", False))
 
     voice_id = (
         (reuse_voice_id or "").strip()
         or os.environ.get("MINIMAX_TTS_VOICE_ID", "").strip()
         or str(minimax_cfg.get("voice_id") or "").strip()
     )
+    if not voice_id:
+        raise SystemExit(
+            "未配置 MiniMax voice_id：请在 account/minimax.env 中设置 MINIMAX_TTS_VOICE_ID，"
+            "或在场景根级 minimax.voice_id 填写，或使用 --voice-id。"
+        )
+    _log_stderr_line(
+        "MiniMax：使用 voice_id="
+        f"{voice_id}（优先级：--voice-id > 环境变量 MINIMAX_TTS_VOICE_ID > minimax.voice_id）",
+        tone="dim",
+    )
 
-    ref_dir = vw / MINIMAX_VOICE_DIR
-    ref_dir.mkdir(parents=True, exist_ok=True)
-
-    if voice_id:
-        _log_stderr_line(f"复刻：跳过（已有 voice_id={voice_id}）", tone="cache")
-    elif want_skip_clone:
-        raise SystemExit("minimax.skip_clone 为 true 时必须提供 minimax.voice_id、MINIMAX_TTS_VOICE_ID 或 --voice-id")
-    else:
-        first_sc = None
-        for _sc in scenes:
-            if isinstance(_sc, dict) and not scene_skips_render_continue(_sc):
-                first_sc = _sc
-                break
-        if first_sc is None:
-            raise SystemExit("全部分镜均为 render_continue，无法执行 voice_clone")
-        first_text = _clone_text_first_scene(first_sc)
-        if not first_text:
-            raise SystemExit("用于复刻的首个有效分镜无口播文案，无法执行 voice_clone")
-        clone_id = voice_clone_identity_for_cache(first_text)
-        cached_vid: str | None = None
-        if cache_on:
-            cached_vid = try_load_clone_voice_id(cache_root, clone_id)
-        if cached_vid:
-            voice_id = cached_vid
-            _log_stderr_line(
-                f"复刻缓存命中 · voice_id={voice_id} · {_pvw(vw, cache_root / 'clone')}",
-                tone="cache",
-            )
-        else:
-            voice_id = generated_clone_voice_id()
-            print(f"voice_clone 注册音色 voice_id={voice_id}（试听用首镜文案）…", file=sys.stderr)
-            body = voice_clone_body_for_demo(first_text, voice_id=voice_id)
-            resp = voice_clone(body)
-            print(json.dumps(resp, ensure_ascii=False, indent=2))
-            br = resp.get("base_resp") or {}
-            if int(br.get("status_code", -1)) != 0:
-                raise SystemExit("voice_clone 失败，中止")
-            if cache_on:
-                save_clone_cache(cache_root, clone_id, voice_id)
-            saved = save_clone_demo_audio(
-                resp,
-                body,
-                dest=ref_dir / f"{stem}_clone_demo.mp3",
-                no_save=False,
-            )
-            if saved:
-                _log_stderr_line(f"已保存复刻试听 · {_pvw(vw, saved)}", tone="ok")
-
-    # 供 pipeline_07 在 is_mixin_timeline 下对正文分段做 T2A（与整段旁白同一复刻音色），避免误用本机 say
+    # 供 pipeline_07 在 is_mixin_timeline 下对正文分段做 T2A（与整段旁白同一音色），避免误用本机 say
     _mcfg = cfg.get("minimax")
     if not isinstance(_mcfg, dict):
         _mcfg = {}
@@ -616,26 +589,26 @@ def run(
             tid_b = t2a_identity(body_text, voice_id, model)
             if cache_on and try_skip_t2a(abs_title, tid_t):
                 _log_stderr_line(
-                    f"T2A 缓存命中 · 镜{i + 1} 标题 · {rel_title.as_posix()}",
+                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 标题 · {rel_title.as_posix()}",
                     tone="cache",
                 )
             else:
                 _log_stderr_line(
-                    f"T2A 合成 · 镜{i + 1} 标题 · {len(title_text)} 字 → {rel_title.as_posix()}",
+                    f"T2A：远程合成（t2a_v2）· 镜{i + 1} 标题 · {len(title_text)} 字 → {rel_title.as_posix()}",
                 )
-                t2a_v2_to_mp3(title_text, voice_id, abs_title, model=model)
+                _t2a_v2_remote(title_text, voice_id, abs_title, model=model)
                 if cache_on:
                     save_t2a_sidecar(abs_title, tid_t)
             if cache_on and try_skip_t2a(abs_body, tid_b):
                 _log_stderr_line(
-                    f"T2A 缓存命中 · 镜{i + 1} 正文 · {rel_body.as_posix()}",
+                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 正文 · {rel_body.as_posix()}",
                     tone="cache",
                 )
             else:
                 _log_stderr_line(
-                    f"T2A 合成 · 镜{i + 1} 正文 · {len(body_text)} 字 → {rel_body.as_posix()}",
+                    f"T2A：远程合成（t2a_v2）· 镜{i + 1} 正文 · {len(body_text)} 字 → {rel_body.as_posix()}",
                 )
-                t2a_v2_to_mp3(body_text, voice_id, abs_body, model=model)
+                _t2a_v2_remote(body_text, voice_id, abs_body, model=model)
                 if cache_on:
                     save_t2a_sidecar(abs_body, tid_b)
             sil = vw / MINIMAX_VOICE_DIR / f"_{stem}_gap_{i:03d}.mp3"
@@ -655,14 +628,14 @@ def run(
             tid = t2a_identity(narration, voice_id, model)
             if cache_on and try_skip_t2a(abs_mp3, tid):
                 _log_stderr_line(
-                    f"T2A 缓存命中 · 镜{i + 1} · {rel.as_posix()}",
+                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} · {rel.as_posix()}",
                     tone="cache",
                 )
             else:
                 _log_stderr_line(
-                    f"T2A 合成 · 镜{i + 1} · {len(narration)} 字 → {rel.as_posix()}",
+                    f"T2A：远程合成（t2a_v2）· 镜{i + 1} · {len(narration)} 字 → {rel.as_posix()}",
                 )
-                t2a_v2_to_mp3(narration, voice_id, abs_mp3, model=model)
+                _t2a_v2_remote(narration, voice_id, abs_mp3, model=model)
                 if cache_on:
                     save_t2a_sidecar(abs_mp3, tid)
         sc["audio"] = rel.as_posix()
@@ -676,14 +649,14 @@ def run(
                 tid_br = t2a_identity(btxt, voice_id, model)
                 if cache_on and try_skip_t2a(abs_br, tid_br):
                     _log_stderr_line(
-                        f"T2A 缓存命中 · 镜{i + 1} bridge · {rel_br.as_posix()}",
+                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
                         tone="cache",
                     )
                 else:
                     _log_stderr_line(
-                        f"T2A 合成 · 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
+                        f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
                     )
-                    t2a_v2_to_mp3(btxt, voice_id, abs_br, model=model)
+                    _t2a_v2_remote(btxt, voice_id, abs_br, model=model)
                     if cache_on:
                         save_t2a_sidecar(abs_br, tid_br)
                 br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
@@ -705,13 +678,13 @@ def run(
         f"python3 scripts/render/pipeline_07_render_video.py {cfg_rel}",
         tone="dim",
     )
-    r = subprocess.run(cmd, cwd=str(ROOT))
-    if r.returncode != 0:
-        raise SystemExit(r.returncode)
+    rc = _subprocess_run_pipeline07(cmd, str(ROOT))
+    if rc != 0:
+        raise SystemExit(rc)
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="MiniMax 复刻 + 分镜 T2A + 成片渲染")
+    ap = argparse.ArgumentParser(description="MiniMax 分镜 T2A + 成片渲染（需预先配置 voice_id）")
     ap.add_argument(
         "config",
         type=str,
@@ -726,12 +699,12 @@ def main() -> None:
         "--voice-id",
         type=str,
         default=None,
-        help="跳过 voice_clone，直接使用该 voice_id 做 T2A",
+        help="MiniMax voice_id（覆盖 MINIMAX_TTS_VOICE_ID / minimax.voice_id）",
     )
     ap.add_argument(
         "--no-minimax-cache",
         action="store_true",
-        help="不复用复刻/T2A 缓存，强制调用 API（等同 MINIMAX_VOICE_CACHE=0）",
+        help="不复用 T2A 缓存，强制调用 API（等同 MINIMAX_VOICE_CACHE=0）",
     )
     ns = ap.parse_args()
     p = Path(ns.config)

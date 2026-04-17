@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 
 class _C:
@@ -97,3 +100,68 @@ def path_for_log(path: Path | str, root: Path | None = None) -> str:
     if len(s) > 64:
         return f"…/{pr.name}"
     return s
+
+
+# --- 终端 loading（TTY）：与子进程 stderr 日志区分时优先用 stdout ---
+
+_SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
+
+def tty_spinner_stream() -> TextIO | None:
+    """优先 stdout，便于子进程大量写 stderr 时仍能看见动画行。"""
+    if sys.stdout.isatty():
+        return sys.stdout
+    if sys.stderr.isatty():
+        return sys.stderr
+    return None
+
+
+class SpinnerThread:
+    """在独立线程刷新一行 loading；start 后须调用 stop。"""
+
+    def __init__(self, label: str, stream: TextIO | None = None) -> None:
+        self._label = label
+        self._stream = stream if stream is not None else tty_spinner_stream()
+        self._stop = threading.Event()
+        self._th: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._stream is None or not self._stream.isatty():
+            return
+        self._th = threading.Thread(target=self._run, daemon=True)
+        self._th.start()
+
+    def _run(self) -> None:
+        assert self._stream is not None
+        i = 0
+        t0 = time.monotonic()
+        while not self._stop.wait(0.09):
+            ch = _SPINNER_FRAMES[i % len(_SPINNER_FRAMES)]
+            i += 1
+            sec = int(time.monotonic() - t0)
+            suffix = f"  · {sec}s" if sec else ""
+            line = f"\r  {ch}  {self._label}{suffix}"
+            self._stream.write(line.ljust(88)[:88])
+            self._stream.flush()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._th is not None:
+            self._th.join(timeout=2.0)
+            self._th = None
+        if self._stream is not None and self._stream.isatty():
+            self._stream.write("\r" + " " * 96 + "\r")
+            self._stream.flush()
+
+
+def run_with_spinner(fn: Callable[[], Any], *, label: str, stream: TextIO | None = None) -> Any:
+    """阻塞执行 fn；stream 为 None 时用 tty_spinner_stream()；无可用 TTY 则直接执行。"""
+    stream_resolved = stream if stream is not None else tty_spinner_stream()
+    if stream_resolved is None or not stream_resolved.isatty():
+        return fn()
+    st = SpinnerThread(label, stream_resolved)
+    st.start()
+    try:
+        return fn()
+    finally:
+        st.stop()

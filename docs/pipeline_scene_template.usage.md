@@ -15,6 +15,7 @@
 ### 近期与代码对齐的变更（摘要）
 
 - **`background.media`（推荐）**：全片底板除 `color` 外，可填**一张静图或一段视频**（相对项目根的路径）。静图循环铺满镜长；视频短于镜长时自动 **stream 循环** 再铺满，与前景合成规则不变。**`background.image` / `image_path` 仍可读**，新配置请统一写 `media`。
+- **`background.media_playback_speed`**（可选，默认 `1`）：**仅视频底**可调相对倍速（`setpts`）；静图/纯色底忽略。同义 **`playback_speed`**。
 - **`local_tts_debug: true`**：`pipeline_06` 跳过 MiniMax 时，**未写 `tts.engine` 默认 `say`（本机、无网）**；需要在线音色请显式写 `edge_tts` 等（与 `pipeline_07` 一致）。
 - 模版示例里热词布局已包含 **`bottom_stack_center`** 等键；根级 `scene_title_defaults` 中的 **`pause_before_body_extra_sec`** 可与成片 `_scene_speech_intro_sec`、热词起始对齐（见 §14）。
 
@@ -60,7 +61,7 @@
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | `model` | string | 语音模型 id，如 `speech-2.8-hd`。 |
-| `skip_clone` | boolean | 是否跳过声线复刻步骤。 |
+| `voice_id` | string | 可选。MiniMax 音色 ID；亦可设环境变量 `MINIMAX_TTS_VOICE_ID` 或写入 `account/minimax.env`（`--voice-id` 优先级最高）。 |
 | `cache.enabled` | boolean | 是否启用 MiniMax 相关缓存。 |
 | `cache.dir` | string | 缓存目录，如 `minimax/voice/.minimax_cache`。 |
 
@@ -197,6 +198,7 @@
 | `enabled` | boolean | 是否启用全片底板层。 |
 | `color` | string | 无 `media` 时整镜为该纯色；与 `media` 同时配置时以 **`media` 铺满画布**（`color` 可保留为文档备忘，常见深底 `#081018`）。 |
 | `media` | string | **推荐**。相对 `video-work/` 的**底图或底视频**路径。静图（含 GIF）：`-loop 1` 铺满本分镜时长；视频：若素材时长 **短于** 分镜时长，使用 **`-stream_loop -1`** 循环后再与前景叠加，输出侧用 `-t` 截到镜长。铺满方式：按画布 **scale（`force_original_aspect_ratio=increase`）+ 居中 crop**，与旧版仅底图时一致。 |
+| `media_playback_speed` | number | 可选，默认 `1.0`。**仅当 `media` 为视频**时生效：相对正常播放的倍速（如 `2.0` 约为二倍速、`0.5` 约为半速）。实现为 FFmpeg `setpts`；有效范围约 `0.05`～`20`（流水线会钳制）。**纯色底或静图底忽略**。同义键名 **`playback_speed`**。 |
 | `image` / `image_path` | string | **兼容旧配置**，语义与 `media` 相同，仍可读；新稿请只写 `media`。 |
 | `foreground_fit` | string | 前景相对底板的填充模式，默认 `cover`（分镜可再写 `fit_mode` 覆盖，见 §15）。 |
 | `foreground_scale` | number | 前景额外缩放系数，默认 `1.0`。 |

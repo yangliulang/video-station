@@ -16,7 +16,7 @@
 
 - **`background.media`（推荐）**：全片底板除 `color` 外，可填**一张静图或一段视频**（相对项目根的路径）。静图循环铺满镜长；视频短于镜长时自动 **stream 循环** 再铺满，与前景合成规则不变。**`background.image` / `image_path` 仍可读**，新配置请统一写 `media`。
 - **`background.media_playback_speed`**（可选，默认 `1`）：**仅视频底**可调相对倍速（`setpts`）；静图/纯色底忽略。同义 **`playback_speed`**。
-- **`local_tts_debug: true`**：`pipeline_06` 跳过 MiniMax 时，**未写 `tts.engine` 默认 `say`（本机、无网）**；需要在线音色请显式写 `edge_tts` 等（与 `pipeline_07` 一致）。
+- **`local_tts_debug: true`**：`pipeline_06` 跳过 MiniMax 时，**未写 `tts.engine` 默认 `edge_tts`**（与未开 debug 一致；纯离线请显式 `say`）（与 `pipeline_07` 一致）。
 - 模版示例里热词布局已包含 **`bottom_stack_center`** 等键；根级 `scene_title_defaults` 中的 **`pause_before_body_extra_sec`** 可与成片 `_scene_speech_intro_sec`、热词起始对齐（见 §14）。
 
 ---
@@ -26,7 +26,7 @@
 | 参数 | 类型 | 说明 |
 |------|------|------|
 | `output_name` | string | 成片输出路径，相对 `output/`，例如 `2026-04-12/主题名/video.mp4`。 |
-| `local_tts_debug` | boolean | `true` 时 `pipeline_06` **跳过 MiniMax** 复刻与 T2A，按根级 `tts` 本机合成（与成片一致）；**未写 `tts.engine` 时默认 `say`（本机、无网）**，需要 Edge 在线 TTS 请显式写 `edge_tts`。本机 TTS 有增量缓存（与 `minimax.cache` 同一开关，与成片 `render.cache` 无关）。省钱调画面/节奏，定稿后改 `false` 再走远程。 |
+| `local_tts_debug` | boolean | `true` 时 `pipeline_06` **跳过 MiniMax** 复刻与 T2A，按根级 `tts` 本机合成（与成片一致）；**未写 `tts.engine` 时默认 `edge_tts`**，纯离线可显式 `say`。本机 TTS 有增量缓存（与 `minimax.cache` 同一开关，与成片 `render.cache` 无关）。省钱调画面/节奏，定稿后改 `false` 再走远程。 |
 | `render_debug` | boolean | `true` 时不使用增量渲染缓存（等同 `RENDER_CACHE=0` / `--no-cache`），便于调热词、滤镜；日常合成可 `false`。 |
 | `canvas` | object | 画布分辨率与帧率，见下表。 |
 | `minimax` | object | MiniMax TTS / 声线相关，见下表。 |

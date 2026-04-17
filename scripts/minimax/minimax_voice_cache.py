@@ -1,6 +1,9 @@
 """
 MiniMax T2A 增量缓存（及可选的复刻缓存工具函数，供 pipeline_05 等使用）：指纹未变时跳过 t2a_v2。
 
+``pipeline_06``：``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE=0`` 仅关闭**读侧车跳过 API**；
+远程合成成功后仍会 ``save_t2a_sidecar``，供下次开启缓存时命中。
+
 `local_tts_debug` 本机 TTS（edge_tts / say 等）使用同一套开关与 stamp：口播文案 + 合并后的分镜
 `tts` 参数指纹未变且输出 m4a 存在时跳过重新合成；sidecar 为 `*.m4a.local_tts.meta.json`。
 
@@ -141,22 +144,39 @@ def t2a_sidecar_path(mp3: Path) -> Path:
     return mp3.with_name(mp3.name + ".minimax.meta.json")
 
 
-def try_skip_t2a(mp3: Path, identity: dict[str, Any]) -> bool:
+def t2a_cache_miss_reason(mp3: Path, identity: dict[str, Any]) -> str | None:
+    """若可命中磁盘 T2A 缓存返回 ``None``；否则返回简短原因（供 pipeline_06 stderr 排查）。
+
+    命中条件与 :func:`try_skip_t2a` 一致：mp3 存在且足够大、侧车存在且 schema/stamp/fingerprint 与当前 identity 一致。
+    """
     key = t2a_cache_key(identity)
     side = t2a_sidecar_path(mp3)
-    if not mp3.is_file() or mp3.stat().st_size < 32:
-        return False
+    if not mp3.is_file():
+        return f"旁路 mp3 不存在（预期 {mp3.name}）"
+    if mp3.stat().st_size < 32:
+        return f"旁路 mp3 过小(<32B)，疑似损坏：{mp3.name}"
     if not side.is_file():
-        return False
+        return (
+            f"缺少侧车 {side.name}（旧版本流水线未写侧车、手动删除、或 mp3 从别处拷贝未带 meta）"
+        )
     try:
         meta = json.loads(side.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"侧车 JSON 无效 {side.name}: {exc}"
     if int(meta.get("schema", 0)) != MINIMAX_VOICE_CACHE_SCHEMA:
-        return False
+        return f"侧车 schema 过期（当前要求 {MINIMAX_VOICE_CACHE_SCHEMA}）"
     if str(meta.get("stamp", "")) != MINIMAX_VOICE_CACHE_STAMP:
-        return False
-    return str(meta.get("fingerprint", "")) == key
+        return f"侧车 stamp 过期（当前 {MINIMAX_VOICE_CACHE_STAMP!r}；代码升级后需重跑 T2A 以刷新侧车）"
+    old_fp = str(meta.get("fingerprint", ""))
+    if old_fp != key:
+        return (
+            "指纹不一致：voice_id / model / speed·vol·pitch·emotion 或去钩正文与生成该 mp3 时不一致"
+        )
+    return None
+
+
+def try_skip_t2a(mp3: Path, identity: dict[str, Any]) -> bool:
+    return t2a_cache_miss_reason(mp3, identity) is None
 
 
 def save_t2a_sidecar(mp3: Path, identity: dict[str, Any]) -> None:

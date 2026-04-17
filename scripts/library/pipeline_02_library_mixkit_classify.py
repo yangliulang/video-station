@@ -6,6 +6,9 @@ Staging is either:
   - audio/library/vendor_mixkit/ (legacy) with manifest.json, sfx/, ambient_sfx/, music/, or
   - audio/_incoming/ after pipeline_01_library_mixkit_download + pipeline_03_library_mixkit_organize.
 
+``_incoming/coverr_music/`` (from ``pipeline_01`` ``--coverr``) needs no prior manifest: entries are
+synthesized so tracks move to ``audio/coverr/`` and merge into ``audio/manifest.json``.
+
 Tag folders and manifest.json live under `video-work/audio/` (this script lives in `video-work/scripts/library/`).
 
 Duplicate basename across sfx/ambient is deduped (one file, merged tags).
@@ -17,6 +20,7 @@ Run from anywhere. Safe to re-run when staging is empty (no-op on moves).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from collections import defaultdict
@@ -41,17 +45,88 @@ def path_sort_key(p: str) -> tuple[int, str]:
         return (0, p)
     if p.startswith("sfx/"):
         return (1, p)
-    if p.startswith("music/"):
+    if p.startswith("music/") or p.startswith("coverr_music/"):
         return (2, p)
     return (3, p)
 
 
-def pick_source(staging: Path, paths: list[str]) -> Path | None:
+def pick_source(
+    staging: Path, paths: list[str], filename: str, kinds: list[str]
+) -> Path | None:
     for rel in sorted((p for p in paths if p), key=path_sort_key):
         cand = staging / rel
         if cand.is_file():
             return cand
+    # manifest 无 path 时（pipeline_03 仅写 filename + primary_tag）：按 kind 对应子目录查找
+    kind0 = next((k for k in kinds if k), "")
+    sub_by_kind = {
+        "ambient_sfx": "ambient_sfx",
+        "sfx": "sfx",
+        "music": "music",
+        "coverr_music": "coverr_music",
+    }
+    sub = sub_by_kind.get(kind0)
+    if sub:
+        cand = staging / sub / filename
+        if cand.is_file():
+            return cand
+    for sub in ("ambient_sfx", "sfx", "music", "coverr_music"):
+        cand = staging / sub / filename
+        if cand.is_file():
+            return cand
     return None
+
+
+def _incoming_has_classifiable_files() -> bool:
+    """True if _incoming has Mixkit trees and/or Coverr mp3s to classify."""
+    if (INCOMING / "manifest.json").is_file():
+        return True
+    cov = INCOMING / "coverr_music"
+    if cov.is_dir() and any(cov.glob("coverr-*.mp3")):
+        return True
+    for sub in ("sfx", "ambient_sfx", "music"):
+        d = INCOMING / sub
+        if d.is_dir():
+            for f in d.iterdir():
+                if f.is_file() and not f.name.endswith(".part"):
+                    return True
+    return False
+
+
+def synthetic_coverr_manifest_entry(mp3: Path, _incoming: Path) -> dict:
+    """One manifest row for ``coverr_music/coverr-{id}-{slug}.mp3``."""
+    fn = mp3.name
+    m = re.match(r"^coverr-([^-]+)-(.+)\.mp3$", fn, re.IGNORECASE)
+    slug_rest = m.group(2) if m else mp3.stem
+    cid = m.group(1) if m else fn
+    title = re.sub(r"[-_]+", " ", slug_rest).strip() or fn
+    return {
+        "id": cid,
+        "kind": "coverr_music",
+        "title": title,
+        "slug": slug_rest,
+        "filename": fn,
+        "tags": ["coverr"],
+    }
+
+
+def augment_raw_with_coverr_incoming(raw: list[dict], staging: Path) -> list[dict]:
+    """Append manifest rows for Coverr files under _incoming/coverr_music/ not already listed."""
+    if staging != INCOMING:
+        return raw
+    cov = staging / "coverr_music"
+    if not cov.is_dir():
+        return raw
+    seen = {e.get("filename") for e in raw if e.get("filename")}
+    out = list(raw)
+    for p in sorted(cov.glob("coverr-*.mp3")):
+        if not p.is_file() or p.name.endswith(".part"):
+            continue
+        if p.name in seen:
+            continue
+        out.append(synthetic_coverr_manifest_entry(p, staging))
+        seen.add(p.name)
+    return out
 
 
 def infer_loose_folder(name: str) -> str:
@@ -71,18 +146,25 @@ def main() -> None:
     staging: Path
     if (VENDOR / "manifest.json").is_file():
         staging = VENDOR
-    elif (INCOMING / "manifest.json").is_file():
+    elif _incoming_has_classifiable_files():
         staging = INCOMING
     else:
         print(
-            "No manifest at video-work/audio/library/vendor_mixkit/manifest.json or "
-            "video-work/audio/_incoming/manifest.json — nothing to classify.",
+            "No staging: need video-work/audio/library/vendor_mixkit/manifest.json, or "
+            "video-work/audio/_incoming/ with manifest.json and/or Mixkit audio under sfx|ambient_sfx|music, "
+            "and/or coverr_music/coverr-*.mp3.",
             file=sys.stderr,
         )
         sys.exit(1)
 
     manifest_path = staging / "manifest.json"
-    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw: list[dict] = []
+    if manifest_path.is_file():
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw = augment_raw_with_coverr_incoming(raw, staging)
+    if not raw:
+        print("Manifest is empty and no Coverr files found — nothing to classify.", file=sys.stderr)
+        sys.exit(1)
     by_file: dict[str, dict] = defaultdict(lambda: {"tags": set(), "paths": [], "entries": []})
     for e in raw:
         fn = e.get("filename") or ""
@@ -97,7 +179,7 @@ def main() -> None:
 
     OUT.mkdir(parents=True, exist_ok=True)
     INCOMING.mkdir(parents=True, exist_ok=True)
-    for sub in ("sfx", "ambient_sfx", "music"):
+    for sub in ("sfx", "ambient_sfx", "music", "coverr_music"):
         (INCOMING / sub).mkdir(parents=True, exist_ok=True)
 
     moved = 0
@@ -109,7 +191,8 @@ def main() -> None:
         dest = OUT / tag / fn
 
         rels = [p for p in data["paths"] if p]
-        src = pick_source(staging, rels)
+        kinds = [e.get("kind", "") for e in data["entries"]]
+        src = pick_source(staging, rels, fn, kinds)
         if src is None:
             if (OUT / tag / fn).is_file():
                 continue
@@ -162,7 +245,12 @@ def main() -> None:
         if not dest.is_file():
             continue
         kinds = [e.get("kind", "") for e in data["entries"]]
-        kind = "ambient_sfx" if "ambient_sfx" in kinds else (kinds[0] if kinds else "sfx")
+        if "ambient_sfx" in kinds:
+            kind = "ambient_sfx"
+        elif "coverr_music" in kinds:
+            kind = "coverr_music"
+        else:
+            kind = kinds[0] if kinds else "sfx"
         e0 = data["entries"][0]
         batch_manifest.append(
             {
@@ -182,7 +270,11 @@ def main() -> None:
         prev = json.loads(out_manifest_path.read_text(encoding="utf-8"))
         by_fn = {e["filename"]: e for e in prev}
         for e in batch_manifest:
-            by_fn[e["filename"]] = e
+            fn = e["filename"]
+            old = by_fn.get(fn)
+            if old and old.get("zh_note"):
+                e = {**e, "zh_note": old["zh_note"]}
+            by_fn[fn] = e
         final = sorted(by_fn.values(), key=lambda x: (x.get("primary_tag", ""), x["filename"]))
     else:
         final = sorted(batch_manifest, key=lambda x: (x["primary_tag"], x["filename"]))
@@ -196,7 +288,7 @@ def main() -> None:
         shutil.rmtree(VENDOR, ignore_errors=False)
         print(f"Done. Moved/merged {moved} file(s) into {OUT}. Removed {VENDOR}.")
     elif staging == INCOMING:
-        for sub in ("sfx", "ambient_sfx", "music"):
+        for sub in ("sfx", "ambient_sfx", "music", "coverr_music"):
             d = INCOMING / sub
             if d.is_dir():
                 for f in list(d.iterdir()):

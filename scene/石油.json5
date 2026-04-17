@@ -1,0 +1,305 @@
+// 中美科技实力对比口播全部分镜（围绕中国科技发展、美国优势、关键突破、公司强项）
+// 各镜已配置 assets（主轨 + 部分镜 broll）；根级 default_assets 作兜底；全局 bgm；分镜 scene_title 仅写 text（样式见根级 scene_title_defaults）与 hotwords。
+// 热词：根级 hotwords_defaults 与 scene/test_hotwords_video.json5 定型一致（left_stack_center + paper_slip + paste）；可改 spider_web 等见 docs/pipeline_scene_template.usage.md §13。
+// 仅渲染（各镜已有 scenes[].audio）：python3 scripts/render/pipeline_07_render_video.py scene/.<stem>.minimax.pipeline.json
+// 全流程（MiniMax 分镜 T2A + 渲染；voice_id 见 account/minimax.env 的 MINIMAX_TTS_VOICE_ID）：python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
+// （同义）python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_scene_template.json5
+{
+  "output_name": "2026-04-17/石油/video.mp4",
+  // render_debug：true 时不走增量渲染缓存（等同 RENDER_CACHE=0 / --no-cache），便于调热词/滤镜；日常合成务必 false
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  // local_tts_debug：true 时跳过 MiniMax，按根级 tts 合成（未写 engine 时与正式成片一致为 edge_tts）；键删掉或注释掉后为 false，走 MiniMax T2A
+  "local_tts_debug": true,
+  "tts": {
+    "engine": "edge_tts"
+  },
+  "minimax": {
+    "model": "speech-2.8-hd",
+    // 与开放平台 t2a_v2 的 voice_setting 一致（可选）：语速 0.5～2、音量 (0,10]、音调约 -12～12、情绪枚举见文档
+    "speed": 1.08,
+    "emotion": "happy",
+    "cache": {
+      "enabled": true,
+      "dir": "minimax/voice/.minimax_cache"
+    }
+  },
+  // 字幕配置项
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 48,
+    "margin_v": 20,
+    "side_margin": 96,
+    "italic": true,
+    "strip_punctuation": true,
+    "min_display_units": 8,
+    // bridge_*：过渡段 bridge_after 烧录字幕样式；与主字幕 Main 对齐（同 font_name / font_size / margin_v / italic）
+    "bridge_font_name": "Source Han Sans CN Heavy",
+    "bridge_font_size": 48,
+    "bridge_margin_v": 20,
+    "bridge_italic": true,
+    "bridge_underline": false
+  },
+  // 左上角版权配置
+  "disclaimer": {
+    "enabled": true,
+    "text": "涉及时事热点，观点仅供参考，请理性看待。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  // 左下角LOGO
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1.0
+  },
+  // 分镜过渡：镜内淡出 / 素材 xfade 时长；非尾镜口播后的默认静音
+  "scene_transition": {
+    "crossfade_seconds": 0.5,
+    "inter_scene_gap_seconds": 0.18
+  },
+  // 渲染配置（workers：分镜画面编码并行数，可按 CPU 酌情调大；cache：增量渲染缓存，与 render_debug 互斥）
+  "render": {
+    "workers": 4,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    }
+  },
+  // 预览配置
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    // 默认 true：成片主视频轨首帧时间段叠满预览图（像素）；设为 false 则仅侧栏/内嵌封面
+    "first_frame": true,
+    "last_frame": true,
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  // 背景音乐配置
+  "bgm": {
+    "enabled": true,
+    "global": {
+      "path": "audio/coverr/coverr-discover.mp3",
+      "gain_db": -10,
+      "boost_db": 0,
+      "loop": true,
+      "fade_in_sec": 0.6,
+      "fade_out_sec": 0.8
+    },
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.03,
+      "ratio": 8.0,
+      "attack_ms": 20,
+      "release_ms": 280,
+      "makeup": 1.0,
+      "knee": 2.828
+    },
+    "segment_crossfade_sec": 0
+  },
+  // 主轨无素材或 default_assets 未写 image/video 时，整镜铺满此处（color 与可选 media；兼容旧字段 image / image_path）
+  "background": {
+    "enabled": true,
+    "color": "#081018",
+    "media": "brand/sence_loading.mp4",
+    // 底视频倍速（仅视频底）：1.0=与原片一致；>1 更快，<1 更慢。勿写过小（如 0.1≈十分之一速，会像严重慢动作/卡顿）
+    "media_playback_speed": 0.3
+  },
+  // 可无 image/video：仅 mute_video、motion 等会并入无主素材的分镜；画面走上面的 background
+  "default_assets": {
+    // "image": "material/us_china_tech/07_robot.jpg",
+    "mute_video": true,
+    "motion": "static"
+  },
+  "hotwords_defaults": {
+    // spoken_text：按口播稿中词出现时刻对齐（默认）；若需固定为 hotwords[] 数组顺序可用 array_order
+    "timing_mode": "spoken_text",
+    // 与 scene/test_hotwords_video.json5 定型一致；另可改 spider_web / ripple / spiral（中心外扩）
+    // bottom_stack_center：底部横向居中条带，总宽超「画布宽×bottom_stack_max_width_fraction」时从最左淘汰（逻辑同左列限高）
+    "layout": "bottom_stack_center",
+    "font_size": 46,
+    "uniform_font_size": 46,
+    "paper_slip": true,
+    "paper_fill_alpha": 0.2,
+    "ink_color": "#FFFFFF",
+    "paper_rotation_deg_max": 11,
+    "enter_preset": "paste",
+    "enter_duration_sec": 0.26,
+    "duration_sec": 0.82,
+    // 仅 layout=left_stack_center 时生效：左右边距、列垂直可用区、条间距、整列垂直过渡时长（秒）
+    "left_stack_margin_px": 56,
+    "left_stack_v_margin_px": 48,
+    // layout=bottom_stack_center：bottom_stack_margin_px 距底边；bottom_stack_max_width_fraction 默认 0.75；bottom_stack_width_cap_enabled 默认同左列限高
+    "bottom_stack_margin_px": 80,
+    "stack_gap_px": 12,
+    "stack_vertical_transition_sec": 0.48,
+    "media_fill_canvas": true,
+    // media_placement：center（默认，画中）| left_stack（左列小图）
+    // "media_placement": "center",
+    "randomize_visual": true,
+    "random_font_size_min": 40,
+    "random_font_size_max": 54,
+    "random_palette": [
+      "#FFFFFF",
+      "#FFE066",
+      "#B8E0FF",
+      "#FFD580",
+      "#A8E6CF",
+      "#FFB3BA",
+      "#E0C8FF",
+      "#C9F0FF",
+      "#FFF1A6",
+      "#FFCCBC",
+      "#B2F5EA",
+      "#FEC8D8"
+    ],
+    "sfx": "click/mixkit-classic-click-1117.wav",
+    "sfx_gain_db": -14,
+    "sfx_max_duration_sec": 0.32,
+    // 互斥截断（clear_text_when_follow_media）仅缩短时间窗，无 fade/左移/退场音效窗；下列键保留兼容，当前成片不触发
+    "clear_timeline_exit_sfx": "audio/click/mixkit-typewriter-hit-1362.wav",
+    "clear_timeline_exit_sfx_gain_db": -14,
+    "clear_timeline_exit_sfx_max_duration_sec": 0.35,
+    "clear_center_media_timeline_exit_pendulum": true,
+    // media_group_*（画中、media_fill_canvas:false）：单条小框与 media_group 共用；格间间隙 / 错开入场 / 滑入时长 / 强度(0~0.62)；media_group_entry_anim_enabled=false 时多格回退 hstack、单条回退旧小框 overlay
+    "media_group_gap_px": 16,
+    "media_group_stagger_sec": 0.14,
+    "media_group_enter_duration_sec": 0.34,
+    "media_group_entry_slide_strength": 0.38,
+    "media_group_entry_anim_enabled": true
+  },
+  // 分镜 scene_title 与根级 scene_title_defaults 浅合并（分镜覆盖）；通常各镜只写 text
+  "scene_title_defaults": {
+    "speak_before_body": true,
+    "hold_assets_until_body": true,
+    "pause_after_title_sec": 0,
+    // pause_before_body_extra_sec：在 pause_after_title 之后、正文口播之前再追加静音（秒）；与成片 _scene_speech_intro_sec、热词起始对齐
+    "pause_before_body_extra_sec": 0.5,
+    "typewriter": true,
+    "typewriter_anim_fraction": 0.46,
+    "typewriter_step_sec": 0.085,
+    "typewriter_center": true,
+    "start": 0,
+    "end": 10,
+    "font_size": 70,
+    "font_color": "white",
+    "border_w": 3,
+    "box": true,
+    "sfx_typewriter_boost_db": 30,
+    "sfx": "click/mixkit-typewriter-soft-click-1125.wav",
+    "sfx_start_sec": 0,
+    "sfx_gain_db": -3
+  },
+  "scenes": [
+    {
+      "text": "今天我们来聊聊石油。但我想说的，不只是油价，也不是加油站。很多人以为，中东局势一紧张，受影响最大的就是油价。其实不是。真正被牵动的，是整个现代工业社会的运行链条。你今天开车加的油，超市里买的塑料包装，手机外壳，轮胎，化纤衣服，甚至脚下的沥青路，背后都连着石油。所以，当海峡运输、油轮航线和地区安全预期开始波动，抖动的就不只是新闻标题，而是全球能源、航运、制造业和通胀预期。也正因为这样，石油主导的旧能源秩序，正在发生很深的变化。我们一起来分析一下。",
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "subtitle": "欢迎大家来到我的频道，我是六郎~",
+        "use_video_audio": true,
+        // mute_bgm：默认 true，过渡素材有效时长内全局 BGM 静音；素材结束（含 pause_after 黑场）后恢复。设为 false 则过渡段仍铺 BGM
+        // 进入过渡素材前：本镜口播结束后的静音（秒）。若写在此对象内，替代同镜 gap_after_sec
+        "pause_before_sec": 1,
+        // 过渡段（视频/字幕/口播）结束后、下一镜前的黑场+静音（秒）；字幕仍以过渡短视频为准，不含本尾段
+        "pause_after_sec": 1,
+        // mix_tts_with_video_audio 默认 true：复刻与素材 amix；mix_tts_gain_db / mix_video_gain_db 调两路响度（默认口播 +9dB、素材 -3dB）
+        "mix_tts_gain_db": 0,
+        "mix_video_gain_db": 3,
+        // stretch：整幅拉伸铺满画布（不裁切、非 cover 放大）；要完整画面可留边请用 contain
+        "fit_mode": "stretch"
+      }
+    },
+    {
+      "render_continue": true,
+      "text": "先说结论。石油时代最核心的竞争，从来不是谁地下埋的油最多，而是谁能决定这桶油怎么开采，怎么运输，怎么定价，最后又用什么货币结算。过去一百年，美国最强的地方，不只是自己能产油，也不只是军事能力强，而是它把石油、航运、安全和美元结算放进了一套全球体系。谁想买能源，要看海上通道；谁想稳住供应，要看安全框架；谁想降低交易成本，很多时候还得看美元体系。也就是说，石油从来不是一个单纯的商品，它一直是全球秩序的一部分。可问题是，今天这套底盘，开始越来越难以完全覆盖新的能源现实。",
+      "gap_after_sec": 0.14
+    },
+    {
+      "render_continue": true,
+      "text": "我为什么会这么说？因为石油本身，就是现代工业文明里最关键、也最脆弱的资源之一。它能让工业社会高速运转，也会让依赖它的国家背上越来越高的安全成本。你看中东局势，表面上是地区安全问题，往深一层看，真正被市场盯住的，是霍尔木兹海峡。全球大约五分之一的海运原油，要从这里过，液化天然气也高度依赖这条通道。只要这个地方的风险上升，油轮保险、运费、交货周期、炼油采购节奏，全都会连锁抖动。所以今天的石油秩序，其实就是建立在几条极其关键、又很脆弱的航道上。谁能稳定供应，谁就更有话语权；一旦稳定性下降，整个体系都会承压。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "render_continue": true,
+      "text": "但要看懂今天，得先回头看石油是怎么登上主舞台的。十九世纪，世界工业动力的主角，其实是煤。煤撑起了蒸汽机，撑起了铁路，也撑起了最早一代工业化国家。可煤有一个明显问题，能量密度不够高，运输也不够方便，尤其不适合后来那种高速机动、远距离运输的现代交通体系。石油不一样，它更轻，更浓，更适合内燃机。汽车、卡车、飞机、船舶一旦全面转向石油，整个工业社会的运转效率就被重新定义了。从那一刻开始，谁控制石油，谁就不只是有燃料，而是拿到了工业时代第二阶段的关键入场券。",
+      "gap_after_sec": 0.14
+    },
+    {
+      "render_continue": true,
+      "text": "于是二十世纪最典型的一幕出现了。洛克菲勒的标准石油，先把产业组织能力做到极致；两次世界大战，又把石油和国家能力彻底绑在一起。英国从煤转向油，是为了让海军更快；德国和日本在战争年代争夺油源，也是因为没有油，再强的机械化体系也难以持续。后来大家慢慢看明白了一件事，机械化时代的底层支撑，离不开稳定燃料。坦克推进靠油，飞机升空靠油，后勤补给也靠油。石油从那时起就不只是工业原料了，它先变成了国家运行能力的重要底线，接着又一步步变成国际秩序里的关键筹码。也就是说，战争只是让世界看见了石油的重要性，真正把这种重要性制度化，是战后的全球安排。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "render_continue": true,
+      "text": "顺着这个逻辑往下看，真正把石油变成美国全球影响力支柱之一的，就是二战之后那套更深的安排。先是美国凭借资源、资本和工业优势，站上了能源系统的高位；后来又在布雷顿森林体系解体之后，把石油和美元结算更紧地绑定在一起。简单说就是，全球最重要的能源，用全球最重要的货币来结算。中东产油国卖油拿美元，美元再流回美国金融市场，美国则提供安全承诺、军售和地区秩序维护。你会发现，这个系统高明的地方不在于“我有油”，而在于“全球很多交易都在我的结算和安全框架里运转”。石油在这里，不只是能源，也成了美元国际地位的重要支撑。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "render_continue": true,
+      "text": "可问题也在这里。石油体系越成功，维护它的成本就越高。因为你要维护的不是一块油田，而是一整套跨地区、跨海峡、跨金融系统的超长链条。你得看中东，得盯油轮，得看炼厂，得维持盟友关系，得保证市场相信供应不会断。页岩油革命确实给美国续了一口气，让它重新变成能源强国之一，可这不等于它就能轻松维持全球石油秩序。页岩能增加供给，但替代不了航道，替代不了盟友网络，也替代不了美元信用本身。说白了，美国今天不是没有石油，而是守这套传统格局，越来越贵，越来越累。",
+      "gap_after_sec": 0.14
+    },
+    {
+      "render_continue": true,
+      "text": "这就是为什么，中东局势对全球石油命脉的冲击，会被迅速放大。因为市场怕的从来不是“马上没油”，而是“没人知道明天这桶油还能不能准时到”。只要霍尔木兹海峡的通行预期被打乱，国际油价就会先吃风险溢价，航运和保险成本会抬升，欧洲和亚洲的进口方会开始抢库存，化工和制造业会跟着承压，最后压力再传回消费端和通胀。你买到的，不只是更贵的汽油，而是更贵的化肥、更贵的塑料、更贵的物流、更贵的食品。因为石油一旦出问题，涨价的不只是加油站，而是整个工业链条。它会顺着产业链，一层一层传到每个人的日常生活里。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "render_continue": true,
+      "text": "说到这里，我们必须纠正一个特别普遍的误区。很多人一提石油，脑子里只有汽油和柴油。其实那只是最表层。石油真正重要的地方在于，它既是能源，又是材料母体。原油进了炼化系统，出来的不只是燃料，还会变成一整套化工基础原料。再往下走，就是塑料、化纤、橡胶、涂料、日化用品，甚至农业和医疗里大量常见材料。换句话说，现代生活并不是“用了点石油”，而是被石油深度塑形。你以为自己离石油很远，其实你每天摸到、穿到、用到的一大堆东西，都是石油链条的延伸。",
+      "gap_after_sec": 0.14
+    },
+    {
+      "render_continue": true,
+      "text": "所以你现在应该明白了，为什么石油体系能影响那么多东西。因为它连接的不是一个加油站，而是现代生活最基础的材料网络。你每天接触到的大量工业品，背后都要经过石化链条。这也是为什么“新能源替代石油”这句话，只说对了一半。新能源真正替代得最快的，是交通燃料那部分需求，尤其是乘用车和部分城市交通。可在化工原料、航空燃料、远洋航运、重型机械这些领域，石油短期内依然很难被彻底替代。原因也很现实，这些领域要么对能量密度要求高，要么对运输便利性要求高，要么整个基础设施就是围绕液体燃料建起来的，没法一夜之间换轨。所以未来不是“石油瞬间退出历史”，而是石油会从绝对主导，慢慢退成一个仍然重要、但不再单独定义一切的传统能源核心。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "render_continue": true,
+      "text": "这时候，中国的战略价值就出来了。中国并不是突然不需要石油了，而是在做一件更深的事：把国家运转的关键增量，从“更多烧油”，切换成“更多用电”。新能源汽车替代燃油车，城市轨交和高铁提升电气化比例，光伏、风电、水电、核电不断扩大发电侧供给，特高压把远端电力送进工业腹地，电池和储能把波动性慢慢抹平。你会发现，一旦一个国家把交通、工业和基础设施越来越多地拉进电力系统，它对海外石油通道的脆弱性，就会被一点一点削弱。过去高度依赖液体燃料的环节，正在被更稳定的电力网络慢慢替代。这种变化，不是情绪上的乐观，而是基础设施层面的重构。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "render_continue": true,
+      "text": "所以中国为什么会被很多人看成这一轮能源转型中的受益者？答案不是一句“新能源领先”这么简单，而是中国正在同时占据几个关键位置。第一，制造业规模大，谁先把电动化做成完整产业链，谁就先拿到成本优势。第二，电网和基建能力强，新能源不是装几块板子就结束了，真正决定胜负的是并网、调度、储能和终端替代。第三，中国有全球最完整的一批电动化产业链，从电池、材料、逆变器到整车和电驱，很多环节已经形成协同。这三件事单独看都重要，放在一起看就更重要。因为能源转型拼到最后，拼的不是某一项单点技术，而是把发电、输电、储电、用电整合成一整套工业能力。也就是说，美国仍在维护传统能源秩序中的优势位置，而中国已经在更快布局“电的组织能力”。这不是同一道题。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "render_continue": true,
+      "text": "放到今天的全球能源格局里看，就更清楚了。中东产油国最着急的是在需求见顶之前，把地下资源尽快变现；欧洲最焦虑的是能源安全和工业成本之间的矛盾；美国一边靠页岩巩固自己的供给底气，一边又不得不继续维护石油金融秩序；而中国，则是在尽可能把“进口油依赖”转化成“设备、电网和工业效率优势”。注意，这不意味着中国可以脱离石油，也不意味着美国马上失去优势。真正的变化是，全球权力的重心，正在从“谁控制油井和海峡”，部分转向“谁能提供更便宜、更稳定、更可调度的电力系统”。以前大家盯着的是油井、海峡、油轮和美元；以后大家会越来越盯着电网、储能、设备制造和能源调度能力。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "render_continue": true,
+      "text": "这就是石油时代正在松动的本质。不是因为石油突然不重要了，而是因为支撑传统石油秩序的三个支柱，都在松动。第一个支柱，是中东地缘秩序的稳定性，现在越来越脆。第二个支柱，是美元结算的绝对中心地位，今天也在面对更多去风险、去单点依赖的尝试。第三个支柱，是交通对液体燃料的刚性依赖，而这个环节恰恰被电动车、储能和电力基础设施一点点撬开。你会发现，石油仍然重要，但它不再像过去那样，可以一招决定一切。它的主导半径，正在缩。",
+      "gap_after_sec": 0.14
+    },
+    {
+      "render_continue": true,
+      "text": "那未来的新兴能源，会把世界带去哪里？我觉得未来大概率不是某一种能源单挑全场，而是一个“以电为主轴、以多元能源补位”的新时代。先变得最快的，应该还是乘用交通。电动车会越来越普及，城市里的很多短途出行，也会继续往电动化走。再往后看，工业热能可能会更多依赖氢和电炉。至于航空和远洋航运，因为对能量密度要求太高，短期内还是离不开液体燃料，只是它们可能会慢慢转向合成燃料、生物燃料，或者效率更高的混合方案。还有一类能源，未来很可能会被重新看一遍，那就是核能。尤其是新一代核电和小型模块化反应堆，未来未必会立刻爆发，但大概率会重新获得重估。可控核聚变现在还很远，可一旦真有突破，它冲击的就不是某个行业，而是整套文明的能源边界。所以说到底，未来真正值钱的，不只是油气本身，也不只是某一种新燃料的概念，而是发电、储电、输电、调电，再加上围绕这些能力形成的整套工业体系。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "render_continue": true,
+      "text": "所以最后总结一下。为什么说石油主导的旧秩序正在松动？因为地区局势暴露了它对海峡和安全预期的脆弱依赖，因为美元和石油绑定的老结构不再像过去那样不可替代，也因为越来越多国家开始意识到，真正安全的不是多囤几桶油，而是建立自己的电力文明。中东局势升级，冲击的是全球石油命脉；美国仍在维护传统能源秩序中的核心位置；而中国更重视的，是下一阶段的电力底盘。未来的世界，石油不会立刻谢幕，但它会从“决定一切的王”，变成“仍然重要的原料和燃料”。下一次真正决定大国竞争力的，未必是谁控制更多油井，而是谁能让自己的社会，用最稳定、最低成本、最高效率的电继续运转。看懂这一点，你就看懂了石油时代为什么会松动，也看懂了未来几十年，世界到底在向哪里转身。",
+      "gap_after_sec": 0.24
+    },
+    {
+      "render_continue": true,
+      "text": "今天就先聊到这里，感谢你的观看和收听。如果喜欢我的内容，欢迎点赞、评论、转发，也欢迎关注我的频道，我们下期再见。"
+    }
+  ]
+}

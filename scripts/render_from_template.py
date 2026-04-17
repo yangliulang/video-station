@@ -11,9 +11,10 @@
 
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
 
-  交互式终端会列出 MiniMax 缓存选项（仅当 local_tts_debug 不为 true）：↑↓ 移动，回车确认（不可用则回退为输入 1/2）。
-  若模版里开了 local_tts_debug / render_debug，会在相应时机打印对应说明。
-  自动化可加 -y 跳过询问（默认走本地缓存）；已带 --no-minimax-cache 时不再询问（仍会先打印上述模版提示）。
+  交互式终端：未开 local_tts_debug 时列出 MiniMax 选项（↑↓ 移动，回车；不可用则回退 1/2）；
+  若开了 local_tts_debug，则改为询问本机 TTS「强制重新合成 / 允许缓存」（仍共用 --no-minimax-cache，与 pipeline_06 一致）。
+  若模版里开了 local_tts_debug / render_debug，会在交互前打印对应说明。
+  自动化可加 -y 跳过上述询问（默认允许缓存）；已带 --no-minimax-cache 时不再询问（仍会先打印模版提示）。
 
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --voice-id 已有音色ID
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --skip-render
@@ -301,6 +302,14 @@ def _prompt_minimax_voice_list_ui_unix() -> bool | None:
 
     if result is not None:
         sys.stderr.write(f"→ 已选：{'远程 T2A' if result else '本地缓存'}\n")
+        if result:
+            sys.stderr.write(
+                "  追加参数：--no-minimax-cache（不读侧车跳过 API；合成成功后仍写 *.minimax.meta.json）\n"
+            )
+        else:
+            sys.stderr.write(
+                "  追加参数：无（未传 --no-minimax-cache；读侧车命中则跳过 API）\n"
+            )
         sys.stderr.flush()
     return result
 
@@ -345,6 +354,14 @@ def _prompt_minimax_voice_list_ui_win() -> bool | None:
 
     if result is not None:
         sys.stderr.write(f"→ 已选：{'远程 T2A' if result else '本地缓存'}\n")
+        if result:
+            sys.stderr.write(
+                "  追加参数：--no-minimax-cache（不读侧车跳过 API；合成成功后仍写 *.minimax.meta.json）\n"
+            )
+        else:
+            sys.stderr.write(
+                "  追加参数：无（未传 --no-minimax-cache；读侧车命中则跳过 API）\n"
+            )
         sys.stderr.flush()
     return result
 
@@ -378,9 +395,13 @@ def prompt_minimax_voice_mode(cfg: dict) -> bool:
     """
     询问用户是否强制走远程 T2A（不复用 minimax T2A 缓存）。
 
+    菜单第二项「local / 本地缓存」：不向 pipeline_06 追加任何 CLI 参数，即**不传**
+    ``--no-minimax-cache``；**是否读侧车跳过 API** 由 ``minimax.cache``（默认 enabled）与
+    ``MINIMAX_VOICE_CACHE`` 决定；远程合成成功后会写入 ``*.minimax.meta.json``。
+
     Returns:
-        True  → 等价于传入 --no-minimax-cache（强制远程 T2A）
-        False → 使用本地缓存策略（与默认一致）
+        True  → 等价于传入 --no-minimax-cache（强制每次请求 API，**不读侧车跳过**；合成成功后仍会写侧车）
+        False → 不追加参数；允许按 minimax.cache 读侧车命中则跳过 API
     """
     _print_template_debug_hints(cfg)
     picked = _prompt_minimax_voice_list_ui()
@@ -402,8 +423,60 @@ def prompt_minimax_voice_mode(cfg: dict) -> bool:
             continue
         use_remote = choice == "1"
         sys.stderr.write(f"→ {'远程 T2A' if use_remote else '本地缓存'}\n")
+        if use_remote:
+            sys.stderr.write(
+                "  追加参数：--no-minimax-cache（不读侧车跳过 API；合成成功后仍写 *.minimax.meta.json）\n"
+            )
+        else:
+            sys.stderr.write(
+                "  追加参数：无（未传 --no-minimax-cache；读侧车命中则跳过 API）\n"
+            )
         sys.stderr.flush()
         return use_remote
+
+
+def prompt_local_tts_cache_mode(_cfg: dict) -> bool:
+    """
+    ``local_tts_debug: true`` 时询问本机 TTS（edge_tts / say 等）是否强制重新合成。
+
+    与 MiniMax 分支共用 ``--no-minimax-cache``：在 pipeline_06 中与 ``minimax.cache``、
+    本机 ``*.local_tts.meta.json`` 侧车同一套开关。
+
+    Returns:
+        True  → 追加 ``--no-minimax-cache``（不读侧车、强制重新合成）
+        False → 不追加参数；允许按缓存命中则跳过合成
+    """
+    print("", file=sys.stderr)
+    print(
+        "本机 TTS（local_tts_debug）：不向 MiniMax 请求远程 T2A。选项与正式流程共用参数名。",
+        file=sys.stderr,
+    )
+    while True:
+        try:
+            raw = _read_line_crlf_compat(
+                "本机 TTS [1]强制重新合成 [2]允许缓存命中(默认) — 输入 1/2 回车： ",
+            )
+        except EOFError:
+            sys.stderr.write("\n")
+            sys.stderr.flush()
+            return False
+        choice = _parse_voice_mode_choice(raw)
+        if choice is None:
+            sys.stderr.write("无效，请输入 1 或 2（空=2）。\n")
+            sys.stderr.flush()
+            continue
+        force = choice == "1"
+        sys.stderr.write(f"→ {'强制重新合成' if force else '允许缓存命中'}\n")
+        if force:
+            sys.stderr.write(
+                "  追加参数：--no-minimax-cache（不读本机 TTS 侧车；合成后仍写 *.local_tts.meta.json）\n"
+            )
+        else:
+            sys.stderr.write(
+                "  追加参数：无（未传 --no-minimax-cache；读侧车命中则跳过合成）\n"
+            )
+        sys.stderr.flush()
+        return force
 
 
 def build_minimax_argv(
@@ -412,15 +485,21 @@ def build_minimax_argv(
     yes_skip_prompt: bool,
     cfg: dict,
 ) -> list[str]:
-    """根据 CLI 与交互结果构造传给 pipeline_06 的 argv 片段。"""
+    """根据 CLI 与交互结果构造传给 pipeline_06 的 argv 片段。
+
+    返回 ``[]`` 表示不追加任何与缓存相关的参数（默认允许读侧车）；
+    返回 ``[\"--no-minimax-cache\"]`` 表示强制重新合成（MiniMax 即不读侧车、请求 API；
+    local_tts_debug 即不读本机 TTS 侧车）。
+    """
     if no_minimax_cache:
         return ["--no-minimax-cache"]
-    if bool(cfg.get("local_tts_debug", False)):
-        # 本机 TTS，不经过 MiniMax 远程 T2A，无需询问远程/缓存
-        return []
     if yes_skip_prompt:
         return []
     if not sys.stdin.isatty():
+        return []
+    if bool(cfg.get("local_tts_debug", False)):
+        if prompt_local_tts_cache_mode(cfg):
+            return ["--no-minimax-cache"]
         return []
     if prompt_minimax_voice_mode(cfg):
         return ["--no-minimax-cache"]
@@ -469,13 +548,13 @@ def main() -> None:
     ap.add_argument(
         "--no-minimax-cache",
         action="store_true",
-        help="不复用 T2A 缓存，强制请求 MiniMax API（若指定则不再交互询问）",
+        help="不复用侧车缓存：MiniMax 时强制请求 API；local_tts_debug 时强制重合成本机 TTS（若指定则不再交互询问）",
     )
     ap.add_argument(
         "-y",
         "--yes",
         action="store_true",
-        help="跳过「远程 / 本地缓存」交互询问（默认按本地缓存执行）",
+        help="跳过缓存相关交互（MiniMax 远程/本地 或 本机 TTS 强制/允许；默认按允许缓存）",
     )
     ns = ap.parse_args()
 

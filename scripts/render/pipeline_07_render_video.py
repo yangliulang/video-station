@@ -21,7 +21,7 @@
   - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`proportional_display`（按显示宽度加权）等
   - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；默认 `first_frame` / `last_frame` 为 true 时在成片**主视频轨**首帧与末帧各一帧时间段叠满预览图（不改变总时长）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
-  - `scenes[].bridge_after`：在非最后一镜可写，在该镜与下一镜之间插入一段过渡视频（先播完本镜，再播 `video`/`path`，再进入下一镜）；`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等
+  - `scenes[].bridge_after`：在非最后一镜可写，在该镜与下一镜之间插入一段过渡视频（先播完本镜，再播 `video`/`path`，再进入下一镜）；`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
   - `scenes[].scene_title`：可选，在画面上叠加分镜标题或短时金句（drawtext + enable 时间窗）。对象内可写 `sfx`（或 `sfx_path`/`audio`）及 `sfx_gain_db`、`sfx_max_duration_sec`，在标题出现时刻（默认 `start`，可用 `sfx_start_sec` 覆盖）叠短音效。另可设 `speak_before_body`（或 `narrate_title_first`）为 true：先按同一 TTS 合成朗读 `text`，再 `pause_after_title_sec`（默认约 1.5s， clamp 0.5～3）静音，可选 `pause_before_body_extra_sec` 追加静音，最后合成 `scenes[].text` 正文口播；打字机可调 `typewriter_anim_fraction` 等。字幕与热词时间轴相对正文段平移。`hold_assets_until_body`（默认 true）：该段时长内仅铺全局 `background` 底色/底图，不展示本分镜 `assets` 主轨与 broll，正文开始后再按原逻辑展示素材，见 docs/SHORT_VIDEO_STYLE_RESEARCH.md 第三节。（旧键 `overlay_text` 仍兼容读取，新稿请只用 `scene_title`。）
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
@@ -40,7 +40,7 @@
 
 依赖：ffmpeg-full（含 subtitles）、ffprobe。
 
-旁白 TTS：未写 `tts.engine` 时默认 `edge_tts`（在线，失败回退 `say`）；根级 `local_tts_debug: true` 且未写 `engine` 时默认 `say`（本机、不调 edge）；显式 `say` / `macos_say` / `gpt_sovits` 等同上；也可为每 scene 提供 `audio` 预录 m4a。详见 `voices/README.md`。
+旁白 TTS：未写 `tts.engine` 时默认 `edge_tts`（在线，失败回退 `say`）；根级 `local_tts_debug: true` 且未写 `engine` 时同样默认 `edge_tts`（纯离线可显式 `say` / `macos_say` / `gpt_sovits` 等）；也可为每 scene 提供 `audio` 预录 m4a。详见 `voices/README.md`。
 """
 from __future__ import annotations
 
@@ -508,12 +508,21 @@ def apply_preview_edge_frame_overlays(
     tmp.replace(video_path)
 
 
-def compute_bridge_encoded_duration_sec(
+def bridge_pause_after_sec(bridge: dict) -> float:
+    """过渡段末尾追加的黑场+静音（秒），不参与过渡字幕窗。"""
+    raw = bridge.get("pause_after_sec")
+    if raw is None:
+        return 0.0
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def compute_bridge_core_duration_sec(
     bridge: dict, src: Path, root: Path | None = None
 ) -> float:
-    """与 render_bridge_after_segment 编码长度一致（max_duration_sec 截断、最小时长）。
-    若存在 `_pipeline_bridge_tts_mp3`（pipeline_06 写入的过渡 TTS），时长取 max(视频段, TTS) 再受 cap 约束。
-    """
+    """与 render_bridge_after_segment 画面/音轨编码长度一致（不含 pause_after_sec 尾段）。"""
     raw_dur = ffprobe_duration(src)
     cap = bridge.get("max_duration_sec")
     cap_f = float(cap) if cap is not None else None
@@ -534,6 +543,15 @@ def compute_bridge_encoded_duration_sec(
         bdur = v_eff
 
     return max(0.12, float(bdur))
+
+
+def compute_bridge_encoded_duration_sec(
+    bridge: dict, src: Path, root: Path | None = None
+) -> float:
+    """时间线占位：core 过渡编码 + 可选 pause_after_sec 尾静音/黑场。"""
+    return compute_bridge_core_duration_sec(bridge, src, root) + bridge_pause_after_sec(
+        bridge
+    )
 
 
 def render_bridge_after_segment(
@@ -557,7 +575,7 @@ def render_bridge_after_segment(
     src = (root / rel).resolve()
     if not src.is_file():
         raise SystemExit(f"场景 {scene_idx}: bridge_after 找不到视频 {src}")
-    bdur = compute_bridge_encoded_duration_sec(bridge, src, root)
+    bdur = compute_bridge_core_duration_sec(bridge, src, root)
     ss = float(bridge.get("source_start_sec", 0.0))
     fade_b = float(bridge.get("fade_seconds", 0.0))
     fit_mode = str(bridge.get("fit_mode", "cover")).strip().lower() or "cover"
@@ -647,6 +665,71 @@ def render_bridge_after_segment(
     else:
         make_silence_m4a(bdur, 44100, out_a)
     return out_v, out_a, bdur
+
+
+def append_bridge_pause_after_trailer(
+    bridge: dict,
+    out_v: Path,
+    out_a: Path,
+    bdur_core: float,
+    scene_idx: int,
+    work: Path,
+    width: int,
+    height: int,
+    fps: int,
+    background_cfg,
+) -> tuple[Path, Path, float]:
+    """在过渡段末尾追加 pause_after_sec 的黑场 + 静音（concat 到下一镜之前）。"""
+    ps = bridge_pause_after_sec(bridge)
+    if ps <= 1e-6:
+        return out_v, out_a, bdur_core
+    col = str((background_cfg or {}).get("color", "#101010")).strip() or "#101010"
+    pad_v = work / f"bridge_after_{scene_idx:03d}_pause_v.mp4"
+    pad_a = work / f"bridge_after_{scene_idx:03d}_pause_a.m4a"
+    out_v2 = work / f"bridge_after_{scene_idx:03d}_v_padded.mp4"
+    out_a2 = work / f"bridge_after_{scene_idx:03d}_a_padded.m4a"
+    run(
+        [
+            ffmpeg_bin(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c={col}:s={width}x{height}:r={fps}:d={ps:.4f}",
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "12M",
+            "-pix_fmt",
+            "yuv420p",
+            str(pad_v),
+        ]
+    )
+    make_silence_m4a(ps, 44100, pad_a)
+    run(
+        [
+            ffmpeg_bin(),
+            "-y",
+            "-i",
+            str(out_v),
+            "-i",
+            str(pad_v),
+            "-filter_complex",
+            "[0:v]setsar=1[v0];[1:v]format=yuv420p,setsar=1[v1];[v0][v1]concat=n=2:v=1:a=0[outv]",
+            "-map",
+            "[outv]",
+            "-an",
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "12M",
+            "-pix_fmt",
+            "yuv420p",
+            str(out_v2),
+        ]
+    )
+    concat_m4a_parts_unified_rate([out_a, pad_a], out_a2)
+    return out_v2, out_a2, bdur_core + ps
 
 
 def _bridge_mix_gain_db(bridge: dict) -> tuple[float, float]:
@@ -5081,13 +5164,41 @@ def _bgm_linear_gain_expr_for_mute_zones(
     return expr
 
 
+def _bridge_after_bgm_mute_interval_sec(
+    scene: dict,
+    root: Path,
+    bridge_timeline_start: float,
+) -> tuple[float, float] | None:
+    """
+    过渡素材播放时段内在总时间轴上压低全局 BGM 的区间（仅 **core** 编码时长，不含 pause_after 尾段）。
+
+    默认 ``mute_bgm`` 为 true（或未写）；``mute_bgm: false`` 时不返回区间。
+    """
+    br = scene.get("bridge_after")
+    if not isinstance(br, dict):
+        return None
+    if br.get("mute_bgm") is False:
+        return None
+    rel = str(br.get("video", br.get("path", ""))).strip()
+    if not rel:
+        return None
+    src = (root / rel).resolve()
+    if not src.is_file():
+        return None
+    core = compute_bridge_core_duration_sec(br, src, root)
+    if core <= 1e-6:
+        return None
+    return (bridge_timeline_start, bridge_timeline_start + core)
+
+
 def collect_global_bgm_mute_intervals(
     jobs_ordered: list[dict],
     scenes: list[dict],
     bridge_by_scene: dict[int, tuple[Any, Any, float]],
     narr_dur: float,
+    root: Path,
 ) -> list[tuple[float, float]]:
-    """按成片拼接顺序，把各镜 ``_hook_overlay_plan`` 内需压低 BGM 的窗映射到总时间轴。"""
+    """按成片拼接顺序，把各镜 ``_hook_overlay_plan`` 内需压低 BGM 的窗、以及 ``bridge_after`` 默认静音窗映射到总时间轴。"""
     raw: list[tuple[float, float]] = []
     t_off = 0.0
     for job in jobs_ordered:
@@ -5115,6 +5226,9 @@ def collect_global_bgm_mute_intervals(
                 raw.append((t_off + ws, t_off + we))
         t_off += dur
         if idx in bridge_by_scene:
+            biv = _bridge_after_bgm_mute_interval_sec(sc, root, t_off)
+            if biv is not None:
+                raw.append(biv)
             t_off += float(bridge_by_scene[idx][2])
     return _merge_time_intervals(raw, narr_dur)
 
@@ -10898,7 +11012,7 @@ def main() -> None:
             tts = {}
         if bool(cfg.get("local_tts_debug", False)):
             tts = dict(tts)
-            tts.setdefault("engine", "say")
+            tts.setdefault("engine", "edge_tts")
             cfg["tts"] = tts
         subtitle_cfg = cfg.get("subtitles", {})
         subtitle_font = subtitle_cfg.get("font_name", "PingFang SC")
@@ -11027,8 +11141,18 @@ def main() -> None:
                 subtitle_for_scene = transform_text_for_tts(source_text, scene_tts)
 
         scene_gap_override = sc.get("gap_after_sec")
+        br_for_gap = sc.get("bridge_after")
         if i < n_scenes - 1:
-            if scene_gap_override is None:
+            if isinstance(br_for_gap, dict) and br_for_gap.get("pause_before_sec") is not None:
+                try:
+                    gap_after = max(0.0, float(br_for_gap["pause_before_sec"]))
+                except (TypeError, ValueError):
+                    gap_after = (
+                        scene_gap_seconds
+                        if scene_gap_override is None
+                        else max(0.0, float(scene_gap_override))
+                    )
+            elif scene_gap_override is None:
                 gap_after = scene_gap_seconds
             else:
                 gap_after = max(0.0, float(scene_gap_override))
@@ -11616,7 +11740,8 @@ def main() -> None:
                 if rel_b:
                     src_b = (root / rel_b).resolve()
                     if src_b.is_file():
-                        bdur = compute_bridge_encoded_duration_sec(br, src_b, root)
+                        bdur_core_sub = compute_bridge_core_duration_sec(br, src_b, root)
+                        bdur_total = compute_bridge_encoded_duration_sec(br, src_b, root)
                         bridge_cap = strip_hook_markers(
                             str(br.get("subtitle", br.get("text", ""))).strip()
                         )
@@ -11624,13 +11749,13 @@ def main() -> None:
                             scene_subs.append(
                                 {
                                     "start": t_cursor,
-                                    "speech_end": t_cursor + bdur,
-                                    "end": t_cursor + bdur,
+                                    "speech_end": t_cursor + bdur_core_sub,
+                                    "end": t_cursor + bdur_core_sub,
                                     "text": bridge_cap,
                                     "ass_style": "bridge",
                                 }
                             )
-                        t_cursor += bdur
+                        t_cursor += bdur_total
 
     if not render_jobs:
         raise SystemExit(
@@ -11692,7 +11817,8 @@ def main() -> None:
         src_bridge = (root / rel).resolve()
         out_v = work / f"bridge_after_{i:03d}_v.mp4"
         out_a = work / f"bridge_after_{i:03d}_a.m4a"
-        bdur_pre = compute_bridge_encoded_duration_sec(br, src_bridge, root)
+        bdur_total = compute_bridge_encoded_duration_sec(br, src_bridge, root)
+        bd_core = compute_bridge_core_duration_sec(br, src_bridge, root)
         br_pay = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,
@@ -11708,12 +11834,11 @@ def main() -> None:
         if cache_on and try_load_bridge_cache(cache_base, br_key, out_v, out_a):
             loaded = True
             n_bridge_hit += 1
-            bridge_by_scene[i] = (out_v, out_a, bdur_pre)
         if not loaded:
             if cache_on:
                 n_bridge_miss += 1
             try:
-                bridge_by_scene[i] = render_bridge_after_segment(
+                bv0, ba0, bd_r = render_bridge_after_segment(
                     br,
                     i,
                     root,
@@ -11726,8 +11851,25 @@ def main() -> None:
             except RuntimeError as exc:
                 raise SystemExit(f"场景 {i + 1} bridge_after 渲染失败: {exc}") from exc
             if cache_on:
-                bv, ba, bd = bridge_by_scene[i]
-                save_bridge_cache(cache_base, br_key, bv, ba, bd)
+                save_bridge_cache(cache_base, br_key, bv0, ba0, bd_r)
+        else:
+            bv0, ba0 = out_v, out_a
+        try:
+            bv_fin, ba_fin, _bd_x = append_bridge_pause_after_trailer(
+                br,
+                bv0,
+                ba0,
+                bd_core,
+                i,
+                work,
+                w,
+                h,
+                fps,
+                background_cfg,
+            )
+        except RuntimeError as exc:
+            raise SystemExit(f"场景 {i + 1} bridge_after 尾段拼接失败: {exc}") from exc
+        bridge_by_scene[i] = (bv_fin, ba_fin, bdur_total)
 
     concat_video_parts: list[Path] = []
     concat_audio_parts: list[Path] = []
@@ -11763,6 +11905,7 @@ def main() -> None:
             scenes,
             bridge_by_scene,
             float(duration),
+            root,
         )
         use_stitched = scenes_have_bgm_segment_override(scenes, root) or (
             bgm_parsed.get("path") is None

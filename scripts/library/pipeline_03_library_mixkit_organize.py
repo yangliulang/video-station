@@ -306,7 +306,8 @@ def main() -> None:
             if title
             else (slug_from_semantic_filename(final_path.name) or "unknown")
         )
-        rel = str(final_path.relative_to(root))
+        tag_list_sorted = sorted(set(tag_list))
+        primary = tag_list_sorted[0] if tag_list_sorted else "uncategorized"
         manifest.append(
             {
                 "id": iid,
@@ -314,12 +315,12 @@ def main() -> None:
                 "title": title or "",
                 "slug": slug_part,
                 "filename": final_path.name,
-                "path": rel.replace("\\", "/"),
-                "tags": tag_list,
+                "tags": tag_list_sorted,
+                "primary_tag": primary,
             }
         )
 
-    manifest.sort(key=lambda x: (x["kind"], x["path"]))
+    manifest.sort(key=lambda x: (x["kind"], x.get("primary_tag", ""), x["filename"]))
     manifest_path = root / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"\nWrote {manifest_path} ({len(manifest)} audio entries)", flush=True)

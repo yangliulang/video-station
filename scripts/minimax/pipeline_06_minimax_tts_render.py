@@ -16,7 +16,7 @@ MiniMax + 成片编排：按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 
   MINIMAX_SSL_CA_BUNDLE  企业代理根证书 PEM 路径（可写进 account/minimax.env；相对路径相对 video-work）
   SSL_CERT_FILE            同上，标准变量，二选一
   MINIMAX_SSL_INSECURE=1   关闭证书校验（仅应急；正常应装 certifi + 上述 CA）
-  MINIMAX_VOICE_CACHE=0  关闭 T2A 增量缓存（等同 --no-minimax-cache）
+  MINIMAX_VOICE_CACHE=0  关闭 T2A「读侧车跳过 API」（等同 --no-minimax-cache）；远程合成成功后仍会写入 ``*.minimax.meta.json`` 供下次命中
 
 根配置可选 minimax.cache：
   enabled   默认 true；为 false 时不复用 T2A 结果
@@ -27,13 +27,15 @@ MiniMax + 成片编排：按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 
 去钩稿与已定稿一致，即继续命中 minimax.cache；改为 mixin、或改钩内字导致去钩稿变化，则按新稿
 走缓存规则。成片侧 mixin 分段 T2A 另有独立缓存目录，与整段 MP3 指纹无关。
 
-根级 `local_tts_debug`（可选）：为 true 时**不调用** MiniMax T2A，按根级 `tts` 在本机生成分镜 `audio`（m4a）及 bridge 口播；**未写 `tts.engine` 时默认 `say`（本机、不走网）**，需在线音色可显式写 `edge_tts` 等。与 `pipeline_07` 行为一致。**本机 TTS 增量缓存**与 `minimax.cache` 同一套开关；调好后改回 false 再走远程 T2A。
+根级 `local_tts_debug`（可选）：为 true 时**不调用** MiniMax T2A，按根级 `tts` 在本机生成分镜 `audio`（m4a）及 bridge 口播；**未写 `tts.engine` 时默认 `edge_tts`**（与未开 debug 时一致；纯离线可显式写 `say`）。与 `pipeline_07` 行为一致。**本机 TTS 增量缓存**与 `minimax.cache` 同一套开关；调好后改回 false 再走远程 T2A。
 
 分镜级 `scenes[].render_break`（可选）：为 true 时只处理从首镜到该镜（含）的分镜，其下分镜丢弃，
 不跑 T2A、不写 audio、不调用成片（与 pipeline_07 行为一致，见 load_json_config.truncate_scenes_at_render_break）。
 分镜级 `scenes[].render_continue`（可选）：为 true 时**跳过本分镜**（不写该镜 `audio`）。
 
-T2A 缓存：每镜旁白 + voice_id + model 未变且对应 MP3 存在时跳过 t2a_v2。
+T2A 缓存：**读路径**在 ``minimax.cache`` 开启且侧车指纹命中时跳过 t2a_v2；**写路径**在每次远程合成成功后
+始终 ``save_t2a_sidecar``（与 ``--no-minimax-cache`` 解耦，强制远程仍会写侧车供下次用）。
+未命中时 stderr 会打印 ``T2A：缓存未命中 · …`` 及具体原因。
 
 分镜标题先读（scene_title 中 speak_before_body；旧稿 overlay_text 仍兼容）：与 pipeline_07 一致，对标题与正文分别调用
 pipeline_05 的 t2a_v2_to_mp3，中间插入静音后拼接为单条 scenes[].audio，并写入 _scene_speech_intro_sec 等元数据供成片对齐字幕。
@@ -94,9 +96,9 @@ from minimax_voice_cache import (  # noqa: E402
     minimax_cache_enabled,
     save_local_tts_sidecar,
     save_t2a_sidecar,
+    t2a_cache_miss_reason,
     t2a_identity,
     try_skip_local_tts,
-    try_skip_t2a,
 )
 from pipeline_05_minimax_voice import (  # noqa: E402
     load_minimax_env_from_file,
@@ -376,8 +378,8 @@ def _run_local_tts_debug(
     """根级 `local_tts_debug: true`：用根级 `tts` 本机合成，跳过 MiniMax T2A。"""
     cache_on = minimax_cache_enabled(cfg, argv)
     tts_root = dict(cfg.get("tts") or {})
-    # 调试默认 say，免走 edge-tts 外网；显式写 engine 时仍尊重配置
-    tts_root.setdefault("engine", "say")
+    # 与 pipeline_07 一致：默认 edge_tts；纯离线调试可写 engine: say
+    tts_root.setdefault("engine", "edge_tts")
     cfg["tts"] = tts_root
     engine = str(tts_root.get("engine", "edge_tts")).strip() or "edge_tts"
     _log_stderr_heading("本机 TTS（local_tts_debug · 跳过 MiniMax）")
@@ -388,7 +390,7 @@ def _run_local_tts_debug(
         )
     else:
         _log_stderr_line(
-            "缓存: 关（--no-minimax-cache 或 MINIMAX_VOICE_CACHE=0），各段均重新合成"
+            "缓存: 关（不读侧车跳过 API；本机 TTS 仍写 *.local_tts.meta.json）"
         )
     ref_dir = vw / MINIMAX_VOICE_DIR
     ref_dir.mkdir(parents=True, exist_ok=True)
@@ -626,11 +628,32 @@ def run(
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
             )
-            if cache_on and try_skip_t2a(abs_title, tid_t):
-                _log_stderr_line(
-                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 标题 · {rel_title.as_posix()}",
-                    tone="cache",
-                )
+            if cache_on:
+                miss_title = t2a_cache_miss_reason(abs_title, tid_t)
+                if miss_title is None:
+                    _log_stderr_line(
+                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 标题 · {rel_title.as_posix()}",
+                        tone="cache",
+                    )
+                else:
+                    _log_stderr_line(
+                        f"T2A：缓存未命中 · 镜{i + 1} 标题 · {miss_title}",
+                        tone="dim",
+                    )
+                    _log_stderr_line(
+                        f"T2A：远程合成（t2a_v2）· 镜{i + 1} 标题 · {len(title_text)} 字 → {rel_title.as_posix()}",
+                    )
+                    _t2a_v2_remote(
+                        title_text,
+                        voice_id,
+                        abs_title,
+                        model=model,
+                        speed=t2a_sp,
+                        vol=t2a_vol,
+                        pitch=t2a_pitch,
+                        emotion=t2a_emotion,
+                    )
+                    save_t2a_sidecar(abs_title, tid_t)
             else:
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} 标题 · {len(title_text)} 字 → {rel_title.as_posix()}",
@@ -645,13 +668,33 @@ def run(
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
                 )
-                if cache_on:
-                    save_t2a_sidecar(abs_title, tid_t)
-            if cache_on and try_skip_t2a(abs_body, tid_b):
-                _log_stderr_line(
-                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 正文 · {rel_body.as_posix()}",
-                    tone="cache",
-                )
+                save_t2a_sidecar(abs_title, tid_t)
+            if cache_on:
+                miss_body = t2a_cache_miss_reason(abs_body, tid_b)
+                if miss_body is None:
+                    _log_stderr_line(
+                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 正文 · {rel_body.as_posix()}",
+                        tone="cache",
+                    )
+                else:
+                    _log_stderr_line(
+                        f"T2A：缓存未命中 · 镜{i + 1} 正文 · {miss_body}",
+                        tone="dim",
+                    )
+                    _log_stderr_line(
+                        f"T2A：远程合成（t2a_v2）· 镜{i + 1} 正文 · {len(body_text)} 字 → {rel_body.as_posix()}",
+                    )
+                    _t2a_v2_remote(
+                        body_text,
+                        voice_id,
+                        abs_body,
+                        model=model,
+                        speed=t2a_sp,
+                        vol=t2a_vol,
+                        pitch=t2a_pitch,
+                        emotion=t2a_emotion,
+                    )
+                    save_t2a_sidecar(abs_body, tid_b)
             else:
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} 正文 · {len(body_text)} 字 → {rel_body.as_posix()}",
@@ -666,8 +709,7 @@ def run(
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
                 )
-                if cache_on:
-                    save_t2a_sidecar(abs_body, tid_b)
+                save_t2a_sidecar(abs_body, tid_b)
             sil = vw / MINIMAX_VOICE_DIR / f"_{stem}_gap_{i:03d}.mp3"
             _make_silence_mp3(sil, gap_total)
             title_dur = _ffprobe_duration_sec(abs_title)
@@ -691,11 +733,32 @@ def run(
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
             )
-            if cache_on and try_skip_t2a(abs_mp3, tid):
-                _log_stderr_line(
-                    f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} · {rel.as_posix()}",
-                    tone="cache",
-                )
+            if cache_on:
+                miss_one = t2a_cache_miss_reason(abs_mp3, tid)
+                if miss_one is None:
+                    _log_stderr_line(
+                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} · {rel.as_posix()}",
+                        tone="cache",
+                    )
+                else:
+                    _log_stderr_line(
+                        f"T2A：缓存未命中 · 镜{i + 1} · {miss_one}",
+                        tone="dim",
+                    )
+                    _log_stderr_line(
+                        f"T2A：远程合成（t2a_v2）· 镜{i + 1} · {len(narration)} 字 → {rel.as_posix()}",
+                    )
+                    _t2a_v2_remote(
+                        narration,
+                        voice_id,
+                        abs_mp3,
+                        model=model,
+                        speed=t2a_sp,
+                        vol=t2a_vol,
+                        pitch=t2a_pitch,
+                        emotion=t2a_emotion,
+                    )
+                    save_t2a_sidecar(abs_mp3, tid)
             else:
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} · {len(narration)} 字 → {rel.as_posix()}",
@@ -710,8 +773,7 @@ def run(
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
                 )
-                if cache_on:
-                    save_t2a_sidecar(abs_mp3, tid)
+                save_t2a_sidecar(abs_mp3, tid)
         sc["audio"] = rel.as_posix()
 
         if i < len(scenes) - 1:
@@ -729,11 +791,32 @@ def run(
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
                 )
-                if cache_on and try_skip_t2a(abs_br, tid_br):
-                    _log_stderr_line(
-                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
-                        tone="cache",
-                    )
+                if cache_on:
+                    miss_br = t2a_cache_miss_reason(abs_br, tid_br)
+                    if miss_br is None:
+                        _log_stderr_line(
+                            f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
+                            tone="cache",
+                        )
+                    else:
+                        _log_stderr_line(
+                            f"T2A：缓存未命中 · 镜{i + 1} bridge · {miss_br}",
+                            tone="dim",
+                        )
+                        _log_stderr_line(
+                            f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
+                        )
+                        _t2a_v2_remote(
+                            btxt,
+                            voice_id,
+                            abs_br,
+                            model=model,
+                            speed=t2a_sp,
+                            vol=t2a_vol,
+                            pitch=t2a_pitch,
+                            emotion=t2a_emotion,
+                        )
+                        save_t2a_sidecar(abs_br, tid_br)
                 else:
                     _log_stderr_line(
                         f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
@@ -748,8 +831,7 @@ def run(
                         pitch=t2a_pitch,
                         emotion=t2a_emotion,
                     )
-                    if cache_on:
-                        save_t2a_sidecar(abs_br, tid_br)
+                    save_t2a_sidecar(abs_br, tid_br)
                 br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
 
     work_cfg = cfg_path.parent / f".{stem}.minimax.pipeline.json"
@@ -795,7 +877,7 @@ def main() -> None:
     ap.add_argument(
         "--no-minimax-cache",
         action="store_true",
-        help="不复用 T2A 缓存，强制调用 API（等同 MINIMAX_VOICE_CACHE=0）",
+        help="不读侧车跳过 API，每段强制 t2a_v2；成功后仍写入 *.minimax.meta.json（等同 MINIMAX_VOICE_CACHE=0）",
     )
     ns = ap.parse_args()
     p = Path(ns.config)

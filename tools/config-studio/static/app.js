@@ -118,6 +118,82 @@ function ensureSceneHotwords(scene) {
   if (!Array.isArray(scene.hotwords)) scene.hotwords = [];
 }
 
+/** 用于示意与匹配：优先 subtitle_match，否则 text。 */
+function hotwordDisplayPhrase(hw) {
+  if (!hw || typeof hw !== "object") return "";
+  const sm = hw.subtitle_match != null ? String(hw.subtitle_match) : "";
+  const tx = hw.text != null ? String(hw.text) : "";
+  return (sm.trim() || tx.trim()).trim();
+}
+
+function selectHotwordInTextarea(ta, phrase) {
+  const body = ta.value || "";
+  const p = String(phrase || "").trim();
+  if (!p) return;
+  const idx = body.indexOf(p);
+  if (idx < 0) return;
+  ta.focus();
+  ta.setSelectionRange(idx, idx + p.length);
+}
+
+function attachHotwordStripSync(strip, ta, list) {
+  function syncChipActive() {
+    const s0 = ta.selectionStart;
+    const s1 = ta.selectionEnd;
+    const a = Math.min(s0, s1);
+    const b = Math.max(s0, s1);
+    const sel = (ta.value || "").slice(a, b).trim();
+    strip.querySelectorAll(".scene-hw-chip").forEach((ch, hi) => {
+      const phrase = hotwordDisplayPhrase(list[hi]);
+      const match =
+        !!phrase &&
+        !!sel &&
+        (sel === phrase.trim() || normHw(sel) === normHw(phrase));
+      ch.classList.toggle("scene-hw-chip--active", match);
+    });
+  }
+  ["select", "keyup", "mouseup", "click", "input"].forEach((ev) => {
+    ta.addEventListener(ev, syncChipActive);
+  });
+  syncChipActive();
+}
+
+function buildHotwordStrip(scene, ta) {
+  const list = Array.isArray(scene.hotwords) ? scene.hotwords : [];
+  if (list.length === 0) return null;
+  const strip = document.createElement("div");
+  strip.className = "scene-hw-strip";
+  strip.setAttribute("role", "group");
+  strip.setAttribute(
+    "aria-label",
+    "本分镜热词示意，点击可在口播中选中对应片段"
+  );
+  const lab = document.createElement("span");
+  lab.className = "scene-hw-strip-label";
+  lab.textContent = "热词";
+  strip.appendChild(lab);
+  list.forEach((hw) => {
+    const phrase = hotwordDisplayPhrase(hw);
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "scene-hw-chip";
+    const display = phrase || "(空)";
+    chip.textContent =
+      display.length > 22 ? display.slice(0, 22) + "…" : display;
+    chip.title = phrase
+      ? "点击选中口播中该片段"
+      : "subtitle_match / text 为空";
+    chip.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (phrase) selectHotwordInTextarea(ta, phrase);
+    });
+    strip.appendChild(chip);
+  });
+  ta.classList.add("scene-text--has-hw");
+  attachHotwordStripSync(strip, ta, list);
+  return strip;
+}
+
 let hwEditSceneIdx = -1;
 let hwEditHotwordIdx = -1;
 
@@ -229,6 +305,11 @@ function renderScenes() {
     const ta = document.createElement("textarea");
     ta.className = "scene-text";
     ta.value = sc.text != null ? String(sc.text) : "";
+    const textWrap = document.createElement("div");
+    textWrap.className = "scene-text-wrap";
+    const hwStrip = buildHotwordStrip(sc, ta);
+    if (hwStrip) textWrap.appendChild(hwStrip);
+    textWrap.appendChild(ta);
     const row3 = document.createElement("div");
     row3.className = "row3";
     const labGap = document.createElement("label");
@@ -269,7 +350,7 @@ function renderScenes() {
     det.appendChild(sum);
     det.appendChild(taBr);
     row.appendChild(head);
-    row.appendChild(ta);
+    row.appendChild(textWrap);
     row.appendChild(row3);
     row.appendChild(det);
     box.appendChild(row);

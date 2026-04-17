@@ -9,6 +9,7 @@ MiniMax + 成片编排：按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 
 根配置可选块 minimax：
   voice_id      MiniMax 音色 ID（可选；见下方优先级）
   model         T2A 模型，默认 speech-2.8-hd
+  speed / vol / pitch / emotion   可选，与开放平台 t2a_v2 的 ``voice_setting`` 一致（emotion 见官方枚举；省略则自动）
 
 环境变量（account/minimax.env 会加载 MINIMAX_TTS_VOICE_ID）：
   MINIMAX_TTS_VOICE_ID   与 minimax.voice_id 二选一即可；CLI --voice-id 优先
@@ -99,6 +100,7 @@ from minimax_voice_cache import (  # noqa: E402
 )
 from pipeline_05_minimax_voice import (  # noqa: E402
     load_minimax_env_from_file,
+    minimax_voice_setting_from_cfg,
     t2a_v2_endpoint_url,
     t2a_v2_to_mp3,
     video_work_root,
@@ -295,12 +297,25 @@ def _t2a_v2_remote(
     dest: Path,
     *,
     model: str,
+    speed: float = 1.0,
+    vol: float = 1.0,
+    pitch: float = 0.0,
+    emotion: str | None = None,
 ) -> None:
     url = t2a_v2_endpoint_url()
     _log_stderr_line(f"POST {url}", indent=4, tone="dim")
 
     def run() -> None:
-        t2a_v2_to_mp3(text, voice_id, dest, model=model)
+        t2a_v2_to_mp3(
+            text,
+            voice_id,
+            dest,
+            model=model,
+            speed=speed,
+            vol=vol,
+            pitch=pitch,
+            emotion=emotion,
+        )
 
     _stderr_spinner_while(run, label="MiniMax T2A 合成中…")
 
@@ -535,6 +550,7 @@ def run(
 
     minimax_cfg = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
     model = str(minimax_cfg.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
+    t2a_sp, t2a_vol, t2a_pitch, t2a_emotion = minimax_voice_setting_from_cfg(minimax_cfg)
 
     voice_id = (
         (reuse_voice_id or "").strip()
@@ -551,6 +567,13 @@ def run(
         f"{voice_id}（优先级：--voice-id > 环境变量 MINIMAX_TTS_VOICE_ID > minimax.voice_id）",
         tone="dim",
     )
+    if (t2a_sp, t2a_vol, t2a_pitch) != (1.0, 1.0, 0.0) or t2a_emotion:
+        _log_stderr_line(
+            "MiniMax：voice_setting  "
+            f"speed={t2a_sp}  vol={t2a_vol}  pitch={t2a_pitch}"
+            + (f"  emotion={t2a_emotion}" if t2a_emotion else ""),
+            tone="dim",
+        )
 
     # 供 pipeline_07 在 is_mixin_timeline 下对正文分段做 T2A（与整段旁白同一音色），避免误用本机 say
     _mcfg = cfg.get("minimax")
@@ -585,8 +608,24 @@ def run(
             rel_body = MINIMAX_VOICE_DIR / f"{stem}_s{i:03d}_body.mp3"
             abs_title = vw / rel_title
             abs_body = vw / rel_body
-            tid_t = t2a_identity(title_text, voice_id, model)
-            tid_b = t2a_identity(body_text, voice_id, model)
+            tid_t = t2a_identity(
+                title_text,
+                voice_id,
+                model,
+                speed=t2a_sp,
+                vol=t2a_vol,
+                pitch=t2a_pitch,
+                emotion=t2a_emotion,
+            )
+            tid_b = t2a_identity(
+                body_text,
+                voice_id,
+                model,
+                speed=t2a_sp,
+                vol=t2a_vol,
+                pitch=t2a_pitch,
+                emotion=t2a_emotion,
+            )
             if cache_on and try_skip_t2a(abs_title, tid_t):
                 _log_stderr_line(
                     f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} 标题 · {rel_title.as_posix()}",
@@ -596,7 +635,16 @@ def run(
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} 标题 · {len(title_text)} 字 → {rel_title.as_posix()}",
                 )
-                _t2a_v2_remote(title_text, voice_id, abs_title, model=model)
+                _t2a_v2_remote(
+                    title_text,
+                    voice_id,
+                    abs_title,
+                    model=model,
+                    speed=t2a_sp,
+                    vol=t2a_vol,
+                    pitch=t2a_pitch,
+                    emotion=t2a_emotion,
+                )
                 if cache_on:
                     save_t2a_sidecar(abs_title, tid_t)
             if cache_on and try_skip_t2a(abs_body, tid_b):
@@ -608,7 +656,16 @@ def run(
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} 正文 · {len(body_text)} 字 → {rel_body.as_posix()}",
                 )
-                _t2a_v2_remote(body_text, voice_id, abs_body, model=model)
+                _t2a_v2_remote(
+                    body_text,
+                    voice_id,
+                    abs_body,
+                    model=model,
+                    speed=t2a_sp,
+                    vol=t2a_vol,
+                    pitch=t2a_pitch,
+                    emotion=t2a_emotion,
+                )
                 if cache_on:
                     save_t2a_sidecar(abs_body, tid_b)
             sil = vw / MINIMAX_VOICE_DIR / f"_{stem}_gap_{i:03d}.mp3"
@@ -625,7 +682,15 @@ def run(
             )
         else:
             _clear_minimax_title_meta(sc)
-            tid = t2a_identity(narration, voice_id, model)
+            tid = t2a_identity(
+                narration,
+                voice_id,
+                model,
+                speed=t2a_sp,
+                vol=t2a_vol,
+                pitch=t2a_pitch,
+                emotion=t2a_emotion,
+            )
             if cache_on and try_skip_t2a(abs_mp3, tid):
                 _log_stderr_line(
                     f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} · {rel.as_posix()}",
@@ -635,7 +700,16 @@ def run(
                 _log_stderr_line(
                     f"T2A：远程合成（t2a_v2）· 镜{i + 1} · {len(narration)} 字 → {rel.as_posix()}",
                 )
-                _t2a_v2_remote(narration, voice_id, abs_mp3, model=model)
+                _t2a_v2_remote(
+                    narration,
+                    voice_id,
+                    abs_mp3,
+                    model=model,
+                    speed=t2a_sp,
+                    vol=t2a_vol,
+                    pitch=t2a_pitch,
+                    emotion=t2a_emotion,
+                )
                 if cache_on:
                     save_t2a_sidecar(abs_mp3, tid)
         sc["audio"] = rel.as_posix()
@@ -646,7 +720,15 @@ def run(
             if isinstance(br, dict) and btxt:
                 rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}.mp3"
                 abs_br = vw / rel_br
-                tid_br = t2a_identity(btxt, voice_id, model)
+                tid_br = t2a_identity(
+                    btxt,
+                    voice_id,
+                    model,
+                    speed=t2a_sp,
+                    vol=t2a_vol,
+                    pitch=t2a_pitch,
+                    emotion=t2a_emotion,
+                )
                 if cache_on and try_skip_t2a(abs_br, tid_br):
                     _log_stderr_line(
                         f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
@@ -656,7 +738,16 @@ def run(
                     _log_stderr_line(
                         f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
                     )
-                    _t2a_v2_remote(btxt, voice_id, abs_br, model=model)
+                    _t2a_v2_remote(
+                        btxt,
+                        voice_id,
+                        abs_br,
+                        model=model,
+                        speed=t2a_sp,
+                        vol=t2a_vol,
+                        pitch=t2a_pitch,
+                        emotion=t2a_emotion,
+                    )
                     if cache_on:
                         save_t2a_sidecar(abs_br, tid_br)
                 br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()

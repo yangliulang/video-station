@@ -101,15 +101,36 @@ def save_clone_cache(cache_root: Path, identity: dict[str, Any], voice_id: str) 
     )
 
 
-def t2a_identity(text: str, voice_id: str, model: str) -> dict[str, Any]:
-    """text 须为去钩口播（见 hook_markers.minimax_voice_cache_text）；与 is_mixin_timeline 无关。"""
-    return {
+def t2a_identity(
+    text: str,
+    voice_id: str,
+    model: str,
+    *,
+    speed: float = 1.0,
+    vol: float = 1.0,
+    pitch: float = 0.0,
+    emotion: str | None = None,
+) -> dict[str, Any]:
+    """text 须为去钩口播（见 hook_markers.minimax_voice_cache_text）；与 is_mixin_timeline 无关。
+
+    ``speed`` / ``vol`` / ``pitch`` / ``emotion`` 与 t2a_v2 ``voice_setting`` 一致；与默认值相同时不入指纹。
+    """
+    out: dict[str, Any] = {
         "kind": "t2a_v2",
         "stamp": MINIMAX_VOICE_CACHE_STAMP,
         "text": str(text).strip(),
         "voice_id": str(voice_id).strip(),
         "model": str(model).strip() or "speech-2.8-hd",
     }
+    if abs(float(speed) - 1.0) > 1e-9:
+        out["speed"] = round(float(speed), 4)
+    if abs(float(vol) - 1.0) > 1e-9:
+        out["vol"] = round(float(vol), 4)
+    if abs(float(pitch) - 0.0) > 1e-9:
+        out["pitch"] = round(float(pitch), 4)
+    if emotion:
+        out["emotion"] = str(emotion).strip()
+    return out
 
 
 def t2a_cache_key(identity: dict[str, Any]) -> str:

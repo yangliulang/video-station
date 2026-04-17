@@ -26,6 +26,7 @@ import argparse
 import base64
 import binascii
 import json
+import math
 import mimetypes
 import os
 import re
@@ -379,33 +380,107 @@ def voice_clone(body: dict[str, Any]) -> dict[str, Any]:
     return _request_json("POST", "/v1/voice_clone", body, timeout_sec=300.0)
 
 
+def _float_setting(v: Any, default: float) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(x):
+        return default
+    return x
+
+
+# 开放平台 T2A voice_setting.emotion（与文档枚举一致；未设置则由模型按文案自动选）
+T2A_VOICE_EMOTIONS = frozenset(
+    {
+        "happy",
+        "sad",
+        "angry",
+        "fearful",
+        "disgusted",
+        "surprised",
+        "calm",
+        "fluent",
+        "whisper",
+    }
+)
+
+
+def _emotion_from_cfg(v: Any) -> str | None:
+    if v is None:
+        return None
+    s = str(v).strip()
+    if not s:
+        return None
+    if s not in T2A_VOICE_EMOTIONS:
+        raise SystemExit(
+            "T2A minimax.emotion 无效: {!r}；须为开放平台 voice_setting.emotion 枚举之一: {}；"
+            "省略该字段则按文案自动选情绪。".format(s, ", ".join(sorted(T2A_VOICE_EMOTIONS)))
+        )
+    return s
+
+
+def minimax_voice_setting_from_cfg(
+    minimax: dict | None,
+) -> tuple[float, float, float, str | None]:
+    """解析根级 ``minimax`` 中与开放平台 ``voice_setting`` 一致的字段。
+
+    返回 ``(speed, vol, pitch, emotion)``；数值按文档区间钳制；``emotion`` 为 ``None`` 时不写入请求体。
+    """
+    if not isinstance(minimax, dict):
+        return (1.0, 1.0, 0.0, None)
+    spd = _float_setting(minimax.get("speed", 1.0), 1.0)
+    vol = _float_setting(minimax.get("vol", 1.0), 1.0)
+    pit = _float_setting(minimax.get("pitch", 0.0), 0.0)
+    # 与 platform.minimax.io speech-t2a-http 文档一致
+    spd = max(0.5, min(2.0, spd))
+    vol = max(0.01, min(10.0, vol))
+    pit = max(-12.0, min(12.0, pit))
+    emo = _emotion_from_cfg(minimax.get("emotion"))
+    return (spd, vol, pit, emo)
+
+
 def t2a_v2_to_mp3(
     text: str,
     voice_id: str,
     dest: str | Path,
     *,
     model: str = "speech-2.8-hd",
+    speed: float = 1.0,
+    vol: float = 1.0,
+    pitch: float = 0.0,
+    emotion: str | None = None,
     timeout_sec: float = 600.0,
 ) -> Path:
-    """同步语音合成 POST /v1/t2a_v2，将返回的音频写入 MP3（hex 或 base64）。"""
+    """同步语音合成 POST /v1/t2a_v2，将返回的音频写入 MP3（hex 或 base64）。
+
+    ``speed`` / ``vol`` / ``pitch`` / ``emotion`` 与开放平台 ``voice_setting`` 一致；也可通过
+    ``minimax_voice_setting_from_cfg`` 从根配置解析后传入。
+    """
     t = str(text).strip()
     if not t:
         raise SystemExit("T2A 文本为空")
     vid = str(voice_id).strip()
     if not vid:
         raise SystemExit("T2A voice_id 为空")
+    spd, vo, pit, emo = minimax_voice_setting_from_cfg(
+        {"speed": speed, "vol": vol, "pitch": pitch, "emotion": emotion}
+    )
     out = Path(dest).expanduser().resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
+    voice_setting: dict[str, Any] = {
+        "voice_id": vid,
+        "speed": spd,
+        "vol": vo,
+        "pitch": int(round(pit)),
+    }
+    if emo:
+        voice_setting["emotion"] = emo
     body = {
         "model": model,
         "text": t,
         "stream": False,
-        "voice_setting": {
-            "voice_id": vid,
-            "speed": 1,
-            "vol": 1,
-            "pitch": 0,
-        },
+        "voice_setting": voice_setting,
         "audio_setting": {
             "sample_rate": 32000,
             "bitrate": 128000,

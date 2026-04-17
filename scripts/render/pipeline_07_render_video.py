@@ -75,6 +75,8 @@ for _d in ("common", "render", "topic"):
 
 from hook_markers import hook_layout_for_fingerprint, parse_hook_markers, strip_hook_markers
 
+from minimax.pipeline_05_minimax_voice import minimax_voice_setting_from_cfg
+
 from minimax.minimax_voice_cache import (
     minimax_cache_enabled,
     minimax_cache_root,
@@ -1326,8 +1328,10 @@ def build_hook_mixin_timeline_spec(scene: dict, root: Path, cfg: dict) -> list[d
     return spec
 
 
-def resolve_minimax_voice_for_hook_mixin(cfg: dict) -> tuple[str | None, str]:
-    """is_mixin_timeline 分段口播：与 pipeline_06 整段 T2A 使用同一复刻音色（避免仅标题像 MiniMax、正文回退 say）。"""
+def resolve_minimax_voice_for_hook_mixin(
+    cfg: dict,
+) -> tuple[str | None, str, float, float, float, str | None]:
+    """is_mixin_timeline 分段口播：与 pipeline_06 整段 T2A 使用同一复刻音色与 ``voice_setting``。"""
     mc = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
     vid = str(
         mc.get("_pipeline_resolved_voice_id")
@@ -1336,7 +1340,8 @@ def resolve_minimax_voice_for_hook_mixin(cfg: dict) -> tuple[str | None, str]:
         or ""
     ).strip()
     model = str(mc.get("_pipeline_t2a_model") or mc.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
-    return (vid if vid else None, model)
+    sp, vo, pit, emo = minimax_voice_setting_from_cfg(mc)
+    return (vid if vid else None, model, sp, vo, pit, emo)
 
 
 def synthesize_hook_mixin_body_m4a(
@@ -1350,6 +1355,10 @@ def synthesize_hook_mixin_body_m4a(
     *,
     minimax_voice_id: str | None = None,
     minimax_model: str = "speech-2.8-hd",
+    minimax_speed: float = 1.0,
+    minimax_vol: float = 1.0,
+    minimax_pitch: float = 0.0,
+    minimax_emotion: str | None = None,
     minimax_t2a_cache_on: bool = True,
     mixin_t2a_mp3_dir: Path | None = None,
 ) -> tuple[Path, list[dict[str, Any]], float, list[dict[str, Any]]]:
@@ -1388,7 +1397,15 @@ def synthesize_hook_mixin_body_m4a(
                         "is_mixin_timeline 需要 MiniMax 分段 T2A，但无法导入 minimax.pipeline_05_minimax_voice"
                     ) from e
                 part = work / f"scene_{scene_idx:03d}_mixbody_{seg:02d}.m4a"
-                identity = t2a_identity(spoken, minimax_voice_id, minimax_model)
+                identity = t2a_identity(
+                    spoken,
+                    minimax_voice_id,
+                    minimax_model,
+                    speed=minimax_speed,
+                    vol=minimax_vol,
+                    pitch=minimax_pitch,
+                    emotion=minimax_emotion,
+                )
                 use_disk_cache = (
                     minimax_t2a_cache_on
                     and mixin_t2a_mp3_dir is not None
@@ -1402,14 +1419,28 @@ def synthesize_hook_mixin_body_m4a(
                         src_mp3 = dest_mp3
                     else:
                         t2a_v2_to_mp3(
-                            spoken, minimax_voice_id, dest_mp3, model=minimax_model
+                            spoken,
+                            minimax_voice_id,
+                            dest_mp3,
+                            model=minimax_model,
+                            speed=minimax_speed,
+                            vol=minimax_vol,
+                            pitch=minimax_pitch,
+                            emotion=minimax_emotion,
                         )
                         save_t2a_sidecar(dest_mp3, identity)
                         src_mp3 = dest_mp3
                 else:
                     tmp_mp3 = work / f"scene_{scene_idx:03d}_mixbody_{seg:02d}.mp3"
                     t2a_v2_to_mp3(
-                        spoken, minimax_voice_id, tmp_mp3, model=minimax_model
+                        spoken,
+                        minimax_voice_id,
+                        tmp_mp3,
+                        model=minimax_model,
+                        speed=minimax_speed,
+                        vol=minimax_vol,
+                        pitch=minimax_pitch,
+                        emotion=minimax_emotion,
                     )
                     src_mp3 = tmp_mp3
                 run(
@@ -10922,7 +10953,14 @@ def main() -> None:
                 n_audio_miss += 1
             mixin_spec = build_hook_mixin_timeline_spec(sc, root, cfg)
             stripped_sub = str(sc.get("_text_stripped_hooks") or "")
-            mixin_vid, mixin_model = resolve_minimax_voice_for_hook_mixin(cfg)
+            (
+                mixin_vid,
+                mixin_model,
+                mixin_t2a_sp,
+                mixin_t2a_vol,
+                mixin_t2a_pitch,
+                mixin_t2a_emotion,
+            ) = resolve_minimax_voice_for_hook_mixin(cfg)
             mixin_t2a_cache_on = minimax_cache_enabled(cfg, sys.argv[1:])
             mixin_t2a_mp3_dir = minimax_cache_root(cfg, root) / "mixin_t2a"
             if audio_key and mixin_spec:
@@ -10942,6 +10980,10 @@ def main() -> None:
                     stripped_sub,
                     minimax_voice_id=mixin_vid,
                     minimax_model=mixin_model,
+                    minimax_speed=mixin_t2a_sp,
+                    minimax_vol=mixin_t2a_vol,
+                    minimax_pitch=mixin_t2a_pitch,
+                    minimax_emotion=mixin_t2a_emotion,
                     minimax_t2a_cache_on=mixin_t2a_cache_on,
                     mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                 )
@@ -11040,6 +11082,10 @@ def main() -> None:
                         stripped_sub,
                         minimax_voice_id=mixin_vid,
                         minimax_model=mixin_model,
+                        minimax_speed=mixin_t2a_sp,
+                        minimax_vol=mixin_t2a_vol,
+                        minimax_pitch=mixin_t2a_pitch,
+                        minimax_emotion=mixin_t2a_emotion,
                         minimax_t2a_cache_on=mixin_t2a_cache_on,
                         mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                     )

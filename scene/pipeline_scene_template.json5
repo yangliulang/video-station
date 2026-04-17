@@ -19,6 +19,21 @@
   // "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
+    // 与开放平台 t2a_v2 的 voice_setting 一致（可选）：语速 0.5～2、音量 (0,10]、音调约 -12～12、情绪枚举见文档
+    "speed": 1.08,
+    // "vol": 1,
+    // "pitch": 0,
+    // minimax.emotion（可选，对应 voice_setting.emotion；不写则按文案自动选）：
+    //   happy      开心、轻快
+    //   sad        悲伤、低落
+    //   angry      愤怒、质问感
+    //   fearful    害怕、紧张
+    //   disgusted  厌恶、反感
+    //   surprised  惊讶、意外
+    //   calm       平静、克制
+    //   fluent     流利顺畅（部分模型；与 2.6 系列文档说明一致）
+    //   whisper    耳语、气声（仅部分模型；speech-2.8-hd / turbo 不支持）
+    "emotion": "happy",
     "cache": {
       "enabled": true,
       "dir": "minimax/voice/.minimax_cache"
@@ -108,7 +123,7 @@
     "color": "#081018",
     "media": "material/brand/sence_loading.mp4",
     // 底视频相对正常播放的倍速：>1 加快、<1 放慢（仅视频底；纯色/静图底忽略）。兼容键名 playback_speed
-    "media_playback_speed": 0.3
+    "media_playback_speed": 0.1
   },
   // 可无 image/video：仅 mute_video、motion 等会并入无主素材的分镜；画面走上面的 background
   "default_assets": {

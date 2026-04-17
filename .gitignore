@@ -7,14 +7,11 @@ account/minimax-ca.pem
 *.minimax.pipeline.json
 
 # MiniMax 复刻/T2A 缓存（minimax/voice/.minimax_cache 与各 MP3 旁路 meta）
-minimax/voice/.minimax_cache/
-*.mp3.minimax.meta.json
-
+minimax/
+draft/
 audio/
-
 material/
 .render_cache/
-
 # 管线生成产物（体积大，不纳入版本库）
 output/
 

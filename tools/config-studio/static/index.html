@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Config Studio · 阶段 A</title>
+  <title>Config Studio · A / B</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="top">
     <h1>Video Config Studio</h1>
-    <p class="sub">阶段 A：选模版、改常用参数、保存、跑渲染、预览成片（仅本机）</p>
+    <p class="sub">阶段 A：常用参数与渲染预览 · 阶段 B：分镜增删改排序、bridge_after JSON（仅本机）</p>
   </header>
 
   <main class="grid">
@@ -57,6 +57,16 @@
       <div class="actions">
         <button type="button" id="btnSave" class="primary">保存到文件</button>
       </div>
+    </section>
+
+    <section class="card wide" id="scenesSection">
+      <h2>分镜 <span class="tag">阶段 B</span></h2>
+      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。</p>
+      <div class="row scene-actions">
+        <button type="button" id="btnSceneAdd">＋ 末尾新增分镜</button>
+        <button type="button" id="btnSceneDup">复制最后一镜</button>
+      </div>
+      <div id="sceneList" class="scene-list"></div>
     </section>
 
     <section class="card">

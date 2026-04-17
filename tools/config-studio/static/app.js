@@ -17,8 +17,178 @@ async function api(path, opt = {}) {
   return r.text();
 }
 
+function collectScenesFromDom() {
+  if (!cfg) return;
+  const rows = document.querySelectorAll("#sceneList .scene-row");
+  const next = [];
+  rows.forEach((row) => {
+    const text = row.querySelector(".scene-text")?.value ?? "";
+    const gapEl = row.querySelector(".scene-gap");
+    const gap =
+      gapEl && gapEl.value !== "" ? parseFloat(gapEl.value) : undefined;
+    const rc = row.querySelector(".scene-rc")?.checked;
+    const brRaw = row.querySelector(".scene-bridge-json")?.value?.trim();
+    const o = { text };
+    if (gap !== undefined && !Number.isNaN(gap)) o.gap_after_sec = gap;
+    if (rc) o.render_continue = true;
+    if (brRaw) {
+      try {
+        o.bridge_after = JSON.parse(brRaw);
+      } catch (e) {
+        throw new Error("bridge_after JSON 无效：" + (e && e.message));
+      }
+    }
+    next.push(o);
+  });
+  cfg.scenes = next;
+}
+
+function renderScenes() {
+  if (!cfg) return;
+  if (!Array.isArray(cfg.scenes)) cfg.scenes = [];
+  const box = $("sceneList");
+  if (!box) return;
+  box.innerHTML = "";
+  cfg.scenes.forEach((sc, i) => {
+    const row = document.createElement("div");
+    row.className = "scene-row";
+    row.dataset.index = String(i);
+    const isLast = i === cfg.scenes.length - 1;
+    const head = document.createElement("div");
+    head.className = "scene-head";
+    head.innerHTML = `<strong>分镜 #${i + 1}${
+      isLast ? "（尾镜）" : ""
+    }</strong>`;
+    const bUp = document.createElement("button");
+    bUp.type = "button";
+    bUp.className = "btn-mini btn-up";
+    bUp.textContent = "↑";
+    bUp.disabled = i === 0;
+    const bDn = document.createElement("button");
+    bDn.type = "button";
+    bDn.className = "btn-mini btn-down";
+    bDn.textContent = "↓";
+    bDn.disabled = isLast;
+    const bDel = document.createElement("button");
+    bDel.type = "button";
+    bDel.className = "btn-mini btn-del";
+    bDel.textContent = "删除";
+    head.appendChild(bUp);
+    head.appendChild(bDn);
+    head.appendChild(bDel);
+    const ta = document.createElement("textarea");
+    ta.className = "scene-text";
+    ta.value = sc.text != null ? String(sc.text) : "";
+    const row3 = document.createElement("div");
+    row3.className = "row3";
+    const labGap = document.createElement("label");
+    labGap.textContent = "gap_after_sec ";
+    const inpGap = document.createElement("input");
+    inpGap.type = "number";
+    inpGap.className = "scene-gap";
+    inpGap.step = "0.01";
+    if (sc.gap_after_sec !== undefined && sc.gap_after_sec !== null) {
+      inpGap.value = String(sc.gap_after_sec);
+    }
+    labGap.appendChild(inpGap);
+    const labRc = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "scene-rc";
+    cb.checked = !!sc.render_continue;
+    labRc.appendChild(cb);
+    labRc.appendChild(
+      document.createTextNode(" render_continue（跳过本镜渲染）")
+    );
+    row3.appendChild(labGap);
+    row3.appendChild(labRc);
+    const det = document.createElement("details");
+    det.className = "scene-bridge";
+    const bridgeObj = sc.bridge_after;
+    let brStr = "";
+    if (bridgeObj && typeof bridgeObj === "object") {
+      brStr = JSON.stringify(bridgeObj, null, 2);
+      det.open = true;
+    }
+    const sum = document.createElement("summary");
+    sum.textContent = "bridge_after（JSON，非尾镜）";
+    const taBr = document.createElement("textarea");
+    taBr.className = "scene-bridge-json";
+    taBr.placeholder = '{ "video": "path.mp4", ... }';
+    taBr.value = brStr;
+    det.appendChild(sum);
+    det.appendChild(taBr);
+    row.appendChild(head);
+    row.appendChild(ta);
+    row.appendChild(row3);
+    row.appendChild(det);
+    box.appendChild(row);
+    bUp.addEventListener("click", () => moveScene(i, -1));
+    bDn.addEventListener("click", () => moveScene(i, 1));
+    bDel.addEventListener("click", () => deleteScene(i));
+  });
+}
+
+function moveScene(i, dir) {
+  try {
+    collectScenesFromDom();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  const j = i + dir;
+  if (!cfg || !cfg.scenes || j < 0 || j >= cfg.scenes.length) return;
+  const t = cfg.scenes[i];
+  cfg.scenes[i] = cfg.scenes[j];
+  cfg.scenes[j] = t;
+  renderScenes();
+}
+
+function deleteScene(i) {
+  try {
+    collectScenesFromDom();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  if (!cfg || !cfg.scenes) return;
+  if (!confirm("确定删除分镜 #" + (i + 1) + "？")) return;
+  cfg.scenes.splice(i, 1);
+  renderScenes();
+}
+
+function addScene() {
+  try {
+    collectScenesFromDom();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  if (!cfg) return;
+  cfg.scenes = cfg.scenes || [];
+  cfg.scenes.push({ text: "新分镜口播文案", gap_after_sec: 0.18 });
+  renderScenes();
+}
+
+function dupLastScene() {
+  try {
+    collectScenesFromDom();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  if (!cfg || !cfg.scenes || !cfg.scenes.length) {
+    alert("没有可分镜");
+    return;
+  }
+  const last = cfg.scenes[cfg.scenes.length - 1];
+  cfg.scenes.push(JSON.parse(JSON.stringify(last)));
+  renderScenes();
+}
+
 function formToConfig() {
   if (!cfg) cfg = {};
+  collectScenesFromDom();
   cfg.output_name = $("output_name").value.trim();
   cfg.render_debug = $("render_debug").checked;
   cfg.local_tts_debug = $("local_tts_debug").checked;
@@ -88,6 +258,7 @@ async function loadTemplate() {
   currentPath = data.path;
   cfg = data.config;
   configToForm(cfg);
+  renderScenes();
   $("rawJson").value = JSON.stringify(cfg, null, 2);
   const on = (cfg && cfg.output_name) || "";
   $("previewPath").value = on;
@@ -110,7 +281,12 @@ async function save() {
     alert("请先加载模版");
     return;
   }
-  formToConfig();
+  try {
+    formToConfig();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
   await api("/api/config", {
     method: "PUT",
     body: JSON.stringify({ path: currentPath, config: cfg }),
@@ -175,6 +351,10 @@ function init() {
   $("btnPreview").addEventListener("click", () =>
     setPlayerSrc($("previewPath").value)
   );
+  const addBtn = $("btnSceneAdd");
+  const dupBtn = $("btnSceneDup");
+  if (addBtn) addBtn.addEventListener("click", addScene);
+  if (dupBtn) dupBtn.addEventListener("click", dupLastScene);
 }
 
 init();

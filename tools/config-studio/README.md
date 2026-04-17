@@ -1,6 +1,12 @@
-# Config Studio（阶段 A）
+# Config Studio（阶段 A + B）
 
-本地 Web 控制台：选择 `scene/` 下 JSON5 模版、改常用根级参数、保存、一键跑 `render_from_template` 或 `pipeline_07`、预览 `output/` 成片。
+本地 Web 控制台：选择 `scene/` 下 JSON5 模版、改常用根级参数、**分镜列表增删改排序与 `bridge_after` JSON**、保存、一键跑 `render_from_template` 或 `pipeline_07`、预览 `output/` 成片。
+
+## 阶段 B（分镜）
+
+- 列表展示所有 `scenes[]`：口播正文、`gap_after_sec`、`render_continue`、可选 `bridge_after`（JSON 文本框）。
+- **↑ / ↓** 调整顺序，**删除** 去掉该镜；**末尾新增**、**复制最后一镜** 快速加镜。
+- 保存时写入完整 `scenes`；`bridge_after` 须为合法 JSON。
 
 ## 运行
 

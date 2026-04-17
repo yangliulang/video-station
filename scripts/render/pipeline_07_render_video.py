@@ -876,13 +876,26 @@ def normalize_subtitle_text(text: str) -> str:
 def clean_subtitle_display_text(text: str, strip_punctuation: bool = True) -> str:
     if not strip_punctuation:
         return normalize_subtitle_text(text)
+    stripped = text.strip()
+    if not stripped:
+        return ""
+    # 标点转为空格后若整体 strip，会吃掉「句末标点→空格」，下一条子句拼接会粘连（如 你好世界）。
+    # 故在原文以标点结尾时保留两个尾部空格，供 append_subtitle_display_text 衔接（段落间更易辨认）；写入单条字幕前再 rstrip。
+    had_trailing_punct = stripped[-1] in _SUBTITLE_PUNCTUATION
     cleaned = []
     for ch in text:
         if ch in _SUBTITLE_PUNCTUATION:
             cleaned.append(" ")
         else:
             cleaned.append(ch)
-    return normalize_subtitle_text("".join(cleaned))
+    raw = "".join(cleaned)
+    s = re.sub(r"\s+", " ", raw.lstrip())
+    if had_trailing_punct:
+        core = s.rstrip()
+        if not core:
+            return ""
+        return core + "  "
+    return s.strip()
 
 
 def subtitle_display_units(text: str) -> float:
@@ -927,7 +940,9 @@ def split_long_subtitle_clause(
         next_display = append_subtitle_display_text(display, ch)
         next_units = subtitle_display_units(next_display)
         if display and next_units > target_units:
-            chunks.append({"spoken": spoken[:-1], "display": display, "hard_end": False})
+            chunks.append(
+                {"spoken": spoken[:-1], "display": display.rstrip(), "hard_end": False}
+            )
             spoken = ch
             display = ch
             units = subtitle_display_units(display)
@@ -940,7 +955,9 @@ def split_long_subtitle_clause(
         if chunks and not display:
             chunks[-1]["spoken"] += spoken
         else:
-            chunks.append({"spoken": spoken, "display": cleaned_display, "hard_end": False})
+            chunks.append(
+                {"spoken": spoken, "display": cleaned_display.rstrip(), "hard_end": False}
+            )
     return chunks
 
 
@@ -979,7 +996,7 @@ def merge_subtitle_chunks_by_min_display(
                     allow_prev_units += 2.0
                 if subtitle_display_units(prev_display) <= allow_prev_units:
                     prev["spoken"] += current["spoken"]
-                    prev["display"] = prev_display
+                    prev["display"] = prev_display.rstrip()
                     prev["hard_end"] = bool(current.get("hard_end", False))
                     merged.pop(idx)
                     merged_to_neighbor = True
@@ -997,7 +1014,7 @@ def merge_subtitle_chunks_by_min_display(
                     allow_next_units += 2.0
                 if subtitle_display_units(next_display) <= allow_next_units:
                     nxt["spoken"] = next_spoken
-                    nxt["display"] = next_display
+                    nxt["display"] = next_display.rstrip()
                     merged.pop(idx)
                     merged_to_neighbor = True
         if not merged_to_neighbor:
@@ -1041,7 +1058,13 @@ def split_text_for_subtitles(
         hard_boundary = bool(clause and clause[-1] in hard_boundary_delims)
         if clause_units > target_units:
             if current_display:
-                chunks.append({"spoken": current_spoken, "display": current_display, "hard_end": False})
+                chunks.append(
+                    {
+                        "spoken": current_spoken,
+                        "display": current_display.rstrip(),
+                        "hard_end": False,
+                    }
+                )
                 current_spoken = ""
                 current_display = ""
             clause_chunks = split_long_subtitle_clause(
@@ -1057,7 +1080,13 @@ def split_text_for_subtitles(
         combined_display = append_subtitle_display_text(current_display, clause_display)
         combined_units = subtitle_display_units(combined_display)
         if current_display and combined_units > target_units:
-            chunks.append({"spoken": current_spoken, "display": current_display, "hard_end": False})
+            chunks.append(
+                {
+                    "spoken": current_spoken,
+                    "display": current_display.rstrip(),
+                    "hard_end": False,
+                }
+            )
             current_spoken = clause
             current_display = clause_display
         else:
@@ -1065,12 +1094,24 @@ def split_text_for_subtitles(
             current_display = combined_display
 
         if hard_boundary and current_display:
-            chunks.append({"spoken": current_spoken, "display": current_display, "hard_end": True})
+            chunks.append(
+                {
+                    "spoken": current_spoken,
+                    "display": current_display.rstrip(),
+                    "hard_end": True,
+                }
+            )
             current_spoken = ""
             current_display = ""
 
     if current_display:
-        chunks.append({"spoken": current_spoken, "display": current_display, "hard_end": False})
+        chunks.append(
+            {
+                "spoken": current_spoken,
+                "display": current_display.rstrip(),
+                "hard_end": False,
+            }
+        )
     return merge_subtitle_chunks_by_min_display(
         chunks,
         min_display_units,
@@ -1196,7 +1237,9 @@ def build_scene_subtitle_entries_explicit(
         t_raw = str(raw.get("text", "")).strip()
         if not t_raw:
             raise SystemExit(f"subtitle_segments[{i}].text 不能为空")
-        display = clean_subtitle_display_text(t_raw, strip_punctuation=strip_punctuation)
+        display = clean_subtitle_display_text(
+            t_raw, strip_punctuation=strip_punctuation
+        ).rstrip()
         if not display:
             raise SystemExit(f"subtitle_segments[{i}] 清理后文案为空")
         s = _subtitle_seg_float(raw, "start_sec", "start")

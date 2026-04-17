@@ -102,6 +102,22 @@ function findHotwordIndex(hotwords, selected) {
   return -1;
 }
 
+/** 与 scene/pipeline_scene_template.json5 中单条热词常见字段一致（可再在弹窗中增删键）。 */
+function makeTemplateHotword(phrase) {
+  const t = String(phrase || "").trim();
+  return {
+    text: t,
+    subtitle_match: t,
+    duration_sec: 0.78,
+    sfx_max_duration_sec: 0.32,
+  };
+}
+
+function ensureSceneHotwords(scene) {
+  if (!scene || typeof scene !== "object") return;
+  if (!Array.isArray(scene.hotwords)) scene.hotwords = [];
+}
+
 let hwEditSceneIdx = -1;
 let hwEditHotwordIdx = -1;
 
@@ -120,19 +136,19 @@ function openHotwordEditorFromRow(sceneIdx, rowEl) {
     .slice(ta.selectionStart, ta.selectionEnd)
     .trim();
   const scene = cfg.scenes[sceneIdx];
-  const hotwords = scene && scene.hotwords;
-  if (!Array.isArray(hotwords) || hotwords.length === 0) {
-    alert(
-      "本分镜没有 hotwords 数组或为空。请先在「完整配置 JSON」或其它编辑器中添加 hotwords[]。"
-    );
-    return;
-  }
-  const j = findHotwordIndex(hotwords, selected);
+  ensureSceneHotwords(scene);
+  const hotwords = scene.hotwords;
+  let j = findHotwordIndex(hotwords, selected);
   if (j < 0) {
-    alert(
-      "未匹配到热词。请在口播框中选中与某条热词的 text 或 subtitle_match 一致的短语（可先精确复制配置里的字符串再粘贴选中）。"
-    );
-    return;
+    if (selected) {
+      hotwords.push(makeTemplateHotword(selected));
+      j = hotwords.length - 1;
+    } else if (hotwords.length === 0) {
+      hotwords.push(makeTemplateHotword(""));
+      j = 0;
+    } else {
+      j = hotwords.length - 1;
+    }
   }
   hwEditSceneIdx = sceneIdx;
   hwEditHotwordIdx = j;

@@ -148,7 +148,7 @@
 
     <section class="card wide" id="scenesSection">
       <h2>分镜 <span class="tag">阶段 B</span></h2>
-      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。在口播框中<strong>选中</strong>与某条热词 <code>text</code>/<code>subtitle_match</code> 一致的短语后，点该分镜的<strong>编辑热词</strong>可改对应 <code>hotwords[]</code> 项。</p>
+      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。<strong>编辑热词</strong>：口播中选中片段则匹配或按模版新建一条（与 <code>scene/pipeline_scene_template.json5</code> 热词条结构一致）；未选中时若尚无热词会建空模版，若已有则编辑最后一条。</p>
       <div class="row scene-actions">
         <button type="button" id="btnSceneAdd">＋ 末尾新增分镜</button>
         <button type="button" id="btnSceneDup">复制最后一镜</button>
@@ -219,7 +219,7 @@
 
   <dialog id="hwDlg" class="hw-dlg">
     <p id="hwDlgTitle" class="hw-dlg-title"></p>
-    <p class="hint">编辑保存后会写回该分镜的 <code>hotwords[]</code>；根对象，须为合法 JSON。</p>
+    <p class="hint">保存后写回该分镜的 <code>hotwords[]</code>。新建条目默认含 <code>text</code> / <code>subtitle_match</code> / <code>duration_sec</code> / <code>sfx_max_duration_sec</code>（与标准模版一致，可改）。</p>
     <textarea id="hwDlgJson" class="jsonblk" rows="18" spellcheck="false"></textarea>
     <div class="row hw-dlg-actions">
       <button type="button" id="hwDlgCancel">取消</button>

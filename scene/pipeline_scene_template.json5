@@ -11,7 +11,7 @@
   "canvas": {
     "width": 1280,
     "height": 720,
-    "fps": 60
+    "fps": 30
   },
   // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax T2A
   // 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 minimax/voice/*.mp3 与 .minimax.pipeline.json；只跑 pipeline_07 仍用旧旁白文件
@@ -67,7 +67,7 @@
   // 左下角LOGO
   "global_brand": {
     "enabled": true,
-    "image": "material/brand/poster_video.mp4",
+    "image": "brand/poster_video.mp4",
     "shape": "circle",
     "circle_feather_px": 2,
     "margin_h": 20,
@@ -91,7 +91,10 @@
   // 预览配置
   "preview": {
     "enabled": true,
-    "image": "material/brand/poster.png",
+    "image": "brand/poster.png",
+    // 默认 true：成片主视频轨首帧时间段叠满预览图（像素）；设为 false 则仅侧栏/内嵌封面
+    "first_frame": true,
+    "last_frame": true,
     "filename_suffix": "_poster",
     "embed_in_mp4": true
   },
@@ -121,7 +124,7 @@
   "background": {
     "enabled": true,
     "color": "#081018",
-    "media": "material/brand/sence_loading.mp4",
+    "media": "brand/sence_loading.mp4",
     // 底视频倍速（仅视频底）：1.0=与原片一致；>1 更快，<1 更慢。勿写过小（如 0.1≈十分之一速，会像严重慢动作/卡顿）
     "media_playback_speed": 0.3
   },
@@ -225,8 +228,8 @@
         "hook_1": {
           // "text": "hahahah~",
           // "duration_sec": 5,
-          // "image": "material/brand/poster_video.mp4",
-          "video": "material/brand/poster_video_01.mp4",
+          // "image": "brand/poster_video.mp4",
+          "video": "brand/poster_video.mp4",
           // media_size 仅作用于 image/video；纯 text 钩子无效。① width+height：按像素框叠入 ② scale：按视窗宽度比例（50=50% 屏宽；≤1 为小数比例）
           // "media_size": {
           //   "width": 500,
@@ -239,10 +242,10 @@
           "is_mixin_timeline": true,
           "is_clear_before_hotwords": true,
           // "mute_video": true,
-          // "path": "material/brand/poster_video.mp4",
+          // "path": "brand/poster_video.mp4",
         },
         "hook_2": {
-          "video": "material/brand/poster_video.mp4",
+          "video": "brand/poster_video.mp4",
           "media_size": {
             "scale": 60
           },
@@ -250,12 +253,12 @@
           "low_volume": 0.6,
         },
         "hook_3": {
-          "video": "material/brand/poster_video.mp4",
+          "video": "brand/poster_video.mp4",
           "media_size": {
             "scale": 20
           },
           // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
-          "low_volume": "60%",
+          "low_volume": 0.6,
         },
       },
       "hotwords": [
@@ -427,7 +430,7 @@
         // }
       ],
       // "bridge_after": {
-      //   "video": "material/brand/poster_video.mp4",
+      //   "video": "brand/poster_video.mp4",
       //   "subtitle": "欢迎大家来到我的频道，我是六郎。",
       //   "use_video_audio": true,
       //   // mix_tts_with_video_audio 默认 true：复刻与素材 amix；mix_tts_gain_db / mix_video_gain_db 调两路响度（默认口播 +9dB、素材 -3dB）
@@ -916,7 +919,7 @@
     {
       "text": "感谢各位的观看与收听，我们下期再见。",
       "assets": {
-        "image": "material/brand/liulang_poster.png",
+        "image": "brand/liulang_poster.png",
         "mute_video": true,
         "motion": "static"
       },

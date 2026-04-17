@@ -19,7 +19,7 @@
   - `scenes[].tts_overrides`：可选，与根级 `tts` 浅合并后再合成该 scene 旁白（用于分镜级语速、参考音频等）
   - `scenes[].tts_text`：可选，仅用于 TTS 朗读的文案；未写时与原先一致（用 `text`）。若与 `text` 不同，字幕仍以 `text` 为准断句与显示；热词 `timing_mode=spoken_text` 若无法在朗读稿中定位，会依赖 `subtitle_match` / 字幕同步
   - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`proportional_display`（按显示宽度加权）等
-  - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4，供部分播放器/系统读封面（访达图标仍可能采首帧，见 docs）
+  - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；默认 `first_frame` / `last_frame` 为 true 时在成片**主视频轨**首帧与末帧各一帧时间段叠满预览图（不改变总时长）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
   - `scenes[].bridge_after`：在非最后一镜可写，在该镜与下一镜之间插入一段过渡视频（先播完本镜，再播 `video`/`path`，再进入下一镜）；`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等
   - `scenes[].scene_title`：可选，在画面上叠加分镜标题或短时金句（drawtext + enable 时间窗）。对象内可写 `sfx`（或 `sfx_path`/`audio`）及 `sfx_gain_db`、`sfx_max_duration_sec`，在标题出现时刻（默认 `start`，可用 `sfx_start_sec` 覆盖）叠短音效。另可设 `speak_before_body`（或 `narrate_title_first`）为 true：先按同一 TTS 合成朗读 `text`，再 `pause_after_title_sec`（默认约 1.5s， clamp 0.5～3）静音，可选 `pause_before_body_extra_sec` 追加静音，最后合成 `scenes[].text` 正文口播；打字机可调 `typewriter_anim_fraction` 等。字幕与热词时间轴相对正文段平移。`hold_assets_until_body`（默认 true）：该段时长内仅铺全局 `background` 底色/底图，不展示本分镜 `assets` 主轨与 broll，正文开始后再按原逻辑展示素材，见 docs/SHORT_VIDEO_STYLE_RESEARCH.md 第三节。（旧键 `overlay_text` 仍兼容读取，新稿请只用 `scene_title`。）
@@ -237,6 +237,60 @@ def ffprobe_video_r_frame_rate(path: Path) -> float | None:
     return _parse_r_frame_rate(line[0])
 
 
+def ffprobe_video_stream_duration(path: Path) -> float | None:
+    """仅 v:0 的 ``stream.duration``（秒）；无则 ``None``（勿与更长的 format.duration 混用）。"""
+    cmd = [
+        ffprobe_bin(),
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    ]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    line = (p.stdout or "").strip().splitlines()
+    if not line or line[0] in ("N/A", ""):
+        return None
+    try:
+        x = float(line[0])
+        return x if x > 1e-9 else None
+    except ValueError:
+        return None
+
+
+def ffprobe_video_nb_frames(path: Path) -> int | None:
+    """v:0 的 ``nb_frames``；未知或非正时 ``None``。"""
+    cmd = [
+        ffprobe_bin(),
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=nb_frames",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    ]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    line = (p.stdout or "").strip().splitlines()
+    if not line or line[0] in ("N/A", ""):
+        return None
+    try:
+        n = int(line[0])
+        return n if n > 0 else None
+    except ValueError:
+        return None
+
+
 def ffprobe_has_audio(path: Path) -> bool:
     cmd = [
         ffprobe_bin(),
@@ -319,6 +373,130 @@ def embed_preview_attached_pic_in_mp4(video_path: Path, image_path: Path) -> Non
     if has_a:
         cmd.extend(["-c:a:0", "copy"])
     cmd.append(str(tmp))
+    try:
+        run(cmd)
+    except RuntimeError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    tmp.replace(video_path)
+
+
+def _preview_edge_overlay_enable_expr(
+    *,
+    fps: int,
+    duration_sec: float,
+    timebase_fps: float,
+    first_frame: bool,
+    last_frame: bool,
+    nb_frames: int | None,
+) -> str:
+    """构建 overlay enable：优先用帧序号 ``n``（与真实 PTS 脱钩，末帧更稳）；否则用 ``t``。"""
+    parts: list[str] = []
+    fi = max(1e-6, float(timebase_fps))
+    fi_canvas = max(1, int(fps))
+
+    if first_frame:
+        if nb_frames is not None:
+            parts.append("lt(n\\,1)")
+        else:
+            fr_s = f"{fi:.6f}".rstrip("0").rstrip(".")
+            if not fr_s:
+                fr_s = str(fi_canvas)
+            parts.append(f"lt(t*{fr_s}\\,1)")
+    if last_frame:
+        if nb_frames is not None:
+            last_i = max(0, int(nb_frames) - 1)
+            parts.append(f"gte(n\\,{last_i})")
+        else:
+            last_start = max(0.0, float(duration_sec) - 1.0 / fi - 0.0005)
+            ls = f"{last_start:.6f}"
+            parts.append(f"gte(t\\,{ls})")
+    if not parts:
+        return "0"
+    if len(parts) == 1:
+        return parts[0]
+    return "max(" + "\\,".join(parts) + ")"
+
+
+def apply_preview_edge_frame_overlays(
+    video_path: Path,
+    image_path: Path,
+    *,
+    width: int,
+    height: int,
+    fps: int,
+    first_frame: bool = True,
+    last_frame: bool = True,
+) -> None:
+    """将预览图铺满画布叠在主视频轨首帧/末帧各一帧时间段（与画布 fps 对齐），不改变时长与音轨。"""
+    if not first_frame and not last_frame:
+        return
+    w = max(1, int(width))
+    h = max(1, int(height))
+    fi_canvas = max(1, int(fps))
+    probed_fr = ffprobe_video_r_frame_rate(video_path)
+    timebase_fps = (
+        float(probed_fr)
+        if probed_fr is not None and probed_fr > 1e-3
+        else float(fi_canvas)
+    )
+    v_dur = ffprobe_video_stream_duration(video_path)
+    dur = float(v_dur) if v_dur is not None else ffprobe_duration(video_path)
+    nb = ffprobe_video_nb_frames(video_path)
+    enable_expr = _preview_edge_overlay_enable_expr(
+        fps=fi_canvas,
+        duration_sec=dur,
+        timebase_fps=timebase_fps,
+        first_frame=first_frame,
+        last_frame=last_frame,
+        nb_frames=nb,
+    )
+    # 临时文件勿用 video._firstframe.mp4：易与成片混淆；中断时由 mkstemp 名可见为缓存
+    fd, tmp_name = tempfile.mkstemp(
+        suffix=video_path.suffix,
+        prefix="._ffprev_",
+        dir=str(video_path.parent),
+    )
+    os.close(fd)
+    tmp = Path(tmp_name)
+    # 第二路为 -loop 1 静图，时间轴上近似无限长；必须 shortest=1，否则 overlay 会按长轨拉满成片时长
+    vf = (
+        f"[1:v:0]scale={w}:{h}:force_original_aspect_ratio=increase,"
+        f"crop={w}:{h},setsar=1[__pv];"
+        f"[0:v:0][__pv]overlay=0:0:shortest=1:enable='{enable_expr}'[__out]"
+    )
+    cmd: list[str | Path] = [
+        ffmpeg_bin(),
+        "-y",
+        "-i",
+        str(video_path),
+        "-loop",
+        "1",
+        "-i",
+        str(image_path),
+        "-filter_complex",
+        vf,
+        "-map",
+        "[__out]",
+    ]
+    if ffprobe_has_audio(video_path):
+        cmd.extend(["-map", "0:a:0", "-c:a", "copy"])
+    cmd.extend(
+        [
+            "-c:v",
+            "h264_videotoolbox",
+            "-b:v",
+            "12M",
+            "-maxrate",
+            "16M",
+            "-pix_fmt",
+            "yuv420p",
+            str(tmp),
+        ]
+    )
     try:
         run(cmd)
     except RuntimeError:
@@ -11649,6 +11827,37 @@ def main() -> None:
 
     poster_path = copy_preview_image_if_configured(cfg, root, out_path)
     preview_src = _resolve_preview_source(cfg, root)
+    pv_prev = preview_src[0] if preview_src is not None else {}
+    do_prev_first = bool(pv_prev.get("first_frame", True))
+    do_prev_last = bool(pv_prev.get("last_frame", True))
+    if preview_src is not None and (do_prev_first or do_prev_last):
+        try:
+            apply_preview_edge_frame_overlays(
+                out_path,
+                preview_src[1],
+                width=w,
+                height=h,
+                fps=fps,
+                first_frame=do_prev_first,
+                last_frame=do_prev_last,
+            )
+            _labels: list[str] = []
+            if do_prev_first:
+                _labels.append("首帧")
+            if do_prev_last:
+                _labels.append("末帧")
+            _which = "、".join(_labels)
+            print(
+                style_tag(f"[preview] 已将预览图叠入主视频轨{_which}（像素）"),
+                file=sys.stderr,
+            )
+        except RuntimeError as exc:
+            print(
+                style_warn(
+                    f"警告: 首/末帧叠预览图失败（成片仍为原画面）: {exc}"
+                ),
+                file=sys.stderr,
+            )
     if preview_src is not None and bool(preview_src[0].get("embed_in_mp4", True)):
         try:
             embed_preview_attached_pic_in_mp4(out_path, preview_src[1])

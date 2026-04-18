@@ -21,6 +21,16 @@ body {
   padding: 1rem 1.5rem 2rem;
   max-width: 1200px;
 }
+.grid.grid-simple {
+  grid-template-columns: 1fr;
+  max-width: 900px;
+}
+.scene-editor-single {
+  min-height: 2rem;
+}
+.scene-editor-single .scene-list {
+  max-height: none;
+}
 .card {
   background: #161b22;
   border: 1px solid #30363d;

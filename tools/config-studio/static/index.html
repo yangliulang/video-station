@@ -3,213 +3,41 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Config Studio · A–D</title>
+  <title>Config Studio · 分镜编辑</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="top">
     <h1>Video Config Studio</h1>
-    <p class="sub">A 常用参数 · B 分镜 · C 模版另存与扩展表单 · D 校验、预设库、与磁盘 diff（仅本机）</p>
+    <p class="sub">选择模版 → 选择分镜 → 编辑该分镜（仅本机）</p>
   </header>
 
-  <main class="grid">
-    <section class="card">
-      <h2>模版</h2>
+  <main class="grid grid-simple">
+    <section class="card wide">
+      <h2>配置模版</h2>
       <div class="row">
-        <select id="tplSelect"></select>
+        <label class="grow">scene 模版
+          <select id="tplSelect"></select>
+        </label>
         <button type="button" id="btnLoad">加载</button>
       </div>
       <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
-      <h3 class="h3c">另存为新模版 <span class="tag c">C</span></h3>
-      <p class="hint">字节复制当前已加载文件到下列路径，然后自动加载新文件（便于从母版派生选题）。</p>
-      <label>目标路径 <input type="text" id="dupTarget" placeholder="scene/新选题.json5" /></label>
-      <div class="row2">
-        <label><input type="checkbox" id="dupOverwrite" /> 覆盖已存在文件</label>
-        <button type="button" id="btnDup">复制并打开</button>
-      </div>
     </section>
 
-    <section class="card">
-      <h2>常用参数</h2>
-      <label>output_name <input type="text" id="output_name" placeholder="2026-04-17/主题/video.mp4" /></label>
-      <div class="row2">
-        <label><input type="checkbox" id="render_debug" /> render_debug（关缓存）</label>
-        <label><input type="checkbox" id="local_tts_debug" /> local_tts_debug</label>
-      </div>
-      <h3>画布</h3>
-      <div class="row3">
-        <label>宽 <input type="number" id="canvas_w" /></label>
-        <label>高 <input type="number" id="canvas_h" /></label>
-        <label>fps <input type="number" id="canvas_fps" /></label>
-      </div>
-      <h3>过渡</h3>
-      <div class="row3">
-        <label>crossfade_s <input type="number" step="0.01" id="xfade" /></label>
-        <label>gap_s <input type="number" step="0.01" id="gap" /></label>
-      </div>
-      <h3>渲染</h3>
-      <div class="row3">
-        <label>workers <input type="number" id="rw" min="1" /></label>
-        <label><input type="checkbox" id="rc_en" /> render.cache</label>
-      </div>
-      <h3>BGM</h3>
-      <div class="row2">
-        <label><input type="checkbox" id="bgm_en" /> bgm.enabled</label>
-      </div>
-      <label>global.path <input type="text" id="bgm_path" /></label>
-      <label>gain_db <input type="number" step="0.5" id="bgm_gain" /></label>
-      <h3>TTS（本地调试）</h3>
-      <label>tts.engine <input type="text" id="tts_eng" placeholder="edge_tts" /></label>
-
-      <div class="actions">
+    <section class="card wide" id="scenePickSection">
+      <h2>分镜</h2>
+      <div class="row">
+        <label class="grow">当前编辑
+          <select id="sceneSelect"></select>
+        </label>
         <button type="button" id="btnSave" class="primary">保存到文件</button>
       </div>
+      <p class="hint">先加载模版；在下拉框中选中要改的分镜，下方仅展示该镜的编辑项。</p>
     </section>
 
-    <section class="card wide">
-      <h2>字幕 <span class="tag c">C</span></h2>
-      <div class="row3">
-        <label>font_name <input type="text" id="st_fn" /></label>
-        <label>font_size <input type="number" id="st_fs" /></label>
-        <label>margin_v <input type="number" id="st_mv" /></label>
-      </div>
-      <div class="row3">
-        <label>side_margin <input type="number" id="st_sm" /></label>
-        <label><input type="checkbox" id="st_it" /> italic</label>
-        <label><input type="checkbox" id="st_sp" /> strip_punctuation</label>
-        <label>min_display_units <input type="number" id="st_mu" /></label>
-      </div>
-      <h3>过渡段字幕（bridge）</h3>
-      <div class="row3">
-        <label>bridge_font_name <input type="text" id="st_bfn" /></label>
-        <label>bridge_font_size <input type="number" id="st_bfs" /></label>
-        <label>bridge_margin_v <input type="number" id="st_bmv" /></label>
-      </div>
-      <div class="row2">
-        <label><input type="checkbox" id="st_bit" /> bridge_italic</label>
-        <label><input type="checkbox" id="st_bu" /> bridge_underline</label>
-      </div>
-    </section>
-
-    <section class="card wide">
-      <h2>免责与角标 <span class="tag c">C</span></h2>
-      <h3>disclaimer</h3>
-      <div class="row2">
-        <label><input type="checkbox" id="dis_en" /> enabled</label>
-        <label>font_size <input type="number" id="dis_fs" /></label>
-      </div>
-      <label>text <textarea id="dis_tx" rows="2"></textarea></label>
-      <h3>global_brand</h3>
-      <div class="row2">
-        <label><input type="checkbox" id="gb_en" /> enabled</label>
-      </div>
-      <label>image <input type="text" id="gb_img" placeholder="brand/poster_video.mp4" /></label>
-      <div class="row3">
-        <label>scale <input type="number" step="0.001" id="gb_sc" /></label>
-        <label>opacity <input type="number" step="0.01" id="gb_op" /></label>
-        <label>margin_h <input type="number" id="gb_mh" /></label>
-        <label>margin_v <input type="number" id="gb_mv" /></label>
-      </div>
-    </section>
-
-    <section class="card wide">
-      <h2>根级 preview（封面 / 嵌入 MP4）<span class="tag c">C</span></h2>
-      <p class="hint">与下方「成片播放器」不同：此处为模版里 <code>preview.*</code> 字段。</p>
-      <div class="row2">
-        <label><input type="checkbox" id="pv_en" /> enabled</label>
-      </div>
-      <label>image <input type="text" id="pv_img" /></label>
-      <div class="row2">
-        <label><input type="checkbox" id="pv_ff" /> first_frame</label>
-        <label><input type="checkbox" id="pv_lf" /> last_frame</label>
-        <label><input type="checkbox" id="pv_em" /> embed_in_mp4</label>
-      </div>
-      <label>filename_suffix <input type="text" id="pv_suf" /></label>
-    </section>
-
-    <section class="card wide">
-      <h2>MiniMax <span class="tag c">C</span></h2>
-      <div class="row3">
-        <label>model <input type="text" id="mm_mo" /></label>
-        <label>speed <input type="number" step="0.01" id="mm_sp" /></label>
-        <label>emotion <input type="text" id="mm_em" /></label>
-      </div>
-      <label><input type="checkbox" id="mm_ce" /> minimax.cache.enabled</label>
-    </section>
-
-    <section class="card wide">
-      <h2>JSON 扩展块 <span class="tag c">C</span></h2>
-      <p class="hint">须为合法 JSON 对象；留空表示不写该键。保存时与表单合并写入。</p>
-      <label>hotwords_defaults <textarea id="j_hw" class="jsonblk" rows="5" placeholder="{ }"></textarea></label>
-      <label>hooks_defaults <textarea id="j_hk" class="jsonblk" rows="5"></textarea></label>
-      <label>scene_title_defaults <textarea id="j_st" class="jsonblk" rows="5"></textarea></label>
-      <label>default_assets <textarea id="j_da" class="jsonblk" rows="4"></textarea></label>
-    </section>
-
-    <section class="card wide" id="scenesSection">
-      <h2>分镜 <span class="tag">阶段 B</span></h2>
-      <p class="hint">修改会保存在内存中，点「保存到文件」写入磁盘。最后一镜请勿写 <code>bridge_after</code>（管线忽略）。<strong>编辑热词</strong>：口播中选中片段则匹配或按模版新建一条（与 <code>scene/pipeline_scene_template.json5</code> 热词条结构一致）；未选中时若尚无热词会建空模版，若已有则编辑最后一条。</p>
-      <div class="row scene-actions">
-        <button type="button" id="btnSceneAdd">＋ 末尾新增分镜</button>
-        <button type="button" id="btnSceneDup">复制最后一镜</button>
-      </div>
-      <div id="sceneList" class="scene-list"></div>
-    </section>
-
-    <section class="card wide">
-      <h2>完整配置 JSON <span class="tag c">C</span></h2>
-      <p class="hint">可手改；点「应用 JSON」会覆盖内存中的配置并刷新各表单（须为<strong>标准 JSON</strong>，非 JSON5）。保存仍点「保存到文件」。</p>
-      <div class="row">
-        <button type="button" id="btnApplyJson">应用 JSON</button>
-        <button type="button" id="btnFmtJson">格式化</button>
-      </div>
-      <textarea id="rawJson" rows="16" spellcheck="false"></textarea>
-    </section>
-
-    <section class="card wide">
-      <h2>校验与对比 <span class="tag d">D</span></h2>
-      <p class="hint">先通过表单合并当前内存配置，再调用服务端检查或与磁盘已保存版本做 unified diff（未点「保存」时通常会有差异）。</p>
-      <div class="row">
-        <button type="button" id="btnValidate">校验配置</button>
-        <button type="button" id="btnDiffDisk">与磁盘对比</button>
-      </div>
-      <pre id="valBox" class="val-box" aria-live="polite"></pre>
-      <pre id="diffBox" class="diff-box" aria-live="polite"></pre>
-    </section>
-
-    <section class="card wide">
-      <h2>预设库 <span class="tag d">D</span></h2>
-      <p class="hint">预设为 JSON 文件，保存在 <code>tools/config-studio/presets/*.json</code>。<strong>应用</strong>为深度合并到当前内存配置（需再点保存写回模版）。</p>
-      <div class="row">
-        <label class="grow">选择预设
-          <select id="presetSelect"></select>
-        </label>
-        <button type="button" id="btnPresetApply">应用预设</button>
-        <button type="button" id="btnPresetDel">删除所选</button>
-      </div>
-      <div class="row">
-        <label class="grow">另存为预设（文件名，不含 .json）<input type="text" id="presetName" placeholder="例如 my-bgm-voice" /></label>
-        <button type="button" id="btnPresetSave">保存当前为预设</button>
-      </div>
-    </section>
-
-    <section class="card wide">
-      <h2>渲染</h2>
-      <div class="row">
-        <button type="button" id="btnFull" class="primary">全流程 render_from_template（-y）</button>
-        <button type="button" id="btnP7">仅 pipeline_07</button>
-      </div>
-      <p class="hint">仅 pipeline_07 需已存在 <code>scene/.&lt;stem&gt;.minimax.pipeline.json</code></p>
-      <pre id="logBox" class="log"></pre>
-    </section>
-
-    <section class="card wide">
-      <h2>成片播放器</h2>
-      <div class="row">
-        <label>相对 output/ 的路径 <input type="text" id="previewPath" class="grow" placeholder="2026-04-17/石油/video.mp4" /></label>
-        <button type="button" id="btnPreview">刷新播放器</button>
-      </div>
-      <video id="player" controls playsinline></video>
+    <section class="card wide" id="sceneEditorSection">
+      <h2>编辑分镜</h2>
+      <div id="sceneEditor" class="scene-editor-single"></div>
     </section>
   </main>
 

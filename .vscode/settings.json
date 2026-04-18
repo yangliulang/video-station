@@ -1,5 +1,10 @@
 {
+  // scene 等 JSON5 允许无引号键与注释；勿用 json/jsonc，否则会按严格 JSON 报「属性键必须带双引号」
   "files.associations": {
-    "*.json5": "jsonc"
+    "**/*.json5": "json5"
+  },
+  "[json5]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
   }
 }

@@ -26,24 +26,30 @@ body {
   max-width: 900px;
 }
 
-.layout-studio {
+/* 左：模版 / 分镜 / 编辑分镜；右：成片预览（桌面默认双栏） */
+main.layout-studio {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
+  gap: 1rem 1.25rem;
   align-items: start;
   padding: 1rem 1.5rem 2rem;
-  max-width: 1440px;
+  max-width: 1600px;
+  width: 100%;
   margin: 0 auto;
+  box-sizing: border-box;
 }
 .layout-studio__edit {
   display: flex;
   flex-direction: column;
   gap: 1rem;
   min-width: 0;
+  grid-column: 1;
 }
 .layout-studio__preview {
   position: sticky;
   top: 0.75rem;
+  min-width: 0;
+  grid-column: 2;
 }
 .preview-card h2 {
   margin-bottom: 0.35rem;
@@ -60,11 +66,16 @@ body {
   border: 1px dashed #30363d;
   border-radius: 6px;
 }
-@media (max-width: 960px) {
-  .layout-studio {
+/* 仅极窄屏再上下叠放，避免 960px 以下桌面也被迫单列 */
+@media (max-width: 640px) {
+  main.layout-studio {
     grid-template-columns: 1fr;
   }
+  .layout-studio__edit {
+    grid-column: auto;
+  }
   .layout-studio__preview {
+    grid-column: auto;
     position: static;
   }
 }

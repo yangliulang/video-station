@@ -350,6 +350,25 @@ dialog.hw-dlg::backdrop {
   margin-top: 0.35rem;
 }
 .hw-dlg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-top: 0.75rem;
-  justify-content: flex-end;
+}
+.hw-dlg-actions-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+button.btn-danger {
+  background: #21262d;
+  border-color: #f85149;
+  color: #ffa198;
+}
+button.btn-danger:hover {
+  background: #3d2020;
+  border-color: #ff7b72;
 }

@@ -66,12 +66,15 @@
     <p id="hwDlgTitle" class="hw-dlg-title"></p>
     <p class="hint">保存后写回该分镜的 <code>hotwords[]</code>。新建条目默认含 <code>text</code> / <code>subtitle_match</code> / <code>duration_sec</code> / <code>sfx_max_duration_sec</code>（与标准模版一致，可改）。</p>
     <textarea id="hwDlgJson" class="jsonblk" rows="18" spellcheck="false"></textarea>
-    <div class="row hw-dlg-actions">
-      <button type="button" id="hwDlgCancel">取消</button>
-      <button type="button" id="hwDlgSave" class="primary">保存到本条热词</button>
+    <div class="hw-dlg-actions">
+      <button type="button" id="hwDlgDelete" class="btn-danger">删除本条热词</button>
+      <div class="hw-dlg-actions-right">
+        <button type="button" id="hwDlgCancel">取消</button>
+        <button type="button" id="hwDlgSave" class="primary">保存到本条热词</button>
+      </div>
     </div>
   </dialog>
 
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

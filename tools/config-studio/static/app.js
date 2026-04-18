@@ -259,6 +259,29 @@ function saveHotwordDialog() {
   populateSceneSelect();
 }
 
+function deleteHotwordDialog() {
+  if (hwEditSceneIdx < 0 || hwEditHotwordIdx < 0) return;
+  if (
+    !confirm(
+      "确定从本分镜的 hotwords[] 中删除这一条？（需再点「保存到文件」写入磁盘）"
+    )
+  ) {
+    return;
+  }
+  const sc = cfg.scenes[hwEditSceneIdx];
+  if (!sc || !Array.isArray(sc.hotwords)) return;
+  const j = hwEditHotwordIdx;
+  if (j < 0 || j >= sc.hotwords.length) return;
+  sc.hotwords.splice(j, 1);
+  if (sc.hotwords.length === 0) {
+    delete sc.hotwords;
+  }
+  const dlg = $("hwDlg");
+  if (dlg) dlg.close();
+  renderSingleSceneEditor();
+  populateSceneSelect();
+}
+
 /**
  * 单分镜编辑区 DOM（无排序/删除，仅当前选中分镜）。
  */
@@ -474,6 +497,8 @@ function init() {
   if (hwCancel && hwDlg) hwCancel.addEventListener("click", () => hwDlg.close());
   const hwSave = $("hwDlgSave");
   if (hwSave) hwSave.addEventListener("click", () => saveHotwordDialog());
+  const hwDel = $("hwDlgDelete");
+  if (hwDel) hwDel.addEventListener("click", () => deleteHotwordDialog());
   const btnPrev = $("btnPreviewRefresh");
   if (btnPrev) {
     btnPrev.addEventListener("click", () => {

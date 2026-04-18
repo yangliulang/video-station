@@ -324,7 +324,8 @@ function renderSingleSceneEditor() {
 
 function populateSceneSelect() {
   const sel = $("sceneSelect");
-  if (!sel || !cfg || !Array.isArray(cfg.scenes)) return;
+  if (!sel) return;
+  if (!cfg || !Array.isArray(cfg.scenes)) return;
   const keepIdx = selectedSceneIdx;
   sel.innerHTML = "";
   cfg.scenes.forEach((sc, i) => {
@@ -341,13 +342,17 @@ function populateSceneSelect() {
       0,
       Math.min(keepIdx, cfg.scenes.length - 1)
     );
-    sel.value = String(selectedSceneIdx);
+    const v = String(selectedSceneIdx);
+    if (sel.options && sel.options.length > 0) {
+      sel.value = v;
+    }
   }
 }
 
 async function refreshTemplates() {
   const { templates } = await api("/api/templates");
   const sel = $("tplSelect");
+  if (!sel) return;
   sel.innerHTML = "";
   for (const t of templates) {
     const o = document.createElement("option");
@@ -358,11 +363,20 @@ async function refreshTemplates() {
 }
 
 async function loadTemplate() {
-  const path = $("tplSelect").value;
+  const tpl = $("tplSelect");
+  if (!tpl) {
+    alert("页面缺少模版选择框（#tplSelect），请强制刷新缓存后重试。");
+    return;
+  }
+  const path = tpl.value;
   if (!path) return;
   const data = await api("/api/config?path=" + encodeURIComponent(path));
-  currentPath = data.path;
-  cfg = data.config;
+  currentPath = data.path != null ? String(data.path) : path;
+  let raw = data.config;
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {
+    raw = {};
+  }
+  cfg = raw;
   if (!Array.isArray(cfg.scenes)) cfg.scenes = [];
   selectedSceneIdx = 0;
   populateSceneSelect();
@@ -390,12 +404,18 @@ async function save() {
 
 function init() {
   refreshTemplates().catch((e) => alert("加载模版列表失败: " + e));
-  $("btnLoad").addEventListener("click", () =>
-    loadTemplate().catch((e) => alert(e.message || e))
-  );
-  $("btnSave").addEventListener("click", () =>
-    save().catch((e) => alert(e.message || e))
-  );
+  const btnLoad = $("btnLoad");
+  const btnSave = $("btnSave");
+  if (btnLoad) {
+    btnLoad.addEventListener("click", () =>
+      loadTemplate().catch((e) => alert(e.message || e))
+    );
+  }
+  if (btnSave) {
+    btnSave.addEventListener("click", () =>
+      save().catch((e) => alert(e.message || e))
+    );
+  }
   const sceneSel = $("sceneSelect");
   if (sceneSel) {
     sceneSel.addEventListener("change", () => {

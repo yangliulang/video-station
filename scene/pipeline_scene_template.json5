@@ -241,6 +241,7 @@
           // is_mixin_timeline：仅 video；video 须相对项目根存在，否则渲染会报错（不再静默退回）。把素材时长插入口播时间线，播完再播钩后正文。为 true 时默认在叠层时段压低全局 BGM；勿压低可写 is_mute_bgm: false
           "is_mixin_timeline": true,
           "is_clear_before_hotwords": true,
+          // mute_video：true = 本条视频**原声**不混入成片**音轨** amix（仍叠画面）；≠ is_mixin_timeline（后者管口播/插静音时间线）；≠ is_mute_bgm（全局 bed）
           // "mute_video": true,
           // "path": "brand/poster_video.mp4",
         },

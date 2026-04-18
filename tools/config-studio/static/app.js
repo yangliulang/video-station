@@ -105,28 +105,6 @@ function selectHotwordInTextarea(ta, phrase) {
   ta.setSelectionRange(idx, idx + p.length);
 }
 
-function attachHotwordStripSync(strip, ta, list) {
-  function syncChipActive() {
-    const s0 = ta.selectionStart;
-    const s1 = ta.selectionEnd;
-    const a = Math.min(s0, s1);
-    const b = Math.max(s0, s1);
-    const sel = (ta.value || "").slice(a, b).trim();
-    strip.querySelectorAll(".scene-hw-chip").forEach((ch, hi) => {
-      const phrase = hotwordDisplayPhrase(list[hi]);
-      const match =
-        !!phrase &&
-        !!sel &&
-        (sel === phrase.trim() || normHw(sel) === normHw(phrase));
-      ch.classList.toggle("scene-hw-chip--active", match);
-    });
-  }
-  ["select", "keyup", "mouseup", "click", "input"].forEach((ev) => {
-    ta.addEventListener(ev, syncChipActive);
-  });
-  syncChipActive();
-}
-
 function buildHotwordStrip(scene, ta) {
   const list = Array.isArray(scene.hotwords) ? scene.hotwords : [];
   if (list.length === 0) return null;
@@ -158,8 +136,6 @@ function buildHotwordStrip(scene, ta) {
     });
     strip.appendChild(chip);
   });
-  ta.classList.add("scene-text--has-hw");
-  attachHotwordStripSync(strip, ta, list);
   return strip;
 }
 

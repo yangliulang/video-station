@@ -118,6 +118,17 @@ def validate_config_dict(c: Any) -> dict[str, Any]:
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
 
 
+def dumps_scene_file(obj: dict[str, Any]) -> str:
+    """写入 scene 下模版：对象键一律双引号，避免编辑器按 JSON 校验报错。"""
+    return json5.dumps(
+        obj,
+        indent=2,
+        ensure_ascii=False,
+        quote_keys=True,
+        trailing_commas=False,
+    )
+
+
 def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = dict(base)
     for k, v in patch.items():
@@ -219,7 +230,7 @@ def get_config(path: str = Query(..., description="相对路径 scene/xxx.json5"
 def put_config(body: SaveBody) -> dict[str, Any]:
     p = safe_scene_config_path(body.path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    text = json5.dumps(body.config, indent=2, ensure_ascii=False)
+    text = dumps_scene_file(body.config)
     p.write_text(text + "\n", encoding="utf-8")
     return {"ok": True, "path": body.path, "bytes": len(text.encode("utf-8"))}
 
@@ -237,7 +248,7 @@ def patch_config(path: str, patch: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(current, dict):
         raise HTTPException(status_code=400, detail="根须为对象")
     merged = deep_merge(current, patch)
-    text = json5.dumps(merged, indent=2, ensure_ascii=False)
+    text = dumps_scene_file(merged)
     p.write_text(text + "\n", encoding="utf-8")
     return {"ok": True, "path": path}
 

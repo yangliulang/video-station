@@ -15,7 +15,7 @@ python3 tools/config-studio/server.py
 
 ## 注意
 
-- **保存**使用 `json5` 序列化，会**去掉原文件中的注释**；请用 Git 管理或保留母版副本。
+- **保存**使用 `json5.dumps(..., quote_keys=True)` 写出，**对象键一律带双引号**，并**去掉原文件中的注释**；请用 Git 管理或保留母版副本。
 - 服务端仍提供 `GET/PUT /api/config` 等接口；前端仅使用模版列表、读取与保存。
 
 Git 分支见仓库 `video-work` 当前分支。

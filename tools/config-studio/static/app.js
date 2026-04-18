@@ -18,6 +18,24 @@ async function api(path, opt = {}) {
   return r.text();
 }
 
+/**
+ * 仅当前选中的分镜参与渲染：其余分镜一律 render_continue=true（跳过本镜渲染）。
+ * 当前选中分镜不写该键（与管线「未写则渲染」一致）。
+ */
+function applyRenderContinueForSelection() {
+  if (!cfg || !Array.isArray(cfg.scenes)) return;
+  const n = cfg.scenes.length;
+  for (let i = 0; i < n; i++) {
+    const sc = cfg.scenes[i];
+    if (!sc || typeof sc !== "object") continue;
+    if (i === selectedSceneIdx) {
+      delete sc.render_continue;
+    } else {
+      sc.render_continue = true;
+    }
+  }
+}
+
 function collectCurrentSceneFromEditor() {
   if (!cfg || !Array.isArray(cfg.scenes)) return;
   const row = document.querySelector("#sceneEditor .scene-row");
@@ -355,6 +373,7 @@ async function loadTemplate() {
   cfg = raw;
   if (!Array.isArray(cfg.scenes)) cfg.scenes = [];
   selectedSceneIdx = 0;
+  applyRenderContinueForSelection();
   populateSceneSelect();
   renderSingleSceneEditor();
 }
@@ -366,6 +385,7 @@ async function save() {
   }
   try {
     collectCurrentSceneFromEditor();
+    applyRenderContinueForSelection();
   } catch (e) {
     alert(e.message || e);
     return;
@@ -403,6 +423,7 @@ function init() {
       }
       selectedSceneIdx = parseInt(sceneSel.value, 10);
       if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
+      applyRenderContinueForSelection();
       renderSingleSceneEditor();
     });
   }

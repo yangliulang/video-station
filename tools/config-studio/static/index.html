@@ -32,7 +32,7 @@
         </label>
         <button type="button" id="btnSave" class="primary">保存到文件</button>
       </div>
-      <p class="hint">先加载模版；在下拉框中选中要改的分镜，下方仅展示该镜的编辑项。</p>
+      <p class="hint">先加载模版；选中某分镜后，<strong>其余分镜会自动设为「跳过本镜渲染」</strong>（<code>render_continue</code>），仅当前镜参与渲染；下方仅展示当前镜的编辑项。</p>
     </section>
 
     <section class="card wide" id="sceneEditorSection">
@@ -55,6 +55,6 @@
     </div>
   </dialog>
 
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

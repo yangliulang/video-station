@@ -119,13 +119,16 @@ def validate_config_dict(c: Any) -> dict[str, Any]:
 
 
 def dumps_scene_file(obj: dict[str, Any]) -> str:
-    """写入 scene 下模版：对象键一律双引号，避免编辑器按 JSON 校验报错。"""
-    return json5.dumps(
+    """写入 scene 下模版：用标准 JSON 序列化，保证所有对象键均为双引号字符串。
+
+    不使用 json5.dumps(quote_keys=…)：部分环境下仍可能对合法标识符键省略引号；
+    stdlib json.dumps 与 JSON 规范一致，嵌套对象键也会全部加引号。
+    """
+    return json.dumps(
         obj,
         indent=2,
         ensure_ascii=False,
-        quote_keys=True,
-        trailing_commas=False,
+        allow_nan=False,
     )
 
 

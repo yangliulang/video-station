@@ -25,6 +25,49 @@ body {
   grid-template-columns: 1fr;
   max-width: 900px;
 }
+
+.layout-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
+  gap: 1rem;
+  align-items: start;
+  padding: 1rem 1.5rem 2rem;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.layout-studio__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.layout-studio__preview {
+  position: sticky;
+  top: 0.75rem;
+}
+.preview-card h2 {
+  margin-bottom: 0.35rem;
+}
+.preview-card .hint {
+  margin-bottom: 0.5rem;
+}
+.preview-placeholder {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  color: #6e7681;
+  text-align: center;
+  padding: 0.75rem;
+  border: 1px dashed #30363d;
+  border-radius: 6px;
+}
+@media (max-width: 960px) {
+  .layout-studio {
+    grid-template-columns: 1fr;
+  }
+  .layout-studio__preview {
+    position: static;
+  }
+}
 .scene-editor-single {
   min-height: 2rem;
 }
@@ -110,10 +153,12 @@ textarea#rawJson {
 
 video#player {
   width: 100%;
-  max-height: 420px;
+  max-height: min(52vh, 480px);
+  aspect-ratio: 16 / 9;
   margin-top: 0.5rem;
   background: #000;
   border-radius: 6px;
+  vertical-align: middle;
 }
 
 .foot {

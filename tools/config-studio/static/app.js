@@ -4,6 +4,40 @@ let currentPath = "";
 let cfg = null;
 let selectedSceneIdx = 0;
 
+function updatePreviewPlaceholder() {
+  const ph = $("previewPlaceholder");
+  const v = $("player");
+  if (!ph) return;
+  const has =
+    v &&
+    v.getAttribute("src") &&
+    String(v.getAttribute("src")).trim() !== "";
+  ph.style.display = has ? "none" : "block";
+}
+
+function setPlayerSrc(relPath) {
+  const v = $("player");
+  if (!v) return;
+  if (!relPath || !String(relPath).trim()) {
+    v.removeAttribute("src");
+    updatePreviewPlaceholder();
+    return;
+  }
+  v.src =
+    "/api/preview?path=" + encodeURIComponent(String(relPath).trim());
+  updatePreviewPlaceholder();
+}
+
+/** 从内存 cfg.output_name 同步输入框并尝试加载预览。 */
+function syncPreviewFromCfg() {
+  const inp = $("previewPath");
+  if (!inp) return;
+  const on =
+    cfg && cfg.output_name != null ? String(cfg.output_name).trim() : "";
+  inp.value = on;
+  setPlayerSrc(on);
+}
+
 async function api(path, opt = {}) {
   const r = await fetch(path, {
     headers: { "Content-Type": "application/json", ...opt.headers },
@@ -376,6 +410,7 @@ async function loadTemplate() {
   applyRenderContinueForSelection();
   populateSceneSelect();
   renderSingleSceneEditor();
+  syncPreviewFromCfg();
 }
 
 async function save() {
@@ -395,6 +430,7 @@ async function save() {
     body: JSON.stringify({ path: currentPath, config: cfg }),
   });
   populateSceneSelect();
+  syncPreviewFromCfg();
   alert("已保存：" + currentPath);
 }
 
@@ -438,6 +474,13 @@ function init() {
   if (hwCancel && hwDlg) hwCancel.addEventListener("click", () => hwDlg.close());
   const hwSave = $("hwDlgSave");
   if (hwSave) hwSave.addEventListener("click", () => saveHotwordDialog());
+  const btnPrev = $("btnPreviewRefresh");
+  if (btnPrev) {
+    btnPrev.addEventListener("click", () => {
+      const p = $("previewPath");
+      setPlayerSrc(p ? p.value : "");
+    });
+  }
 }
 
 init();

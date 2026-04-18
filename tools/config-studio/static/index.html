@@ -9,36 +9,53 @@
 <body>
   <header class="top">
     <h1>Video Config Studio</h1>
-    <p class="sub">选择模版 → 选择分镜 → 编辑该分镜（仅本机）</p>
+    <p class="sub">左侧编辑模版与分镜 · 右侧成片预览（仅本机）</p>
   </header>
 
-  <main class="grid grid-simple">
-    <section class="card wide">
-      <h2>配置模版</h2>
-      <div class="row">
-        <label class="grow">scene 模版
-          <select id="tplSelect"></select>
-        </label>
-        <button type="button" id="btnLoad">加载</button>
-      </div>
-      <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
-    </section>
+  <main class="layout-studio">
+    <div class="layout-studio__edit">
+      <section class="card">
+        <h2>配置模版</h2>
+        <div class="row">
+          <label class="grow">scene 模版
+            <select id="tplSelect"></select>
+          </label>
+          <button type="button" id="btnLoad">加载</button>
+        </div>
+        <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
+      </section>
 
-    <section class="card wide" id="scenePickSection">
-      <h2>分镜</h2>
-      <div class="row">
-        <label class="grow">当前编辑
-          <select id="sceneSelect"></select>
-        </label>
-        <button type="button" id="btnSave" class="primary">保存到文件</button>
-      </div>
-      <p class="hint">先加载模版；选中某分镜后，<strong>其余分镜会自动设为「跳过本镜渲染」</strong>（<code>render_continue</code>），仅当前镜参与渲染；下方仅展示当前镜的编辑项。</p>
-    </section>
+      <section class="card" id="scenePickSection">
+        <h2>分镜</h2>
+        <div class="row">
+          <label class="grow">当前编辑
+            <select id="sceneSelect"></select>
+          </label>
+          <button type="button" id="btnSave" class="primary">保存到文件</button>
+        </div>
+        <p class="hint">先加载模版；选中某分镜后，<strong>其余分镜会自动设为「跳过本镜渲染」</strong>（<code>render_continue</code>），仅当前镜参与渲染；下方仅展示当前镜的编辑项。</p>
+      </section>
 
-    <section class="card wide" id="sceneEditorSection">
-      <h2>编辑分镜</h2>
-      <div id="sceneEditor" class="scene-editor-single"></div>
-    </section>
+      <section class="card" id="sceneEditorSection">
+        <h2>编辑分镜</h2>
+        <div id="sceneEditor" class="scene-editor-single"></div>
+      </section>
+    </div>
+
+    <aside class="layout-studio__preview">
+      <section class="card preview-card">
+        <h2>成片预览</h2>
+        <p class="hint">相对 <code>output/</code> 的路径，默认取模版根字段 <code>output_name</code>；可改后点刷新。</p>
+        <div class="row">
+          <label class="grow">预览路径
+            <input type="text" id="previewPath" placeholder="2026-04-17/石油/video.mp4" />
+          </label>
+          <button type="button" id="btnPreviewRefresh">刷新预览</button>
+        </div>
+        <video id="player" controls playsinline></video>
+        <p id="previewPlaceholder" class="preview-placeholder">加载模版或填写路径后显示成片画面</p>
+      </section>
+    </aside>
   </main>
 
   <footer class="foot">
@@ -55,6 +72,6 @@
     </div>
   </dialog>
 
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

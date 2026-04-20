@@ -1106,17 +1106,36 @@ textarea.jsonblk:focus {
 details.scene-bridge {
   margin-top: 0.35rem;
   font-size: 0.82rem;
-  border-radius: 8px;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.5);
+  overflow: hidden;
   transition: background 0.18s ease, box-shadow 0.18s ease;
-}
-details.scene-bridge[open]:hover {
-  background: rgba(56, 139, 253, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(56, 139, 253, 0.15);
 }
 details.scene-bridge summary {
   cursor: pointer;
-  color: #8b949e;
+  color: #c9d1d9;
+  font-size: 1.04rem;
+  font-weight: 650;
+  line-height: 1.35;
+  padding: 0.58rem 0.75rem;
+  min-height: 2.4rem;
   user-select: none;
+  background: linear-gradient(180deg, rgba(22, 27, 34, 0.96), rgba(16, 22, 30, 0.9));
+  border-bottom: 1px solid #2a3240;
+}
+/* 顶层 bridge 面板内容留白：仅样式，不影响内部 details 开合状态 */
+details.scene-bridge > .scene-bgm-hint,
+details.scene-bridge > .scene-bgm-kind-row,
+details.scene-bridge > .scene-bridge-mod {
+  margin-left: 0.75rem;
+  margin-right: 0.75rem;
+}
+details.scene-bridge > .scene-bgm-hint {
+  margin-top: 0.55rem !important;
+}
+details.scene-bridge > .scene-bridge-mod:last-child {
+  margin-bottom: 0.75rem;
 }
 details.scene-bridge textarea {
   min-height: 5rem;
@@ -1137,20 +1156,39 @@ details.scene-bridge textarea:focus {
 details.scene-bgm {
   margin-top: 0.35rem;
   font-size: 0.82rem;
-  border-radius: 8px;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.5);
+  overflow: hidden;
   transition: background 0.18s ease, box-shadow 0.18s ease;
-}
-details.scene-bgm[open]:hover {
-  background: rgba(56, 139, 253, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(56, 139, 253, 0.15);
 }
 details.scene-bgm summary {
   cursor: pointer;
-  color: #8b949e;
+  color: #c9d1d9;
+  font-size: 1.06rem;
+  font-weight: 650;
+  line-height: 1.35;
+  padding: 0.6rem 0.75rem;
+  min-height: 2.45rem;
   user-select: none;
+  background: linear-gradient(180deg, rgba(22, 27, 34, 0.96), rgba(16, 22, 30, 0.9));
+  border-bottom: 1px solid #2a3240;
+}
+/* 顶层 BGM 面板内容留白：仅样式，不影响内部 details 开合状态 */
+details.scene-bgm > .scene-bgm-hint,
+details.scene-bgm > .scene-bgm-kind-row,
+details.scene-bgm > .scene-bgm-fields.scene-bgm-stack {
+  margin-left: 0.75rem;
+  margin-right: 0.75rem;
+}
+details.scene-bgm > .scene-bgm-hint {
+  margin-top: 0.55rem !important;
+}
+details.scene-bgm > .scene-bgm-fields.scene-bgm-stack {
+  margin-bottom: 0.75rem;
 }
 .scene-bgm-hint {
-  margin: 0.35rem 0 0.5rem !important;
+  margin: 0.35rem 0.75rem 0.5rem !important;
   font-size: 0.78rem;
   line-height: 1.45;
 }
@@ -1176,6 +1214,79 @@ details.scene-bgm summary {
 .scene-bgm-kind-row:hover {
   border-color: #484f58;
   box-shadow: 0 0 0 1px rgba(56, 139, 253, 0.12);
+}
+.scene-bgm-mod,
+.hook-mgr-mod {
+  margin-bottom: 0.55rem;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: rgba(13, 17, 23, 0.45);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+.scene-bgm-mod:last-child,
+.hook-mgr-mod:last-child {
+  margin-bottom: 0;
+}
+.scene-bgm-mod:hover,
+.hook-mgr-mod:hover {
+  border-color: #484f58;
+  box-shadow: 0 0 0 1px rgba(56, 139, 253, 0.12);
+}
+.scene-bgm-mod > summary,
+.hook-mgr-mod > summary {
+  cursor: pointer;
+  user-select: none;
+  color: #8b949e;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  padding: 0.5rem 0.65rem;
+}
+.scene-bgm-mod > .hw-fs.scene-bgm-fs,
+.hook-mgr-mod > .hw-fld,
+.hook-mgr-mod > .hook-hook-overlay-dur,
+.hook-mgr-mod > #hookMgrMediaSizeWrap {
+  margin: 0;
+}
+.scene-bgm-mod > .hw-fs.scene-bgm-fs {
+  border: none;
+  border-top: 1px solid #30363d;
+  border-radius: 0 0 8px 8px;
+  background: transparent;
+}
+.hook-mgr-mod > .hw-fld,
+.hook-mgr-mod > .hook-hook-overlay-dur,
+.hook-mgr-mod > #hookMgrMediaSizeWrap {
+  padding: 0 0.65rem 0.6rem;
+}
+.hook-mgr-mod > .hw-fld:first-of-type,
+.hook-mgr-mod > .hook-hook-overlay-dur:first-of-type,
+.hook-mgr-mod > #hookMgrMediaSizeWrap:first-of-type {
+  padding-top: 0.2rem;
+}
+.scene-bridge-mod > .scene-bgm-path-lbl,
+.scene-bridge-mod > .hw-fld,
+.scene-bridge-mod > .hw-fld-row,
+.scene-bridge-mod > .hint,
+.scene-bridge-mod > textarea {
+  padding: 0 0.65rem 0.6rem;
+}
+.scene-bridge-mod > .scene-bgm-path-lbl:first-of-type,
+.scene-bridge-mod > .hw-fld:first-of-type,
+.scene-bridge-mod > .hw-fld-row:first-of-type,
+.scene-bridge-mod > .hint:first-of-type,
+.scene-bridge-mod > textarea:first-of-type {
+  padding-top: 0.2rem;
+}
+.scene-bridge-path-row > input.scene-bridge-video {
+  flex: 1 1 18rem;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.scene-bridge-mod textarea.scene-bridge-extra-json {
+  margin: 0 0.65rem 0.65rem;
+}
+.hook-mgr-kind-row {
+  margin-bottom: 0.65rem;
 }
 .scene-bgm-cat-link {
   color: #79c0ff;
@@ -1554,11 +1665,13 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
   align-items: center;
   justify-content: flex-end;
 }
-.workspace-browse-foot--single {
-  justify-content: stretch;
+.workspace-browse-foot #workspaceBrowseSetBase {
+  flex: 1 1 16rem;
+  min-width: 12rem;
+  min-height: var(--ctrl-min-height, 2.25rem);
 }
-.workspace-browse-foot--single #workspaceBrowseSetBase {
-  flex: 1 1 auto;
+.workspace-browse-foot #workspaceBrowseClose {
+  flex: 0 0 auto;
   min-height: var(--ctrl-min-height, 2.25rem);
 }
 .workspace-browse-status {
@@ -1933,6 +2046,13 @@ button.btn-danger:hover {
 }
 #hookMgrDlg #hookMgrForm .hook-mgr-block .hw-fs:last-child {
   margin-bottom: 0;
+}
+/* 管理 hooks：外层容器不做 hover，高亮交互留给内层模块。 */
+#hookMgrDlg #hookMgrBlockMedia > .hw-fs:hover,
+#hookMgrDlg #hookMgrBlockText > .hw-fs:hover {
+  border-color: #30363d;
+  background: #161b22;
+  box-shadow: none;
 }
 .hook-mgr-block {
   margin: 0 0 0.6rem;

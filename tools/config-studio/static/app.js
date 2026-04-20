@@ -41,6 +41,9 @@ function wireTextareaAutoGrow(el, opts = {}) {
 let currentPath = "";
 let cfg = null;
 let selectedSceneIdx = 0;
+const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
+const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
+const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
 
 /** 按钮：内联 SVG（currentColor）+ 文案 */
 function setButtonIconContent(btn, pathsInner, label) {
@@ -97,6 +100,7 @@ const UI_ICONS = {
   headingSceneTitle:
     '<path d="M4 7h16"/><path d="M4 12h12"/><path d="M4 17h14"/>',
 };
+const CS_CARD_COLLAPSE_STATE_PREFIX = "configStudio.cardCollapsed:";
 
 /** 卡片区块标题左侧图标（与 setButtonIconContent 同款 SVG 参数） */
 function prependCardHeadingIcon(h2, pathsInner) {
@@ -124,6 +128,29 @@ function applyConfigStudioHeadingIcons() {
 function wireCardPanelCollapses() {
   const chevron =
     '<polyline points="6 9 12 15 18 9"/>';
+  const storageKeyOf = (bodyId) =>
+    bodyId ? CS_CARD_COLLAPSE_STATE_PREFIX + bodyId : "";
+  const loadCollapsedState = (bodyId) => {
+    const key = storageKeyOf(bodyId);
+    if (!key) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+      return null;
+    } catch (e) {
+      return null;
+    }
+  };
+  const saveCollapsedState = (bodyId, collapsed) => {
+    const key = storageKeyOf(bodyId);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, collapsed ? "1" : "0");
+    } catch (e) {
+      /* ignore */
+    }
+  };
   document.querySelectorAll(".card-collapse-btn").forEach((btn) => {
     if (btn.dataset.wiredCollapse) return;
     btn.dataset.wiredCollapse = "1";
@@ -139,6 +166,10 @@ function wireCardPanelCollapses() {
     const bodyId = btn.getAttribute("aria-controls");
     const body = bodyId ? document.getElementById(bodyId) : null;
     if (!section || !body) return;
+    const rememberedCollapsed = loadCollapsedState(bodyId);
+    if (rememberedCollapsed !== null) {
+      section.classList.toggle("card--collapsed", rememberedCollapsed);
+    }
     const syncAria = () => {
       const collapsed = section.classList.contains("card--collapsed");
       btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
@@ -147,7 +178,30 @@ function wireCardPanelCollapses() {
     syncAria();
     btn.addEventListener("click", () => {
       section.classList.toggle("card--collapsed");
+      saveCollapsedState(bodyId, section.classList.contains("card--collapsed"));
       syncAria();
+    });
+  });
+}
+
+/** 点击分段导航时，自动展开对应 details 并滚动定位。 */
+function wireOpenDetailsLinks(root = document) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll("a[data-open-details]").forEach((a) => {
+    if (a.dataset.wiredOpenDetails === "1") return;
+    a.dataset.wiredOpenDetails = "1";
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const sel = String(a.getAttribute("data-open-details") || "").trim();
+      if (!sel) return;
+      const det = document.querySelector(sel);
+      if (det && det.tagName === "DETAILS") {
+        det.open = true;
+        det.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      const target = document.querySelector(sel);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
 }
@@ -608,6 +662,146 @@ function applyRenderContinueForSelection() {
   }
 }
 
+const BRIDGE_FORM_KEYS = new Set([
+  "video",
+  "path",
+  "subtitle",
+  "text",
+  "use_video_audio",
+  "mix_tts_with_video_audio",
+  "mix_tts_gain_db",
+  "mix_video_gain_db",
+  "bridge_tts_gain_db",
+  "bridge_video_gain_db",
+  "max_duration_sec",
+  "source_start_sec",
+  "fade_seconds",
+  "fit_mode",
+  "foreground_scale",
+  "motion",
+  "image_motion",
+  "pause_before_sec",
+  "pause_after_sec",
+  "mute_bgm",
+]);
+
+function parseOptionalNumberFromInput(el) {
+  if (!el) return null;
+  const raw = String(el.value || "").trim();
+  if (!raw) return null;
+  const n = parseFloat(raw);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function buildBridgeAfterFromRow(row) {
+  if (!row) return null;
+  const video = String(
+    row.querySelector(".scene-bridge-video")?.value || ""
+  ).trim();
+  const subtitle = String(
+    row.querySelector(".scene-bridge-subtitle")?.value || ""
+  ).trim();
+  const text = String(row.querySelector(".scene-bridge-text")?.value || "").trim();
+  const fitMode = String(
+    row.querySelector(".scene-bridge-fit-mode")?.value || ""
+  ).trim();
+  const motion = String(
+    row.querySelector(".scene-bridge-motion")?.value || ""
+  ).trim();
+  const useVideoAudio =
+    row.querySelector(".scene-bridge-use-video-audio")?.checked !== false;
+  const mixTtsWithVideoAudio =
+    row.querySelector(".scene-bridge-mix-tts")?.checked !== false;
+  const muteBgm = row.querySelector(".scene-bridge-mute-bgm")?.checked !== false;
+  const nMax = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-max-duration")
+  );
+  const nStart = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-source-start")
+  );
+  const nFade = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-fade-seconds")
+  );
+  const nFg = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-foreground-scale")
+  );
+  const nBefore = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-pause-before")
+  );
+  const nAfter = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-pause-after")
+  );
+  const nMixTts = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-mix-tts-gain")
+  );
+  const nMixVideo = parseOptionalNumberFromInput(
+    row.querySelector(".scene-bridge-mix-video-gain")
+  );
+  const extraRaw = String(
+    row.querySelector(".scene-bridge-extra-json")?.value || ""
+  ).trim();
+  let extraObj = {};
+  if (extraRaw) {
+    try {
+      extraObj = JSON.parse(extraRaw);
+    } catch (e) {
+      throw new Error("bridge_after 其他字段 JSON 无效：" + (e && e.message));
+    }
+    if (!extraObj || typeof extraObj !== "object" || Array.isArray(extraObj)) {
+      throw new Error("bridge_after 其他字段须为 JSON 对象");
+    }
+  }
+  Object.keys(extraObj).forEach((k) => {
+    if (BRIDGE_FORM_KEYS.has(k)) delete extraObj[k];
+  });
+  const out = { ...extraObj };
+  if (video) out.video = video;
+  if (subtitle) out.subtitle = subtitle;
+  if (text) out.text = text;
+  if (!useVideoAudio) out.use_video_audio = false;
+  if (!mixTtsWithVideoAudio) out.mix_tts_with_video_audio = false;
+  if (nMixTts != null) {
+    if (Number.isNaN(nMixTts)) {
+      throw new Error("bridge_after mix_tts_gain_db 不是有效数字");
+    }
+    out.mix_tts_gain_db = nMixTts;
+  }
+  if (nMixVideo != null) {
+    if (Number.isNaN(nMixVideo)) {
+      throw new Error("bridge_after mix_video_gain_db 不是有效数字");
+    }
+    out.mix_video_gain_db = nMixVideo;
+  }
+  if (nMax != null) {
+    if (Number.isNaN(nMax)) throw new Error("bridge_after max_duration_sec 不是有效数字");
+    out.max_duration_sec = nMax;
+  }
+  if (nStart != null) {
+    if (Number.isNaN(nStart)) throw new Error("bridge_after source_start_sec 不是有效数字");
+    out.source_start_sec = nStart;
+  }
+  if (nFade != null) {
+    if (Number.isNaN(nFade)) throw new Error("bridge_after fade_seconds 不是有效数字");
+    out.fade_seconds = nFade;
+  }
+  if (fitMode && fitMode !== "cover") out.fit_mode = fitMode;
+  if (nFg != null) {
+    if (Number.isNaN(nFg)) throw new Error("bridge_after foreground_scale 不是有效数字");
+    out.foreground_scale = nFg;
+  }
+  if (motion && motion !== "static") out.motion = motion;
+  if (nBefore != null) {
+    if (Number.isNaN(nBefore)) throw new Error("bridge_after pause_before_sec 不是有效数字");
+    out.pause_before_sec = nBefore;
+  }
+  if (nAfter != null) {
+    if (Number.isNaN(nAfter)) throw new Error("bridge_after pause_after_sec 不是有效数字");
+    out.pause_after_sec = nAfter;
+  }
+  if (!muteBgm) out.mute_bgm = false;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function collectCurrentSceneFromEditor() {
   if (!cfg || !Array.isArray(cfg.scenes)) return;
   collectSceneTitleIntoCfg();
@@ -622,18 +816,11 @@ function collectCurrentSceneFromEditor() {
   const gapEl = row.querySelector(".scene-gap");
   const gap =
     gapEl && gapEl.value !== "" ? parseFloat(gapEl.value) : undefined;
-  const brRaw = row.querySelector(".scene-bridge-json")?.value?.trim();
+  const bridgeCfg = buildBridgeAfterFromRow(row);
   if (gap !== undefined && !Number.isNaN(gap)) o.gap_after_sec = gap;
   else delete o.gap_after_sec;
-  if (brRaw) {
-    try {
-      o.bridge_after = JSON.parse(brRaw);
-    } catch (e) {
-      throw new Error("bridge_after JSON 无效：" + (e && e.message));
-    }
-  } else {
-    delete o.bridge_after;
-  }
+  if (bridgeCfg) o.bridge_after = bridgeCfg;
+  else delete o.bridge_after;
   applySceneBgmSegmentFromInputs(o, row);
 }
 
@@ -2400,6 +2587,7 @@ function installWorkspaceBrowseDialog() {
   const dlg = $("workspaceBrowseDlg");
   const up = $("workspaceBrowseUp");
   const ref = $("workspaceBrowseRefresh");
+  const closeBtn = $("workspaceBrowseClose");
   const setBase = $("workspaceBrowseSetBase");
   if (up) {
     up.addEventListener("click", () => {
@@ -2426,6 +2614,9 @@ function installWorkspaceBrowseDialog() {
       persistMaterialBaseToStorageFromEl(ctx.baseEl);
       if (dlg) dlg.close();
     });
+  }
+  if (closeBtn && dlg) {
+    closeBtn.addEventListener("click", () => dlg.close());
   }
   if (dlg) {
     dlg.addEventListener("close", () => {
@@ -3819,6 +4010,7 @@ function buildSceneRow(sc, i) {
   const bgmRaw = sc.bgm_segment && typeof sc.bgm_segment === "object" ? sc.bgm_segment : null;
   const detBgm = document.createElement("details");
   detBgm.className = "scene-bgm";
+  bindScenePanelOpenPersistence(detBgm, currentPath, i, "bgm_segment", false);
   const sumBgm = document.createElement("summary");
   sumBgm.textContent = "本分镜 BGM（bgm_segment）";
   const hintBgm = document.createElement("p");
@@ -3828,11 +4020,40 @@ function buildSceneRow(sc, i) {
   const catRow = document.createElement("div");
   catRow.className = "scene-bgm-kind-row";
   catRow.setAttribute("aria-label", "BGM 分段导航");
-  [
+  const bgmModuleDefs = [
     ["scene-bgm-fs-path", "① 音频路径"],
     ["scene-bgm-fs-gain", "② 音量与循环"],
     ["scene-bgm-fs-xfade", "③ 镜间衔接"],
-  ].forEach(([id, label], idx) => {
+  ];
+  const bgmModuleById = new Map();
+  const wireBgmCatLink = (a, targetId) => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const mod =
+        bgmModuleById.get(targetId) ||
+        document.getElementById(targetId)?.closest("details.scene-bgm-mod");
+      if (mod && mod.tagName === "DETAILS") mod.open = true;
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  };
+  const appendBgmModule = (fieldsetEl, summaryText) => {
+    const mod = document.createElement("details");
+    mod.className = "scene-bgm-mod";
+    mod.open = true;
+    const sum = document.createElement("summary");
+    sum.textContent = summaryText;
+    mod.appendChild(sum);
+    mod.appendChild(fieldsetEl);
+    bgmStack.appendChild(mod);
+    if (fieldsetEl && fieldsetEl.id) {
+      bgmModuleById.set(fieldsetEl.id, mod);
+    }
+    return mod;
+  };
+  bgmModuleDefs.forEach(([id, label], idx) => {
     if (idx > 0) {
       const sep = document.createElement("span");
       sep.className = "scene-bgm-cat-sep";
@@ -3843,6 +4064,7 @@ function buildSceneRow(sc, i) {
     a.className = "scene-bgm-cat-link";
     a.href = "#" + id;
     a.textContent = label;
+    wireBgmCatLink(a, id);
     catRow.appendChild(a);
   });
   const bgmStack = document.createElement("div");
@@ -3850,9 +4072,6 @@ function buildSceneRow(sc, i) {
   const fsPath = document.createElement("fieldset");
   fsPath.className = "hw-fs scene-bgm-fs scene-bgm-fs--path";
   fsPath.id = "scene-bgm-fs-path";
-  const legPath = document.createElement("legend");
-  legPath.innerHTML = "① 音频路径 · <code>path</code>";
-  fsPath.appendChild(legPath);
   const labBgmPath = document.createElement("label");
   labBgmPath.className = "scene-bgm-path-lbl";
   const lblPath = document.createElement("span");
@@ -3927,13 +4146,10 @@ function buildSceneRow(sc, i) {
   );
   wireMediaPathPickerElements(inpBgmPath, btnBgmBrowse, pickBgm);
   fsPath.appendChild(labBgmPath);
-  bgmStack.appendChild(fsPath);
+  appendBgmModule(fsPath, "① 音频路径");
   const fsGain = document.createElement("fieldset");
   fsGain.className = "hw-fs scene-bgm-fs scene-bgm-fs--gain";
   fsGain.id = "scene-bgm-fs-gain";
-  const legGain = document.createElement("legend");
-  legGain.textContent = "② 音量与循环";
-  fsGain.appendChild(legGain);
   const rowBgm2 = document.createElement("div");
   rowBgm2.className = "scene-bgm-ctrl-stack";
   const labGain = document.createElement("label");
@@ -3965,7 +4181,7 @@ function buildSceneRow(sc, i) {
   labLoop.appendChild(lblLoop);
   rowBgm2.appendChild(labLoop);
   fsGain.appendChild(rowBgm2);
-  bgmStack.appendChild(fsGain);
+  appendBgmModule(fsGain, "② 音量与循环");
   const wrapXf = document.createElement("div");
   wrapXf.className = "scene-bgm-xfade-fields";
   const mkNum = (cls, ph, lblHtml) => {
@@ -4008,36 +4224,348 @@ function buildSceneRow(sc, i) {
   const fsXf = document.createElement("fieldset");
   fsXf.className = "hw-fs scene-bgm-fs scene-bgm-fs--xfade";
   fsXf.id = "scene-bgm-fs-xfade";
-  const legXf = document.createElement("legend");
-  legXf.textContent = "③ 与相邻镜淡入淡出（可选）";
-  fsXf.appendChild(legXf);
   const xfHint = document.createElement("p");
   xfHint.className = "hint scene-bgm-xf-hint";
   xfHint.innerHTML =
     "可覆盖镜间 BGM 叠化；根级默认见 <code>bgm.segment_crossfade_sec</code>。";
   fsXf.appendChild(xfHint);
   fsXf.appendChild(wrapXf);
-  bgmStack.appendChild(fsXf);
+  appendBgmModule(fsXf, "③ 镜间衔接");
   detBgm.appendChild(sumBgm);
   detBgm.appendChild(hintBgm);
   detBgm.appendChild(catRow);
   detBgm.appendChild(bgmStack);
   const det = document.createElement("details");
   det.className = "scene-bridge";
-  const bridgeObj = sc.bridge_after;
-  let brStr = "";
-  if (bridgeObj && typeof bridgeObj === "object") {
-    brStr = JSON.stringify(bridgeObj, null, 2);
-    det.open = true;
-  }
+  const bridgeObj =
+    sc.bridge_after && typeof sc.bridge_after === "object" ? sc.bridge_after : null;
+  bindScenePanelOpenPersistence(
+    det,
+    currentPath,
+    i,
+    "bridge_after",
+    !!bridgeObj
+  );
   const sum = document.createElement("summary");
-  sum.textContent = "bridge_after（JSON，非尾镜）";
-  const taBr = document.createElement("textarea");
-  taBr.className = "scene-bridge-json";
-  taBr.placeholder = '{ "video": "path.mp4", ... }';
-  taBr.value = brStr;
+  sum.textContent = "bridge_after（非尾镜过渡）";
   det.appendChild(sum);
-  det.appendChild(taBr);
+  const hintBridge = document.createElement("p");
+  hintBridge.className = "hint scene-bgm-hint";
+  hintBridge.innerHTML =
+    "本镜结束后插入过渡素材，再进入下一镜。支持素材路径、时长/画面适配、音轨混音等；少见键可写到「其他字段 JSON」。";
+  det.appendChild(hintBridge);
+  const bridgeCats = document.createElement("div");
+  bridgeCats.className = "scene-bgm-kind-row";
+  bridgeCats.setAttribute("aria-label", "bridge_after 分段导航");
+  [
+    ["scene-bridge-mod-media", "① 素材与文案"],
+    ["scene-bridge-mod-visual", "② 时长与画面"],
+    ["scene-bridge-mod-audio", "③ 音轨与混音"],
+    ["scene-bridge-mod-extra", "④ 其他字段 JSON"],
+  ].forEach(([id, label], idx) => {
+    if (idx > 0) {
+      const sep = document.createElement("span");
+      sep.className = "scene-bgm-cat-sep";
+      sep.textContent = "·";
+      bridgeCats.appendChild(sep);
+    }
+    const a = document.createElement("a");
+    a.className = "scene-bgm-cat-link";
+    a.href = "#" + id;
+    a.textContent = label;
+    a.setAttribute("data-open-details", "#" + id);
+    bridgeCats.appendChild(a);
+  });
+  det.appendChild(bridgeCats);
+  const bridgeKeySet = new Set(Array.from(BRIDGE_FORM_KEYS));
+  const bridgeExtraObj = {};
+  if (bridgeObj) {
+    Object.keys(bridgeObj).forEach((k) => {
+      if (!bridgeKeySet.has(k)) bridgeExtraObj[k] = bridgeObj[k];
+    });
+  }
+  const bridgeVideo = bridgeObj
+    ? String(bridgeObj.video != null ? bridgeObj.video : bridgeObj.path || "").trim()
+    : "";
+  const bridgeSubtitle = bridgeObj ? String(bridgeObj.subtitle || "").trim() : "";
+  const bridgeText = bridgeObj ? String(bridgeObj.text || "").trim() : "";
+  const bridgeUseVideoAudio = !(bridgeObj && bridgeObj.use_video_audio === false);
+  const bridgeMixTts = !(bridgeObj && bridgeObj.mix_tts_with_video_audio === false);
+  const bridgeMuteBgm = !(bridgeObj && bridgeObj.mute_bgm === false);
+  const bridgeFitMode = bridgeObj ? String(bridgeObj.fit_mode || "cover").trim() : "cover";
+  const bridgeMotion = bridgeObj
+    ? String(bridgeObj.motion || bridgeObj.image_motion || "static").trim()
+    : "static";
+  const bridgeMixTtsGain =
+    bridgeObj && bridgeObj.mix_tts_gain_db != null
+      ? bridgeObj.mix_tts_gain_db
+      : bridgeObj && bridgeObj.bridge_tts_gain_db != null
+      ? bridgeObj.bridge_tts_gain_db
+      : "";
+  const bridgeMixVideoGain =
+    bridgeObj && bridgeObj.mix_video_gain_db != null
+      ? bridgeObj.mix_video_gain_db
+      : bridgeObj && bridgeObj.bridge_video_gain_db != null
+      ? bridgeObj.bridge_video_gain_db
+      : "";
+  const mkBridgeMod = (id, title) => {
+    const md = document.createElement("details");
+    md.id = id;
+    md.className = "scene-bgm-mod scene-bridge-mod";
+    md.open = true;
+    const sm = document.createElement("summary");
+    sm.textContent = title;
+    md.appendChild(sm);
+    return md;
+  };
+  const bridgeMediaMod = mkBridgeMod("scene-bridge-mod-media", "① 素材与文案");
+  const bridgePathLbl = document.createElement("label");
+  bridgePathLbl.className = "scene-bgm-path-lbl";
+  const bridgePathText = document.createElement("span");
+  bridgePathText.className = "hw-lbl";
+  bridgePathText.innerHTML =
+    "过渡素材路径 <code>video</code>/<code>path</code>（系统选视频，可看预览）";
+  bridgePathLbl.appendChild(bridgePathText);
+  const bridgePathRow = document.createElement("div");
+  bridgePathRow.className = "hw-media-path-row scene-bridge-path-row";
+  const bridgeVideoInp = document.createElement("input");
+  bridgeVideoInp.type = "text";
+  bridgeVideoInp.className = "scene-bridge-video";
+  bridgeVideoInp.placeholder = "文件名或子路径，如 scene_001/bridge.mp4";
+  bridgeVideoInp.spellcheck = false;
+  bridgeVideoInp.autocomplete = "off";
+  bridgeVideoInp.value = bridgeVideo;
+  const bridgeBrowseBtn = document.createElement("button");
+  bridgeBrowseBtn.type = "button";
+  bridgeBrowseBtn.className = "btn-mini";
+  bridgeBrowseBtn.title = "系统文件选择视频（可看预览）";
+  setButtonIconContent(bridgeBrowseBtn, UI_ICONS.folder, "浏览…");
+  const bridgePicker = document.createElement("input");
+  bridgePicker.type = "file";
+  bridgePicker.className = "hw-media-file-input";
+  bridgePicker.setAttribute("accept", "video/*,.mkv,.mov,.webm,.mp4,.m4v,.avi");
+  bridgePicker.tabIndex = -1;
+  bridgePathRow.appendChild(bridgeVideoInp);
+  bridgePathRow.appendChild(bridgeBrowseBtn);
+  bridgePathRow.appendChild(bridgePicker);
+  bridgePathLbl.appendChild(bridgePathRow);
+  const bridgePathSub = document.createElement("span");
+  bridgePathSub.className = "hw-lbl-sub scene-bgm-path-sub";
+  bridgePathSub.innerHTML =
+    "优先写 <code>video</code>；保存后统一写入该键（兼容旧键 <code>path</code>）。";
+  bridgePathLbl.appendChild(bridgePathSub);
+  bridgeMediaMod.appendChild(bridgePathLbl);
+  wireMediaPathPickerElements(bridgeVideoInp, bridgeBrowseBtn, bridgePicker);
+  const bridgeSubLbl = document.createElement("label");
+  bridgeSubLbl.className = "hw-fld";
+  bridgeSubLbl.innerHTML =
+    '<span class="hw-lbl">过渡字幕 <code>subtitle</code>（优先于 text）</span>';
+  const bridgeSubTa = document.createElement("textarea");
+  bridgeSubTa.className = "scene-bridge-subtitle";
+  bridgeSubTa.rows = 3;
+  bridgeSubTa.spellcheck = false;
+  bridgeSubTa.placeholder = "可空；填了会在过渡段烧录整段字幕";
+  bridgeSubTa.value = bridgeSubtitle;
+  bridgeSubLbl.appendChild(bridgeSubTa);
+  bridgeMediaMod.appendChild(bridgeSubLbl);
+  const bridgeTextLbl = document.createElement("label");
+  bridgeTextLbl.className = "hw-fld";
+  bridgeTextLbl.innerHTML =
+    '<span class="hw-lbl">过渡口播文案 <code>text</code>（无 subtitle 时可用）</span>';
+  const bridgeTextTa = document.createElement("textarea");
+  bridgeTextTa.className = "scene-bridge-text";
+  bridgeTextTa.rows = 3;
+  bridgeTextTa.spellcheck = false;
+  bridgeTextTa.placeholder = "可空；pipeline_06 可据此生成 bridge TTS";
+  bridgeTextTa.value = bridgeText;
+  bridgeTextLbl.appendChild(bridgeTextTa);
+  bridgeMediaMod.appendChild(bridgeTextLbl);
+  det.appendChild(bridgeMediaMod);
+  const bridgeVisualMod = mkBridgeMod("scene-bridge-mod-visual", "② 时长与画面");
+  const bridgeVisualRow1 = document.createElement("div");
+  bridgeVisualRow1.className = "hw-fld-row";
+  const mkBridgeNum = (cls, labelHtml, ph, value, step = "any", min = null) => {
+    const lb = document.createElement("label");
+    lb.className = "hw-fld hw-fld--half";
+    const sp = document.createElement("span");
+    sp.className = "hw-lbl";
+    sp.innerHTML = labelHtml;
+    lb.appendChild(sp);
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.className = cls;
+    inp.step = step;
+    if (min != null) inp.min = String(min);
+    inp.placeholder = ph;
+    if (value != null && value !== "") inp.value = String(value);
+    lb.appendChild(inp);
+    return { lb, inp };
+  };
+  const fStart = mkBridgeNum(
+    "scene-bridge-source-start",
+    "起始偏移（秒）<code>source_start_sec</code>",
+    "默认 0",
+    bridgeObj ? bridgeObj.source_start_sec : "",
+    "any",
+    0
+  );
+  const fMax = mkBridgeNum(
+    "scene-bridge-max-duration",
+    "最大时长（秒）<code>max_duration_sec</code>",
+    "不写则用素材时长",
+    bridgeObj ? bridgeObj.max_duration_sec : "",
+    "any",
+    0
+  );
+  bridgeVisualRow1.appendChild(fStart.lb);
+  bridgeVisualRow1.appendChild(fMax.lb);
+  bridgeVisualMod.appendChild(bridgeVisualRow1);
+  const bridgeVisualRow2 = document.createElement("div");
+  bridgeVisualRow2.className = "hw-fld-row";
+  const fitLbl = document.createElement("label");
+  fitLbl.className = "hw-fld hw-fld--half";
+  fitLbl.innerHTML =
+    '<span class="hw-lbl">画面适配 <code>fit_mode</code></span>';
+  const fitSel = document.createElement("select");
+  fitSel.className = "scene-bridge-fit-mode";
+  [
+    ["cover", "cover（默认，裁切铺满）"],
+    ["contain", "contain（完整可见，可能留黑边）"],
+    ["stretch", "stretch（拉伸铺满）"],
+    ["fill", "fill（拉伸铺满）"],
+  ].forEach(([v, t]) => {
+    const op = document.createElement("option");
+    op.value = v;
+    op.textContent = t;
+    fitSel.appendChild(op);
+  });
+  fitSel.value = ["cover", "contain", "stretch", "fill"].includes(bridgeFitMode)
+    ? bridgeFitMode
+    : "cover";
+  fitLbl.appendChild(fitSel);
+  bridgeVisualRow2.appendChild(fitLbl);
+  const motionLbl = document.createElement("label");
+  motionLbl.className = "hw-fld hw-fld--half";
+  motionLbl.innerHTML =
+    '<span class="hw-lbl">动效 <code>motion</code></span>';
+  const motionSel = document.createElement("select");
+  motionSel.className = "scene-bridge-motion";
+  [
+    ["static", "static（默认，静态）"],
+    ["pan", "pan（平移）"],
+    ["none", "none（无动效）"],
+    ["still", "still（无动效）"],
+  ].forEach(([v, t]) => {
+    const op = document.createElement("option");
+    op.value = v;
+    op.textContent = t;
+    motionSel.appendChild(op);
+  });
+  motionSel.value = ["static", "pan", "none", "still"].includes(bridgeMotion)
+    ? bridgeMotion
+    : "static";
+  motionLbl.appendChild(motionSel);
+  bridgeVisualRow2.appendChild(motionLbl);
+  bridgeVisualMod.appendChild(bridgeVisualRow2);
+  const bridgeVisualRow3 = document.createElement("div");
+  bridgeVisualRow3.className = "hw-fld-row";
+  const fFade = mkBridgeNum(
+    "scene-bridge-fade-seconds",
+    "淡入淡出（秒）<code>fade_seconds</code>",
+    "默认不淡化",
+    bridgeObj ? bridgeObj.fade_seconds : "",
+    "any",
+    0
+  );
+  const fScale = mkBridgeNum(
+    "scene-bridge-foreground-scale",
+    "前景缩放 <code>foreground_scale</code>",
+    "默认 1",
+    bridgeObj ? bridgeObj.foreground_scale : "",
+    "any",
+    0
+  );
+  bridgeVisualRow3.appendChild(fFade.lb);
+  bridgeVisualRow3.appendChild(fScale.lb);
+  bridgeVisualMod.appendChild(bridgeVisualRow3);
+  const bridgePauseRow = document.createElement("div");
+  bridgePauseRow.className = "hw-fld-row";
+  const fBefore = mkBridgeNum(
+    "scene-bridge-pause-before",
+    "前停顿（秒）<code>pause_before_sec</code>",
+    "覆盖本镜 gap_after_sec",
+    bridgeObj ? bridgeObj.pause_before_sec : "",
+    "any",
+    0
+  );
+  const fAfter = mkBridgeNum(
+    "scene-bridge-pause-after",
+    "后停顿（秒）<code>pause_after_sec</code>",
+    "过渡后黑场+静音",
+    bridgeObj ? bridgeObj.pause_after_sec : "",
+    "any",
+    0
+  );
+  bridgePauseRow.appendChild(fBefore.lb);
+  bridgePauseRow.appendChild(fAfter.lb);
+  bridgeVisualMod.appendChild(bridgePauseRow);
+  det.appendChild(bridgeVisualMod);
+  const bridgeAudioMod = mkBridgeMod("scene-bridge-mod-audio", "③ 音轨与混音");
+  const cbUseVideoAudioLbl = document.createElement("label");
+  cbUseVideoAudioLbl.className = "hw-fld hw-inline";
+  cbUseVideoAudioLbl.innerHTML =
+    '<input type="checkbox" class="scene-bridge-use-video-audio" /> 使用素材原声 <code>use_video_audio</code>（默认开）';
+  cbUseVideoAudioLbl.querySelector("input").checked = bridgeUseVideoAudio;
+  bridgeAudioMod.appendChild(cbUseVideoAudioLbl);
+  const cbMixLbl = document.createElement("label");
+  cbMixLbl.className = "hw-fld hw-inline";
+  cbMixLbl.innerHTML =
+    '<input type="checkbox" class="scene-bridge-mix-tts" /> 复刻口播与素材原声同播 <code>mix_tts_with_video_audio</code>（默认开）';
+  cbMixLbl.querySelector("input").checked = bridgeMixTts;
+  bridgeAudioMod.appendChild(cbMixLbl);
+  const mixGainRow = document.createElement("div");
+  mixGainRow.className = "hw-fld-row";
+  const fMixTts = mkBridgeNum(
+    "scene-bridge-mix-tts-gain",
+    "口播增益（dB）<code>mix_tts_gain_db</code>",
+    "默认 +9",
+    bridgeMixTtsGain,
+    "any",
+    null
+  );
+  const fMixVideo = mkBridgeNum(
+    "scene-bridge-mix-video-gain",
+    "素材增益（dB）<code>mix_video_gain_db</code>",
+    "默认 -3",
+    bridgeMixVideoGain,
+    "any",
+    null
+  );
+  mixGainRow.appendChild(fMixTts.lb);
+  mixGainRow.appendChild(fMixVideo.lb);
+  bridgeAudioMod.appendChild(mixGainRow);
+  const cbMuteLbl = document.createElement("label");
+  cbMuteLbl.className = "hw-fld hw-inline";
+  cbMuteLbl.innerHTML =
+    '<input type="checkbox" class="scene-bridge-mute-bgm" /> 过渡段静音全局 BGM <code>mute_bgm</code>（默认开）';
+  cbMuteLbl.querySelector("input").checked = bridgeMuteBgm;
+  bridgeAudioMod.appendChild(cbMuteLbl);
+  det.appendChild(bridgeAudioMod);
+  const bridgeExtraMod = mkBridgeMod("scene-bridge-mod-extra", "④ 其他字段 JSON");
+  const extraHint = document.createElement("p");
+  extraHint.className = "hint scene-bgm-xf-hint";
+  extraHint.innerHTML =
+    "少见键可写这里（如 <code>bridge_tts_gain_db</code>、实验字段等）；表单同名字段优先。";
+  bridgeExtraMod.appendChild(extraHint);
+  const taBr = document.createElement("textarea");
+  taBr.className = "scene-bridge-extra-json";
+  taBr.placeholder = "{}";
+  taBr.value = Object.keys(bridgeExtraObj).length
+    ? JSON.stringify(bridgeExtraObj, null, 2)
+    : "{}";
+  bridgeExtraMod.appendChild(taBr);
+  det.appendChild(bridgeExtraMod);
+  wireOpenDetailsLinks(det);
   row.appendChild(head);
   row.appendChild(textWrap);
   row.appendChild(row3);
@@ -4084,7 +4612,9 @@ function buildSceneRow(sc, i) {
 function attachSceneRowTextareaAutoGrow(row) {
   if (!row) return;
   const ta = row.querySelector("textarea.scene-text");
-  const taBr = row.querySelector("textarea.scene-bridge-json");
+  const taBrExtra = row.querySelector("textarea.scene-bridge-extra-json");
+  const taBrSubtitle = row.querySelector("textarea.scene-bridge-subtitle");
+  const taBrText = row.querySelector("textarea.scene-bridge-text");
   const det = row.querySelector("details.scene-bridge");
   if (ta) {
     wireTextareaAutoGrow(ta, {
@@ -4094,13 +4624,14 @@ function attachSceneRowTextareaAutoGrow(row) {
     });
     requestAnimationFrame(() => syncSceneTextHotwordHighlight(ta));
   }
-  if (taBr) {
+  [taBrExtra, taBrSubtitle, taBrText].forEach((taBr) => {
+    if (!taBr) return;
     wireTextareaAutoGrow(taBr, {
       minHeightPx: 120,
       maxHeightPx: Math.max(400, Math.floor(window.innerHeight * 0.55)),
       rootDetails: det || undefined,
     });
-  }
+  });
 }
 
 function renderSingleSceneEditor() {
@@ -4164,6 +4695,125 @@ async function refreshTemplates() {
     o.textContent = t.path;
     sel.appendChild(o);
   }
+  tryApplyRememberedTemplateSelection();
+}
+
+function getRememberedTemplatePath() {
+  try {
+    return localStorage.getItem(CS_LAST_TEMPLATE_PATH_KEY) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function rememberTemplatePath(path) {
+  try {
+    localStorage.setItem(CS_LAST_TEMPLATE_PATH_KEY, String(path || ""));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function clearRememberedTemplatePath() {
+  try {
+    localStorage.removeItem(CS_LAST_TEMPLATE_PATH_KEY);
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function sceneIdxStorageKey(templatePath) {
+  const p = String(templatePath || "").trim();
+  return p ? CS_LAST_SCENE_INDEX_PREFIX + p : "";
+}
+
+function getRememberedSceneIdx(templatePath) {
+  const key = sceneIdxStorageKey(templatePath);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw == null || raw === "") return null;
+    const n = parseInt(raw, 10);
+    return Number.isNaN(n) ? null : n;
+  } catch (e) {
+    return null;
+  }
+}
+
+function rememberSceneIdx(templatePath, idx) {
+  const key = sceneIdxStorageKey(templatePath);
+  if (!key) return;
+  const n = Math.max(0, Math.floor(Number(idx) || 0));
+  try {
+    localStorage.setItem(key, String(n));
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function scenePanelOpenStorageKey(templatePath, sceneIdx, panelId) {
+  const p = String(templatePath || "").trim();
+  const pid = String(panelId || "").trim();
+  const sid = Math.max(0, Math.floor(Number(sceneIdx) || 0));
+  if (!p || !pid) return "";
+  return `${CS_SCENE_PANEL_OPEN_PREFIX}${p}::${sid}::${pid}`;
+}
+
+function getRememberedScenePanelOpen(templatePath, sceneIdx, panelId) {
+  const key = scenePanelOpenStorageKey(templatePath, sceneIdx, panelId);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+  } catch (e) {
+    /* ignore */
+  }
+  return null;
+}
+
+function rememberScenePanelOpen(templatePath, sceneIdx, panelId, isOpen) {
+  const key = scenePanelOpenStorageKey(templatePath, sceneIdx, panelId);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, isOpen ? "1" : "0");
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function bindScenePanelOpenPersistence(
+  detailsEl,
+  templatePath,
+  sceneIdx,
+  panelId,
+  fallbackOpen
+) {
+  if (!detailsEl || detailsEl.tagName !== "DETAILS") return;
+  const tpl = String(templatePath || "").trim();
+  const remembered = getRememberedScenePanelOpen(tpl, sceneIdx, panelId);
+  detailsEl.open = remembered == null ? !!fallbackOpen : remembered;
+  detailsEl.addEventListener("toggle", () => {
+    rememberScenePanelOpen(tpl, sceneIdx, panelId, !!detailsEl.open);
+  });
+}
+
+/**
+ * 把上次成功加载的模板设为下拉默认项。
+ * @returns {boolean} 是否命中并选中了记忆模板
+ */
+function tryApplyRememberedTemplateSelection() {
+  const sel = $("tplSelect");
+  if (!sel || !sel.options || sel.options.length === 0) return false;
+  const remembered = getRememberedTemplatePath().trim();
+  if (!remembered) return false;
+  const hit = Array.from(sel.options).some((o) => o.value === remembered);
+  if (!hit) {
+    clearRememberedTemplatePath();
+    return false;
+  }
+  sel.value = remembered;
+  return true;
 }
 
 async function loadTemplate() {
@@ -4182,7 +4832,11 @@ async function loadTemplate() {
   }
   cfg = raw;
   if (!Array.isArray(cfg.scenes)) cfg.scenes = [];
-  selectedSceneIdx = 0;
+  const rememberedIdx = getRememberedSceneIdx(currentPath);
+  selectedSceneIdx =
+    rememberedIdx == null
+      ? 0
+      : Math.max(0, Math.min(rememberedIdx, Math.max(0, cfg.scenes.length - 1)));
   syncRootTemplateFlagsFromCfg();
   if (cfgUsesSoloSceneRenderContinue()) {
     applyRenderContinueForSelection();
@@ -4192,6 +4846,8 @@ async function loadTemplate() {
   populateSceneSelect();
   renderSingleSceneEditor();
   syncPreviewFromCfg();
+  rememberTemplatePath(currentPath);
+  rememberSceneIdx(currentPath, selectedSceneIdx);
 }
 
 /**
@@ -4235,7 +4891,7 @@ async function persistTemplate(opts = {}) {
 /** 主界面「应用分镜并编辑」写入磁盘前的确认文案（含 gap、bridge 等分镜字段） */
 const CONFIRM_SYNC_SCENE_TEMPLATE =
   "确定将当前分镜的编辑同步到模版文件吗？\n\n" +
-  "将写入口播正文、与下一分镜间隔（gap_after_sec）、本分镜 BGM（bgm_segment）、衔接片 bridge_after（JSON）、分镜标题 scene_title，以及热词/钩子等当前分镜相关项。\n\n" +
+  "将写入口播正文、与下一分镜间隔（gap_after_sec）、本分镜 BGM（bgm_segment）、衔接片 bridge_after 配置、分镜标题 scene_title，以及热词/钩子等当前分镜相关项。\n\n" +
   "会覆盖磁盘上的 JSON5；原文件中的注释会丢失。";
 
 async function save() {
@@ -4253,8 +4909,15 @@ function init() {
   applyConfigStudioButtonIcons();
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
+  wireOpenDetailsLinks();
   wireGlobalHotwordPointerUpForSelection();
-  refreshTemplates().catch((e) => alert("加载模版列表失败: " + e));
+  refreshTemplates()
+    .then(() => {
+      if (tryApplyRememberedTemplateSelection()) {
+        return loadTemplate();
+      }
+    })
+    .catch((e) => alert("加载模版列表失败: " + (e.message || e)));
   const btnLoad = $("btnLoad");
   const btnSave = $("btnSave");
   if (btnLoad) {
@@ -4282,6 +4945,7 @@ function init() {
       }
       selectedSceneIdx = parseInt(sceneSel.value, 10);
       if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
+      rememberSceneIdx(currentPath, selectedSceneIdx);
       if (cfgUsesSoloSceneRenderContinue()) {
         applyRenderContinueForSelection();
       }

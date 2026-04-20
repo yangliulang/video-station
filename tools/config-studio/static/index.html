@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Config Studio · 分镜编辑</title>
-  <link rel="stylesheet" href="/styles.css?v=80" />
+  <link rel="stylesheet" href="/styles.css?v=87" />
 </head>
 <body>
   <header class="top">
@@ -28,7 +28,7 @@
       </div>
       <div class="top-titles">
         <div class="top-title-row">
-          <h1>Video Config Studio</h1>
+          <h1>视频剪辑</h1>
           <span class="top-badges" aria-hidden="true">
             <svg class="top-badge" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M4 6h2v12H4V6zm4 0h2v12H8V6zm4 0h1v12h-1V6zm3 0h2v12h-2V6zm4 0h2v12h-2V6zm4 0h2v12h-2V6z"/></svg>
             <svg class="top-badge" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v11a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-11zM6 8v8h12V8H6z"/></svg>
@@ -370,8 +370,8 @@
           <label class="hw-fld hw-fld--half"><span class="hw-lbl">终点（秒）<code>t_out_sec</code></span><input type="number" data-hwf="t_out_sec" data-hwf-type="number" id="hwf_t_out_sec" step="any" placeholder="相对本条时间窗，秒" /></label>
         </div>
         <div class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">水平位置表达式 <code>x</code></span><input type="text" data-hwf="x" id="hwf_x" placeholder="ffmpeg 表达式" spellcheck="false" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置表达式 <code>y</code></span><input type="text" data-hwf="y" id="hwf_y" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">水平位置 <code>x</code>（可直接填像素）</span><input type="text" data-hwf="x" id="hwf_x" placeholder="如 120（左边距 120px）或 (w-text_w)/2" spellcheck="false" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置 <code>y</code>（可直接填像素）</span><input type="text" data-hwf="y" id="hwf_y" spellcheck="false" placeholder="如 240（上边距 240px）或 (h-text_h)*0.62" /></label>
         </div>
       </fieldset>
     </div>
@@ -505,49 +505,65 @@
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookMgrDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数；不写时管线默认约 1.5s（与口播分段对齐）" /></label>
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="默认随画布" title="FFmpeg drawtext 的字号（像素）；不写时按画布高度在约 36～64px 间估算" /></label>
           </div>
-          <label class="hw-fld"><span class="hw-lbl">垂直位置 <code>y</code>（ffmpeg 表达式）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+          <label class="hw-fld"><span class="hw-lbl">垂直位置 <code>y</code>（可直接填像素）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 240（上边距 240px）或 (h-text_h)*0.62" /></label>
         </fieldset>
       </div>
       <div id="hookMgrBlockMedia" class="hook-mgr-block">
         <fieldset class="hw-fs">
           <legend>素材与画幅 · media</legend>
           <p class="hint hook-mgr-block-hint">配置 <code>video</code>/<code>image</code> 与 <code>media_size</code>（① 宽高像素框 ② <code>scale</code> 占屏宽）。</p>
-          <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（前根目录，后文件名或子路径）</span>
-            <div class="hw-media-path-row hw-media-path-row--with-base">
-              <div class="hw-mat-base-host">
-                <div class="hw-mat-base-inline">
-                  <input type="text" id="hookMgr_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
-                  <button type="button" class="btn-mini btn-mat-base-pick" id="hookMgr_material_base_browse" title="在项目内选择目录填入素材根">目录…</button>
+          <div class="scene-bgm-kind-row hook-mgr-kind-row" aria-label="素材与画幅分段导航">
+            <a class="scene-bgm-cat-link" href="#hookMgrMediaModPath" data-open-details="#hookMgrMediaModPath">① 素材路径</a>
+            <span class="scene-bgm-cat-sep">·</span>
+            <a class="scene-bgm-cat-link" href="#hookMgrMediaModTiming" data-open-details="#hookMgrMediaModTiming">② 时长与铺满</a>
+            <span class="scene-bgm-cat-sep">·</span>
+            <a class="scene-bgm-cat-link" href="#hookMgrMediaModSize" data-open-details="#hookMgrMediaModSize">③ 画幅 media_size</a>
+          </div>
+          <details id="hookMgrMediaModPath" class="hook-mgr-mod" open>
+            <summary>① 素材路径</summary>
+            <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（前根目录，后文件名或子路径）</span>
+              <div class="hw-media-path-row hw-media-path-row--with-base">
+                <div class="hw-mat-base-host">
+                  <div class="hw-mat-base-inline">
+                    <input type="text" id="hookMgr_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
+                    <button type="button" class="btn-mini btn-mat-base-pick" id="hookMgr_material_base_browse" title="在项目内选择目录填入素材根">目录…</button>
+                  </div>
                 </div>
+                <input type="text" id="hookMgrVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
+                <button type="button" class="btn-mini" id="hookMgrMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
+                <input type="file" id="hookMgrMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
               </div>
-              <input type="text" id="hookMgrVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
-              <button type="button" class="btn-mini" id="hookMgrMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
-              <input type="file" id="hookMgrMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
-            </div>
-            <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填完整相对路径。与热词弹窗共用「素材根」记忆。</span>
-          </label>
-          <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgr_media_fill_canvas" /> <code>media_fill_canvas</code> 铺满画布（不写 <code>media_size</code> 时由管线默认画幅）</label>
-          <div id="hookMgrRowMediaOverlayDuration" class="hw-fld hook-hook-overlay-dur" hidden>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
-              <input type="number" id="hookMgrMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：与纯文案叠层同一键；不写时管线默认约 1.5s（仍按正文比例对齐起点）" />
+              <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填完整相对路径。与热词弹窗共用「素材根」记忆。</span>
             </label>
-            <span class="hw-lbl hw-lbl-sub">与「纯文案」里的叠层时长语义一致；仅当素材为图片时显示。</span>
-          </div>
-          <div id="hookMgrMediaSizeWrap">
-            <div class="hw-kind-row hook-mgr-ms-radios" role="radiogroup" aria-label="media_size 模式">
-              <span class="hw-lbl hook-mgr-ms-title">画幅 <code>media_size</code></span>
-              <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="scale" checked /> <code>scale</code>（% 屏宽或 ≤1 为小数比例）</label>
-              <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="wh" /> <code>width</code> + <code>height</code>（像素框）</label>
+          </details>
+          <details id="hookMgrMediaModTiming" class="hook-mgr-mod" open>
+            <summary>② 时长与铺满</summary>
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgr_media_fill_canvas" /> <code>media_fill_canvas</code> 铺满画布（不写 <code>media_size</code> 时由管线默认画幅）</label>
+            <div id="hookMgrRowMediaOverlayDuration" class="hw-fld hook-hook-overlay-dur" hidden>
+              <label class="hw-fld hw-fld--half">
+                <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
+                <input type="number" id="hookMgrMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：与纯文案叠层同一键；不写时管线默认约 1.5s（仍按正文比例对齐起点）" />
+              </label>
+              <span class="hw-lbl hw-lbl-sub">与「纯文案」里的叠层时长语义一致；仅当素材为图片时显示。</span>
             </div>
-            <div id="hookMgrRowMsScale">
-              <label class="hw-fld"><span class="hw-lbl">占屏宽比例 <code>scale</code>（% 或整数）</span><input type="number" id="hookMgrScale" step="1" min="1" placeholder="100" /></label>
+          </details>
+          <details id="hookMgrMediaModSize" class="hook-mgr-mod" open>
+            <summary>③ 画幅 media_size</summary>
+            <div id="hookMgrMediaSizeWrap">
+              <div class="hw-kind-row hook-mgr-ms-radios" role="radiogroup" aria-label="media_size 模式">
+                <span class="hw-lbl hook-mgr-ms-title">画幅 <code>media_size</code></span>
+                <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="scale" checked /> <code>scale</code>（% 屏宽或 ≤1 为小数比例）</label>
+                <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="wh" /> <code>width</code> + <code>height</code>（像素框）</label>
+              </div>
+              <div id="hookMgrRowMsScale">
+                <label class="hw-fld"><span class="hw-lbl">占屏宽比例 <code>scale</code>（% 或整数）</span><input type="number" id="hookMgrScale" step="1" min="1" placeholder="100" /></label>
+              </div>
+              <div id="hookMgrRowMsWh" class="hw-fld-row" hidden>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">宽度 <code>width</code>（px）</span><input type="number" id="hookMgrMsW" step="1" min="1" placeholder="500" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">高度 <code>height</code>（px）</span><input type="number" id="hookMgrMsH" step="1" min="1" placeholder="500" /></label>
+              </div>
             </div>
-            <div id="hookMgrRowMsWh" class="hw-fld-row" hidden>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">宽度 <code>width</code>（px）</span><input type="number" id="hookMgrMsW" step="1" min="1" placeholder="500" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">高度 <code>height</code>（px）</span><input type="number" id="hookMgrMsH" step="1" min="1" placeholder="500" /></label>
-            </div>
-          </div>
+          </details>
         </fieldset>
         <fieldset id="hookMgrFieldsetVolumeTrack" class="hw-fs">
           <legend>音量与轨道</legend>
@@ -622,11 +638,12 @@
       <ul id="workspaceBrowseList" class="workspace-browse-list" role="listbox" aria-label="文件与文件夹"></ul>
       <p id="workspaceBrowseStatus" class="hint workspace-browse-status" aria-live="polite"></p>
     </div>
-    <footer class="hw-dlg-foot workspace-browse-foot workspace-browse-foot--single">
+    <footer class="hw-dlg-foot workspace-browse-foot">
+      <button type="button" class="btn-mini" id="workspaceBrowseClose">关闭</button>
       <button type="button" class="btn-mini primary" id="workspaceBrowseSetBase">将当前目录填入素材根</button>
     </footer>
   </dialog>
 
-  <script src="/app.js?v=107"></script>
+  <script src="/app.js?v=115"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Config Studio · 分镜编辑</title>
-  <link rel="stylesheet" href="/styles.css?v=35" />
+  <link rel="stylesheet" href="/styles.css?v=80" />
 </head>
 <body>
   <header class="top">
@@ -42,7 +42,17 @@
   <main class="layout-studio">
     <div class="layout-studio__edit">
       <section class="card">
-        <h2>配置模版</h2>
+        <div class="card__head">
+          <h2 id="headingConfigTpl">配置模版</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodyConfigTpl"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyConfigTpl">
         <div class="row">
           <label class="grow">scene 模版
             <select id="tplSelect"></select>
@@ -50,31 +60,99 @@
           <button type="button" id="btnLoad">加载</button>
         </div>
         <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
+        <div class="root-template-flags" role="group" aria-label="模版根级调试开关">
+          <label class="root-flag-label">
+            <input type="checkbox" id="cfgRenderDebug" />
+            <span><code>render_debug</code> 成片不走增量缓存（等同关 render.cache，便于调热词/滤镜）</span>
+          </label>
+          <label class="root-flag-label">
+            <input type="checkbox" id="cfgLocalTtsDebug" />
+            <span><code>local_tts_debug</code> 本机 TTS，跳过 MiniMax（省钱调画面/节奏）</span>
+          </label>
+        </div>
+        </div>
       </section>
 
       <section class="card" id="scenePickSection">
-        <h2>分镜</h2>
+        <div class="card__head">
+          <h2 id="headingScenesPick">分镜</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodyScenePick"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyScenePick">
         <div class="row">
           <label class="grow">当前编辑
             <select id="sceneSelect"></select>
           </label>
         </div>
         <p class="hint">先加载模版；在此选择要编辑的分镜，下方「编辑分镜」仅展示当前镜。</p>
+        </div>
+      </section>
+
+      <section class="card scene-title-card" id="sceneTitleCard" hidden>
+        <div class="card__head">
+          <h2 id="headingSceneTitle">分镜标题 <code>scene_title</code></h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodySceneTitle"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodySceneTitle">
+        <p class="hint scene-title-scene-hint" id="sceneTitleSceneHint"></p>
+        <p class="hint">针对上方「当前编辑」选中的分镜。与根级 <code>scene_title_defaults</code> 浅合并，本分镜优先。用于片头/金句叠字（drawtext）、可选先 TTS 再正文等，详见管线说明。</p>
+        <label class="root-flag-label scene-title-enable-row">
+          <input type="checkbox" id="sceneTitleEnabled" />
+          <span>启用本分镜 <code>scene_title</code></span>
+        </label>
+        <label class="hw-fld scene-title-text-fld">
+          <span class="hw-lbl">标题文案 <code>text</code></span>
+          <textarea id="sceneTitleText" rows="3" spellcheck="false" placeholder="例如：嗨！大家好，我是六郎。" disabled></textarea>
+        </label>
+        </div>
       </section>
 
       <section class="card" id="sceneEditorSection">
-        <h2>编辑分镜</h2>
+        <div class="card__head">
+          <h2 id="headingEditScene">编辑分镜</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodySceneEditor"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodySceneEditor">
         <div id="sceneEditor" class="scene-editor-single"></div>
         <div class="scene-editor-actions">
           <button type="button" id="btnSave" class="primary">应用分镜并编辑</button>
           <p class="hint scene-editor-save-hint">将当前镜写回模版前会确认（口播、间隔、bridge_after 等）；其余分镜将不参与本趟管线。保存会覆盖磁盘 JSON5。</p>
+        </div>
         </div>
       </section>
     </div>
 
     <aside class="layout-studio__preview">
       <section class="card preview-card">
-        <h2>成片预览</h2>
+        <div class="card__head">
+          <h2 id="headingPreview">成片预览</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodyPreview"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyPreview">
         <p class="hint">相对 <code>output/</code> 的路径，默认取模版根字段 <code>output_name</code>；可改后点刷新。</p>
         <div class="row">
           <label class="grow">预览路径
@@ -86,7 +164,17 @@
           <div class="preview-render-primary">
             <div class="preview-render-btns">
               <button type="button" id="btnRenderTemplate" class="primary">
-                渲染当前模版（全流程）
+                渲染第1镜（全流程）
+              </button>
+              <button
+                type="button"
+                id="btnRenderCancel"
+                class="btn-mini btn-danger"
+                hidden
+                disabled
+                title="向子进程发送 SIGTERM 终止当前渲染任务"
+              >
+                终止渲染
               </button>
               <button
                 type="button"
@@ -99,11 +187,15 @@
             <p id="renderSceneHint" class="render-scene-hint" aria-live="polite"></p>
           </div>
         </div>
-        <p class="hint">渲染读取<strong>磁盘上的模版文件</strong>；未写入的编辑请先点左侧「应用分镜并编辑」。<strong>全镜全流程渲染</strong>会先去掉各分镜的 <code>render_continue</code> 再渲染（与仅渲当前镜的保存策略不同）。</p>
-        <p class="preview-render-status" id="renderStatus" aria-live="polite"></p>
+        <p class="hint"><strong>渲染第 N 镜</strong>：若模版里已有 <code>render_continue: true</code>（单镜试跑），会先静默保存并同步到当前镜再渲染；否则只保存当前镜编辑、<strong>全镜</strong>跑管线（换镜不改变成片范围，与此前行为一致）。<strong>全镜全流程渲染</strong>会去掉各分镜的 <code>render_continue</code> 再保存并渲染。</p>
+        <div class="render-status-row" id="renderStatusRow" aria-live="polite">
+          <span class="render-spinner" id="renderSpinner" aria-hidden="true" hidden></span>
+          <p class="preview-render-status" id="renderStatus"></p>
+        </div>
         <pre id="renderLogBox" class="log render-log" hidden></pre>
         <video id="player" controls playsinline></video>
         <p id="previewPlaceholder" class="preview-placeholder">加载模版或填写路径后显示成片画面</p>
+        </div>
       </section>
     </aside>
   </main>
@@ -112,11 +204,14 @@
     <span>API <code>/api/*</code> · 端口 8765</span>
   </footer>
 
-  <dialog id="hwDlg" class="hw-dlg">
-    <p id="hwDlgTitle" class="hw-dlg-title"></p>
-    <p class="hint">保存或删除后立即写入模版 JSON5。打开时会把<strong>根级</strong>与<strong>本分镜</strong>的 <code>hotwords_defaults</code> 合并后预填空项（与管线浅合并一致）。</p>
-    <p class="hint hw-dlg-req"><strong>校验：</strong> 先选本条类型；界面<strong>只展示</strong>该类型相关字段（与管线一致）。<code>duration_sec</code> 须 &gt; 0；各类型必填见下方。</p>
-    <div id="hwDlgValidation" class="hw-dlg-validation" role="alert" hidden></div>
+  <dialog id="hwDlg" class="hw-dlg hw-dlg--frame">
+    <header class="hw-dlg-head">
+      <p id="hwDlgTitle" class="hw-dlg-title"></p>
+      <p class="hint">保存或删除后立即写入模版 JSON5。打开时会把<strong>根级</strong>与<strong>本分镜</strong>的 <code>hotwords_defaults</code> 合并后预填空项（与管线浅合并一致）。</p>
+      <p class="hint hw-dlg-req"><strong>校验：</strong> 先选本条类型；界面<strong>只展示</strong>该类型相关字段（与管线一致）。<code>duration_sec</code> 须 &gt; 0；各类型必填见下方。</p>
+      <div id="hwDlgValidation" class="hw-dlg-validation" role="alert" hidden></div>
+    </header>
+    <div class="hw-dlg-body">
     <div id="hwDlgForm" class="hw-dlg-form">
       <fieldset class="hw-fs hw-kind-fs">
         <legend>本条类型</legend>
@@ -129,23 +224,57 @@
         <p id="hwKindContextHint" class="hint hw-kind-context-hint" aria-live="polite"></p>
       </fieldset>
 
-      <fieldset id="hwMaterialBaseFs" class="hw-fs hw-material-base-fs">
-        <legend>素材目录（可选）</legend>
-        <label class="hw-fld">
-          <span class="hw-lbl">素材根路径（相对 <code>video-work</code>）</span>
-          <input type="text" id="hwf_material_base" spellcheck="false" autocomplete="off" placeholder="如 material/石油、scene/石油/hotwords" />
-        </label>
-        <p class="hint">素材放在例如 <code>material/...</code> 子目录时，在此填<strong>根路径</strong>；下方单条/多格只需填相对该根的子路径或文件名，保存时会<strong>拼接</strong>后写入模版。不要写 <code>@</code> 前缀。本框会记住上次填写。</p>
-      </fieldset>
+      <div id="hwPanelMedia" class="hw-panel hw-panel--hidden" data-hwf-mode="media" hidden>
+        <fieldset class="hw-fs">
+          <legend>单条画中素材 · media</legend>
+          <label class="hw-fld">
+            <span class="hw-lbl">素材根路径 + <code>media</code>（<strong>目录…</strong>在项目内选文件夹填根；<strong>浏览…</strong>打开<strong>系统</strong>文件框选素材，可预览；通常只填入文件名，请与左侧根目录拼接）</span>
+            <div class="hw-media-path-row hw-media-path-row--with-base">
+              <div id="hwMaterialBaseHostMedia" class="hw-mat-base-host">
+                <div class="hw-mat-base-inline" id="hwMaterialBaseWrap">
+                  <input type="text" id="hwf_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
+                  <button type="button" class="btn-mini btn-mat-base-pick" id="hwf_material_base_browse" title="在项目内选择目录填入素材根">目录…</button>
+                </div>
+              </div>
+              <input type="text" data-hwf="media" id="hwf_media" placeholder="文件名或子路径，如 scene_001/foo.mp4" spellcheck="false" autocomplete="off" />
+              <button type="button" class="btn-mini" id="hwf_media_browse" title="使用系统文件选择（可看预览）；通常只得到文件名，请配合左侧素材根">浏览…</button>
+              <input type="file" id="hwf_media_picker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
+            </div>
+            <span class="hw-lbl hw-lbl-sub">保存时将「素材根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径（不必填根）。不要写 <code>@</code> 前缀。素材根会记住上次填写。</span>
+          </label>
+          <label class="hw-fld hw-inline"><input type="checkbox" data-hwf="media_fill_canvas" id="hwf_media_fill_canvas" class="hwf-check" /> <code>media_fill_canvas</code> 铺满画布</label>
+          <div id="hwMediaPlacementSizeWrap">
+            <label class="hw-fld"><span class="hw-lbl">画中位置 <code>media_placement</code></span><input type="text" data-hwf="media_placement" id="hwf_media_placement" placeholder="center / left_stack" spellcheck="false" /></label>
+            <div class="hw-fld-row">
+              <label class="hw-fld hw-fld--half"><span class="hw-lbl">小框最大宽（px）<code>center_media_max_w_px</code></span><input type="number" data-hwf="center_media_max_w_px" data-hwf-type="number" id="hwf_center_media_max_w_px" step="1" min="0" placeholder="可选，如 640" /></label>
+              <label class="hw-fld hw-fld--half"><span class="hw-lbl">小框最大高（px）<code>center_media_max_h_px</code></span><input type="number" data-hwf="center_media_max_h_px" data-hwf-type="number" id="hwf_center_media_max_h_px" step="1" min="0" placeholder="可选，如 360" /></label>
+            </div>
+          </div>
+          <div id="hwMediaSpeedRow" class="hw-fld hw-media-speed-row" hidden>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">视频播放倍速 <code>media_playback_speed</code></span>
+              <input type="number" data-hwf="media_playback_speed" data-hwf-type="number" id="hwf_media_playback_speed" step="any" min="0.05" max="20" placeholder="默认 1.0" />
+            </label>
+            <span class="hw-lbl hw-lbl-sub">与根级 <code>background.media_playback_speed</code> 相同语义（仅视频素材时写入模版）。同义键 <code>playback_speed</code> 可写在「其他字段」。</span>
+          </div>
+          <div id="hwMediaMuteVideoRow" class="hw-fld hw-media-mute-row" hidden>
+            <label class="hw-fld hw-inline">
+              <input type="checkbox" data-hwf="mute_video" id="hwf_mute_video" class="hwf-check" checked />
+              <code>mute_video</code> 静音视频原声（默认勾选：不混入成片时间线；取消勾选则与口播时间线 amix）
+            </label>
+            <span class="hw-lbl hw-lbl-sub">仅当单条 <code>media</code> 为视频时显示；与主轨 <code>assets.mute_video</code> 语义一致。</span>
+          </div>
+        </fieldset>
+      </div>
 
       <div class="hw-shared hw-block-shared">
         <fieldset class="hw-fs">
           <legend>时间与对齐（各类型共用）</legend>
           <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">显示时长（秒）<code>duration_sec</code></span><input type="number" data-hwf="duration_sec" data-hwf-type="number" id="hwf_duration_sec" step="any" /></label>
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">时间微调（秒）<code>offset_sec</code></span><input type="number" data-hwf="offset_sec" data-hwf-type="number" id="hwf_offset_sec" step="any" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">显示时长（秒）<code>duration_sec</code></span><input type="number" data-hwf="duration_sec" data-hwf-type="number" id="hwf_duration_sec" step="any" placeholder="如 0.78" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">时间微调（秒）<code>offset_sec</code></span><input type="number" data-hwf="offset_sec" data-hwf-type="number" id="hwf_offset_sec" step="any" placeholder="如 0 或 -0.05，不写为 0" /></label>
           </div>
-          <label class="hw-fld"><span class="hw-lbl">口播/字幕匹配串 <code>subtitle_match</code></span><input type="text" data-hwf="subtitle_match" id="hwf_subtitle_match" spellcheck="false" /></label>
+          <label class="hw-fld"><span class="hw-lbl">口播/字幕匹配串 <code>subtitle_match</code></span><input type="text" data-hwf="subtitle_match" id="hwf_subtitle_match" spellcheck="false" placeholder="口播正文中要匹配的短语" /></label>
           <label class="hw-fld"><span class="hw-lbl">对齐方式 <code>timing_mode</code></span>
             <select data-hwf="timing_mode" id="hwf_timing_mode">
               <option value="">（不写，沿用默认）</option>
@@ -163,8 +292,8 @@
       <div id="hwPanelTextBody" class="hw-panel" data-hwf-mode="text">
         <fieldset class="hw-fs">
           <legend>文字条 · 文案</legend>
-          <label class="hw-fld"><span class="hw-lbl">显示文案 <code>text</code></span><textarea data-hwf="text" id="hwf_text" rows="3" spellcheck="false"></textarea></label>
-          <label class="hw-fld"><span class="hw-lbl">第几次出现 <code>subtitle_match_occurrence</code></span><input type="number" data-hwf="subtitle_match_occurrence" data-hwf-type="number" id="hwf_subtitle_match_occurrence" step="1" min="0" /></label>
+          <label class="hw-fld"><span class="hw-lbl">显示文案 <code>text</code></span><textarea data-hwf="text" id="hwf_text" rows="3" spellcheck="false" placeholder="叠在画面上的文字（可与 subtitle_match 不同）"></textarea></label>
+          <label class="hw-fld"><span class="hw-lbl">第几次出现 <code>subtitle_match_occurrence</code></span><input type="number" data-hwf="subtitle_match_occurrence" data-hwf-type="number" id="hwf_subtitle_match_occurrence" step="1" min="0" placeholder="0 为首次，不写为 0" /></label>
         </fieldset>
       </div>
 
@@ -174,45 +303,24 @@
           <label class="hw-fld"><span class="hw-lbl">布局 <code>layout</code></span><input type="text" data-hwf="layout" id="hwf_layout" placeholder="如 bottom_stack_center / left_stack_center / spider_web" spellcheck="false" /></label>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">入场预设 <code>enter_preset</code></span><input type="text" data-hwf="enter_preset" id="hwf_enter_preset" placeholder="如 paste" /></label>
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">入场时长（秒）<code>enter_duration_sec</code></span><input type="number" data-hwf="enter_duration_sec" data-hwf-type="number" id="hwf_enter_duration_sec" step="any" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">入场时长（秒）<code>enter_duration_sec</code></span><input type="number" data-hwf="enter_duration_sec" data-hwf-type="number" id="hwf_enter_duration_sec" step="any" placeholder="如 0.25" /></label>
           </div>
           <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">字号（px）<code>font_size</code></span><input type="number" data-hwf="font_size" data-hwf-type="number" id="hwf_font_size" step="1" min="1" /></label>
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">统一字号（px）<code>uniform_font_size</code></span><input type="number" data-hwf="uniform_font_size" data-hwf-type="number" id="hwf_uniform_font_size" step="1" min="1" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">字号（px）<code>font_size</code></span><input type="number" data-hwf="font_size" data-hwf-type="number" id="hwf_font_size" step="1" min="1" placeholder="如 48" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">统一字号（px）<code>uniform_font_size</code></span><input type="number" data-hwf="uniform_font_size" data-hwf-type="number" id="hwf_uniform_font_size" step="1" min="1" placeholder="如 48" /></label>
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">字色 <code>font_color</code></span><input type="text" data-hwf="font_color" id="hwf_font_color" placeholder="#FFFFFF" /></label>
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">墨水色（纸条）<code>ink_color</code></span><input type="text" data-hwf="ink_color" id="hwf_ink_color" placeholder="#FFFFFF" /></label>
           </div>
-          <label class="hw-fld"><span class="hw-lbl">描边宽 <code>border_w</code></span><input type="number" data-hwf="border_w" data-hwf-type="number" id="hwf_border_w" step="1" min="0" /></label>
+          <label class="hw-fld"><span class="hw-lbl">描边宽 <code>border_w</code></span><input type="number" data-hwf="border_w" data-hwf-type="number" id="hwf_border_w" step="1" min="0" placeholder="如 2" /></label>
           <div class="hw-fld-row hw-fld-row--check">
             <label class="hw-fld hw-inline"><input type="checkbox" data-hwf="paper_slip" id="hwf_paper_slip" class="hwf-check" /> <code>paper_slip</code> 纸条样式</label>
             <label class="hw-fld hw-inline"><input type="checkbox" data-hwf="randomize_visual" id="hwf_randomize_visual" class="hwf-check" /> <code>randomize_visual</code> 随机视觉</label>
           </div>
           <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">纸条底透明度 <code>paper_fill_alpha</code></span><input type="number" data-hwf="paper_fill_alpha" data-hwf-type="number" id="hwf_paper_fill_alpha" step="any" min="0" max="1" /></label>
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">纸条最大倾角（度）<code>paper_rotation_deg_max</code></span><input type="number" data-hwf="paper_rotation_deg_max" data-hwf-type="number" id="hwf_paper_rotation_deg_max" step="any" /></label>
-          </div>
-        </fieldset>
-      </div>
-
-      <div id="hwPanelMedia" class="hw-panel hw-panel--hidden" data-hwf-mode="media" hidden>
-        <fieldset class="hw-fs">
-          <legend>单条画中素材 · media</legend>
-          <label class="hw-fld">
-            <span class="hw-lbl">素材路径 <code>media</code></span>
-            <div class="hw-media-path-row">
-              <input type="text" data-hwf="media" id="hwf_media" placeholder="相对项目根，如 brand/foo.mp4" spellcheck="false" autocomplete="off" />
-              <button type="button" class="btn-mini" id="hwf_media_browse" title="从本机选择文件；通常仅能填入文件名，请补全目录">浏览…</button>
-              <input type="file" id="hwf_media_picker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
-            </div>
-            <span class="hw-lbl hw-lbl-sub">若已填「素材根路径」，此处可只保留文件名或子路径；否则请写相对 video-work 的完整路径。</span>
-          </label>
-          <label class="hw-fld hw-inline"><input type="checkbox" data-hwf="media_fill_canvas" id="hwf_media_fill_canvas" class="hwf-check" /> <code>media_fill_canvas</code> 铺满画布</label>
-          <label class="hw-fld"><span class="hw-lbl">画中位置 <code>media_placement</code></span><input type="text" data-hwf="media_placement" id="hwf_media_placement" placeholder="center / left_stack" spellcheck="false" /></label>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">小框最大宽（px）<code>center_media_max_w_px</code></span><input type="number" data-hwf="center_media_max_w_px" data-hwf-type="number" id="hwf_center_media_max_w_px" step="1" min="0" /></label>
-            <label class="hw-fld hw-fld--half"><span class="hw-lbl">小框最大高（px）<code>center_media_max_h_px</code></span><input type="number" data-hwf="center_media_max_h_px" data-hwf-type="number" id="hwf_center_media_max_h_px" step="1" min="0" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">纸条底透明度 <code>paper_fill_alpha</code></span><input type="number" data-hwf="paper_fill_alpha" data-hwf-type="number" id="hwf_paper_fill_alpha" step="any" min="0" max="1" placeholder="0–1，如 0.85" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">纸条最大倾角（度）<code>paper_rotation_deg_max</code></span><input type="number" data-hwf="paper_rotation_deg_max" data-hwf-type="number" id="hwf_paper_rotation_deg_max" step="any" placeholder="如 12" /></label>
           </div>
         </fieldset>
       </div>
@@ -220,6 +328,13 @@
       <div id="hwPanelGroup" class="hw-panel hw-panel--hidden" data-hwf-mode="media_group" hidden>
         <fieldset class="hw-fs">
           <legend>多格素材 · media_group</legend>
+          <div id="hwMgMaterialBaseWrap" class="hw-mg-base-wrap" hidden>
+            <label class="hw-fld">
+              <span class="hw-lbl">素材根路径（相对 <code>video-work</code>）</span>
+              <div id="hwMaterialBaseHostGroup" class="hw-mat-base-host hw-mat-base-host--block"></div>
+            </label>
+            <p class="hint">素材在 <code>material/...</code> 等子目录时在此填根路径（旁「目录…」可在项目内点选）；各格只填相对该根的路径。保存时拼接。本框与单条 media 共用，切换类型时会移动同一输入框。</p>
+          </div>
           <p class="hint">下方每一格对应数组中一项。父级「共用」里的 <code>subtitle_match</code> 可控制整组时间窗；格内匹配串可覆盖为逐条对齐。</p>
           <label class="hw-fld hw-inline"><input type="checkbox" data-hwf="media_fill_canvas" id="hwf_group_media_fill_canvas" class="hwf-check hw-mg-parent-fill" /> <code>media_fill_canvas</code> 铺满画布（多格一般为关）</label>
           <div id="hwMediaGroupList" class="hw-mg-list"></div>
@@ -229,21 +344,34 @@
 
       <fieldset id="hwSfxFieldset" class="hw-fs hw-shared-tail">
         <legend>音效</legend>
-        <label class="hw-fld"><span class="hw-lbl">音效文件 <code>sfx</code></span><input type="text" data-hwf="sfx" id="hwf_sfx" placeholder="相对项目根路径，如 click/xxx.wav" spellcheck="false" /></label>
+        <label class="hw-fld"><span class="hw-lbl">音效文件 <code>sfx</code></span>
+          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+            <div class="hw-mat-base-host">
+              <div class="hw-mat-base-inline">
+                <input type="text" id="hwf_sfx_base" spellcheck="false" autocomplete="off" placeholder="音效根，如 click" />
+                <button type="button" class="btn-mini btn-mat-base-pick" id="hwf_sfx_base_browse" title="在项目内选择目录填入音效根">目录…</button>
+              </div>
+            </div>
+            <input type="text" data-hwf="sfx" id="hwf_sfx" placeholder="文件名或子路径，如 mixkit-classic-click-1117.wav" spellcheck="false" autocomplete="off" />
+            <button type="button" class="btn-mini" id="hwf_sfx_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+            <input type="file" id="hwf_sfx_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
+          </div>
+          <span class="hw-lbl hw-lbl-sub">保存时将「音效根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径（不必填根）。</span>
+        </label>
         <div class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">音效增益（dB）<code>sfx_gain_db</code></span><input type="number" data-hwf="sfx_gain_db" data-hwf-type="number" id="hwf_sfx_gain_db" step="any" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">音效最长（秒）<code>sfx_max_duration_sec</code></span><input type="number" data-hwf="sfx_max_duration_sec" data-hwf-type="number" id="hwf_sfx_max_duration_sec" step="any" min="0" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">音效增益（dB）<code>sfx_gain_db</code></span><input type="number" data-hwf="sfx_gain_db" data-hwf-type="number" id="hwf_sfx_gain_db" step="any" placeholder="如 -6" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">音效最长（秒）<code>sfx_max_duration_sec</code></span><input type="number" data-hwf="sfx_max_duration_sec" data-hwf-type="number" id="hwf_sfx_max_duration_sec" step="any" min="0" placeholder="如 0.32" /></label>
         </div>
       </fieldset>
       <fieldset id="hwAdvancedFieldset" class="hw-fs hw-shared-tail">
         <legend>时间窗与坐标（高级 · 各类型可选）</legend>
         <div class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">起点（秒）<code>t_in_sec</code></span><input type="number" data-hwf="t_in_sec" data-hwf-type="number" id="hwf_t_in_sec" step="any" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">终点（秒）<code>t_out_sec</code></span><input type="number" data-hwf="t_out_sec" data-hwf-type="number" id="hwf_t_out_sec" step="any" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">起点（秒）<code>t_in_sec</code></span><input type="number" data-hwf="t_in_sec" data-hwf-type="number" id="hwf_t_in_sec" step="any" placeholder="相对本条时间窗，秒" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">终点（秒）<code>t_out_sec</code></span><input type="number" data-hwf="t_out_sec" data-hwf-type="number" id="hwf_t_out_sec" step="any" placeholder="相对本条时间窗，秒" /></label>
         </div>
         <div class="hw-fld-row">
           <label class="hw-fld hw-fld--half"><span class="hw-lbl">水平位置表达式 <code>x</code></span><input type="text" data-hwf="x" id="hwf_x" placeholder="ffmpeg 表达式" spellcheck="false" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置表达式 <code>y</code></span><input type="text" data-hwf="y" id="hwf_y" spellcheck="false" /></label>
+          <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置表达式 <code>y</code></span><input type="text" data-hwf="y" id="hwf_y" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
         </div>
       </fieldset>
     </div>
@@ -252,6 +380,8 @@
       <p class="hint">少见键或覆盖；<code>media_group</code> 请在上方「多格素材」中编辑。须为合法 JSON 对象 <code>{ }</code>。</p>
       <textarea id="hwDlgJsonExtra" class="jsonblk" rows="10" spellcheck="false" placeholder="{}"></textarea>
     </details>
+    </div>
+    <footer class="hw-dlg-foot">
     <div class="hw-dlg-actions">
       <button type="button" id="hwDlgDelete" class="btn-danger">删除本条热词</button>
       <div class="hw-dlg-actions-right">
@@ -259,133 +389,244 @@
         <button type="button" id="hwDlgSave" class="primary">保存到本条热词</button>
       </div>
     </div>
+    </footer>
   </dialog>
 
-  <dialog id="hookInsertDlg" class="hw-dlg hook-dlg">
-    <p class="hw-dlg-title">插入钩子</p>
-    <p class="hint">正文内使用 <code>&lt;hook id='钩子id'&gt;…&lt;/hook&gt;</code>（与 <code>scripts/common/hook_markers.py</code> 一致）。口播/字幕用<strong>去钩稿</strong>；叠层为纯文案或图/视频见下类型。</p>
-    <div class="hook-insert-kind-row" role="radiogroup" aria-label="钩子叠层类型">
-      <span class="hw-lbl">叠层类型</span>
-      <label class="hook-insert-kind-opt"><input type="radio" name="hookInsertKind" value="text" /> 纯文案（drawtext）</label>
-      <label class="hook-insert-kind-opt"><input type="radio" name="hookInsertKind" value="media" checked /> 图/视频素材</label>
-    </div>
+  <dialog id="hookInsertDlg" class="hw-dlg hook-dlg hw-dlg--frame">
+    <header class="hw-dlg-head">
+      <p class="hw-dlg-title">插入钩子</p>
+      <p class="hint">正文内使用 <code>&lt;hook id='钩子id'&gt;…&lt;/hook&gt;</code>（与 <code>scripts/common/hook_markers.py</code> 一致）。口播/字幕用<strong>去钩稿</strong>；叠层为纯文案或图/视频见下类型。</p>
+      <div class="hook-insert-kind-row" role="radiogroup" aria-label="钩子叠层类型">
+        <span class="hw-lbl">叠层类型</span>
+        <label class="hook-insert-kind-opt"><input type="radio" name="hookInsertKind" value="text" /> 纯文案（drawtext）</label>
+        <label class="hook-insert-kind-opt"><input type="radio" name="hookInsertKind" value="media" checked /> 图/视频素材</label>
+      </div>
+      <div id="hookInsertValidation" class="hw-dlg-validation" role="alert" hidden></div>
+    </header>
+    <div class="hw-dlg-body">
     <div class="hook-dlg-form">
-      <label class="hw-fld"><span class="hw-lbl">钩子 id（字母数字下划线）</span><input type="text" id="hookInsertId" spellcheck="false" autocomplete="off" placeholder="hook_1" /></label>
-      <label class="hw-fld" id="hookInsertFldInner">
-        <span class="hw-lbl" id="hookInsertInnerLbl">钩内展示文案</span>
-        <textarea id="hookInsertInner" rows="3" spellcheck="false"></textarea>
-      </label>
-      <div id="hookInsertRowMedia" class="hook-insert-media-fields">
-        <label class="hw-fld"><span class="hw-lbl">素材路径 <code>video</code> / <code>image</code></span>
-          <div class="hw-media-path-row">
-            <input type="text" id="hookInsertVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，如 brand/foo.mp4 或 brand/poster.png" />
-            <button type="button" class="btn-mini" id="hookInsertMediaBrowse" title="从本机选择文件；通常仅能填入文件名，请补全目录">浏览…</button>
+      <fieldset class="hw-fs">
+        <legend>钩子标识</legend>
+        <label class="hw-fld"><span class="hw-lbl">钩子 id（字母数字下划线）</span><input type="text" id="hookInsertId" spellcheck="false" autocomplete="off" placeholder="hook_1" /></label>
+      </fieldset>
+      <fieldset class="hw-fs">
+        <legend>叠层文案</legend>
+        <label class="hw-fld" id="hookInsertFldInner">
+          <span class="hw-lbl" id="hookInsertInnerLbl">钩内展示文案</span>
+          <textarea id="hookInsertInner" rows="3" spellcheck="false" placeholder="可选；纯文案时为叠字，图/视频可作说明"></textarea>
+        </label>
+      </fieldset>
+      <fieldset id="hookInsertRowMedia" class="hw-fs hook-insert-media-fieldset">
+        <legend>素材与画幅 · media</legend>
+        <div class="hook-insert-media-fields">
+        <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（同一行：前根目录，后文件名或子路径）</span>
+          <div class="hw-media-path-row hw-media-path-row--with-base">
+            <div class="hw-mat-base-host">
+              <div class="hw-mat-base-inline">
+                <input type="text" id="hookInsert_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
+                <button type="button" class="btn-mini btn-mat-base-pick" id="hookInsert_material_base_browse" title="在项目内选择目录填入素材根">目录…</button>
+              </div>
+            </div>
+            <input type="text" id="hookInsertVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
+            <button type="button" class="btn-mini" id="hookInsertMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
             <input type="file" id="hookInsertMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
           </div>
-          <span class="hw-lbl hw-lbl-sub">请直接填写相对 <code>video-work</code> 根目录的完整路径（可任意编辑，不与热词「素材根」绑定）。点浏览通常只填入文件名，请在框内补全目录。</span>
+          <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填相对 video-work 的完整路径。与热词弹窗共用「素材根」记忆（localStorage）。</span>
         </label>
-        <label class="hw-fld"><span class="hw-lbl">占屏宽比例 <code>media_size.scale</code>（%）</span><input type="number" id="hookInsertScale" step="1" min="1" placeholder="100" /></label>
-      </div>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsert_media_fill_canvas" /> 铺满画布（由管线默认画幅，不写 <code>media_size</code>）</label>
+        <div id="hookInsertMediaSizeWrap">
+          <label class="hw-fld"><span class="hw-lbl">占屏宽比例 <code>media_size.scale</code>（%）</span><input type="number" id="hookInsertScale" step="1" min="1" placeholder="100" /></label>
+        </div>
+        <div id="hookInsertPlaybackSpeedRow" class="hw-fld hook-hook-playback-speed" hidden>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">视频播放倍速 <code>media_playback_speed</code></span>
+            <input type="number" id="hookInsert_media_playback_speed" step="any" min="0.05" max="20" placeholder="默认 1.0" />
+          </label>
+          <span class="hw-lbl hw-lbl-sub">仅当素材路径为视频后缀时显示；与热词/底图倍速语义一致。</span>
+        </div>
+        <div id="hookInsertMuteVideoRow" class="hw-fld hook-insert-mute-video" hidden>
+          <label class="hw-fld hw-inline">
+            <input type="checkbox" id="hookInsertMuteVideo" />
+            静音素材音轨 <code>mute_video</code>（为 true：视频<strong>原声</strong>不进入成片混音）
+          </label>
+          <span class="hw-lbl hw-lbl-sub">与「管理 hooks」一致；仅当路径为视频时显示。</span>
+        </div>
+        <div id="hookInsertRowMediaOverlayDuration" class="hw-fld hook-hook-overlay-dur" hidden>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
+            <input type="number" id="hookInsertMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：叠在画面上的持续秒数；与纯文案叠层同一键，不写时管线默认约 1.5s" />
+          </label>
+          <span class="hw-lbl hw-lbl-sub">仅图片素材时显示；视频以素材时长为准，也可用「管理 hooks」写 <code>duration_sec</code> 截断窗口。</span>
+        </div>
+        </div>
+      </fieldset>
     </div>
     <p class="hint hook-insert-hint" id="hookInsertHintText" hidden>纯文案叠层：不写 <code>video</code>；钩内文案即叠字内容。可在「管理 hooks」中补 <code>font_size</code>、<code>y</code> 等。</p>
     <p class="hint hook-insert-hint" id="hookInsertHintMedia">图/视频：在 <code>hooks</code> 中配置路径与画幅；可选写钩内字作说明。支持 <code>is_mixin_timeline</code> 等见「管理 hooks」。</p>
+    </div>
+    <footer class="hw-dlg-foot">
     <div class="hw-dlg-actions">
       <button type="button" id="hookInsertCancel">取消</button>
       <button type="button" id="hookInsertSave" class="primary">插入到光标处</button>
     </div>
+    </footer>
   </dialog>
 
-  <dialog id="hookMgrDlg" class="hw-dlg hook-dlg">
-    <p class="hw-dlg-title">本分镜 · hooks 配置</p>
-    <p class="hint">以下为 <code>scenes[n].hooks</code> 中与正文标记对应的条目；保存后立即写入模版。</p>
-    <div class="hook-mgr-row">
-      <div class="hook-mgr-picker">
-        <span class="hw-lbl">选择钩子 id</span>
-        <div class="hook-mgr-picker-ctrls">
-          <select id="hookMgrSelect"></select>
-          <button type="button" class="btn-mini btn-danger" id="hookMgrDelete">从正文移除该钩并删除配置</button>
+  <dialog id="hookMgrDlg" class="hw-dlg hook-dlg hw-dlg--frame">
+    <header class="hw-dlg-head">
+      <p class="hw-dlg-title">本分镜 · hooks 配置</p>
+      <p class="hint">以下为 <code>scenes[n].hooks</code> 中与正文标记对应的条目；保存后立即写入模版。</p>
+      <div id="hookMgrValidation" class="hw-dlg-validation" role="alert" hidden></div>
+      <div class="hook-mgr-row">
+        <div class="hook-mgr-picker">
+          <span class="hw-lbl">选择钩子 id</span>
+          <div class="hook-mgr-picker-ctrls">
+            <select id="hookMgrSelect"></select>
+            <button type="button" class="btn-mini btn-danger" id="hookMgrDelete">从正文移除该钩并删除配置</button>
+          </div>
         </div>
       </div>
-    </div>
+    </header>
+    <div class="hw-dlg-body">
     <div id="hookMgrForm" class="hook-mgr-form">
-      <div class="hook-insert-kind-row" role="radiogroup" aria-label="钩子编辑类型">
-        <span class="hw-lbl">编辑类型</span>
-        <label class="hook-insert-kind-opt"><input type="radio" name="hookMgrKind" value="text" /> 纯文案（drawtext）</label>
-        <label class="hook-insert-kind-opt"><input type="radio" name="hookMgrKind" value="media" checked /> 图/视频素材</label>
-      </div>
-      <div id="hookMgrBlockText" class="hook-mgr-block" hidden>
-        <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；<code>media_size</code> 对纯文案无效。</p>
-        <label class="hw-fld"><span class="hw-lbl">叠层文案 <code>text</code>（可空，空则用钩内正文）</span><input type="text" id="hookMgrText" spellcheck="false" autocomplete="off" placeholder="留空表示与钩内一致" /></label>
-        <div class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookMgrDurationSec" step="any" min="0" placeholder="默认由文案/推断" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="默认随画布" /></label>
+      <fieldset class="hw-fs">
+        <legend>编辑类型</legend>
+        <div class="hw-kind-row" role="radiogroup" aria-label="钩子编辑类型">
+          <label class="hw-kind-opt"><input type="radio" name="hookMgrKind" value="text" /> 纯文案 <span class="hw-kind-code">drawtext</span></label>
+          <label class="hw-kind-opt"><input type="radio" name="hookMgrKind" value="media" checked /> 图/视频素材</label>
         </div>
-        <label class="hw-fld"><span class="hw-lbl">垂直位置 <code>y</code>（ffmpeg 表达式）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+      </fieldset>
+      <div id="hookMgrBlockText" class="hook-mgr-block" hidden>
+        <fieldset class="hw-fs">
+          <legend>叠层文案</legend>
+          <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；<code>media_size</code> 对纯文案无效。</p>
+          <label class="hw-fld"><span class="hw-lbl">叠层文案 <code>text</code>（可空，空则用钩内正文）</span><input type="text" id="hookMgrText" spellcheck="false" autocomplete="off" placeholder="留空表示与钩内一致" /></label>
+          <div class="hw-fld-row hook-mgr-text-timing-font">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookMgrDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数；不写时管线默认约 1.5s（与口播分段对齐）" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="默认随画布" title="FFmpeg drawtext 的字号（像素）；不写时按画布高度在约 36～64px 间估算" /></label>
+          </div>
+          <label class="hw-fld"><span class="hw-lbl">垂直位置 <code>y</code>（ffmpeg 表达式）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+        </fieldset>
       </div>
       <div id="hookMgrBlockMedia" class="hook-mgr-block">
-        <p class="hint hook-mgr-block-hint">配置 <code>video</code>/<code>image</code> 与 <code>media_size</code>（与模版注释一致：① 宽高像素框 ② scale 占屏宽）。</p>
-        <label class="hw-fld"><span class="hw-lbl">素材路径 <code>video</code> / <code>image</code></span>
-          <div class="hw-media-path-row">
-            <input type="text" id="hookMgrVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，如 brand/foo.mp4 或 brand/poster.png" />
-            <button type="button" class="btn-mini" id="hookMgrMediaBrowse" title="从本机选择文件；通常仅能填入文件名，请补全目录">浏览…</button>
-            <input type="file" id="hookMgrMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
+        <fieldset class="hw-fs">
+          <legend>素材与画幅 · media</legend>
+          <p class="hint hook-mgr-block-hint">配置 <code>video</code>/<code>image</code> 与 <code>media_size</code>（① 宽高像素框 ② <code>scale</code> 占屏宽）。</p>
+          <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（前根目录，后文件名或子路径）</span>
+            <div class="hw-media-path-row hw-media-path-row--with-base">
+              <div class="hw-mat-base-host">
+                <div class="hw-mat-base-inline">
+                  <input type="text" id="hookMgr_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
+                  <button type="button" class="btn-mini btn-mat-base-pick" id="hookMgr_material_base_browse" title="在项目内选择目录填入素材根">目录…</button>
+                </div>
+              </div>
+              <input type="text" id="hookMgrVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
+              <button type="button" class="btn-mini" id="hookMgrMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
+              <input type="file" id="hookMgrMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
+            </div>
+            <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填完整相对路径。与热词弹窗共用「素材根」记忆。</span>
+          </label>
+          <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgr_media_fill_canvas" /> <code>media_fill_canvas</code> 铺满画布（不写 <code>media_size</code> 时由管线默认画幅）</label>
+          <div id="hookMgrRowMediaOverlayDuration" class="hw-fld hook-hook-overlay-dur" hidden>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
+              <input type="number" id="hookMgrMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：与纯文案叠层同一键；不写时管线默认约 1.5s（仍按正文比例对齐起点）" />
+            </label>
+            <span class="hw-lbl hw-lbl-sub">与「纯文案」里的叠层时长语义一致；仅当素材为图片时显示。</span>
           </div>
-          <span class="hw-lbl hw-lbl-sub">直接填写相对 <code>video-work</code> 的完整路径，保存时原样写入模版（不与热词素材根拼接）。浏览通常只填入文件名。</span>
-        </label>
-        <div class="hook-insert-kind-row hook-mgr-ms-mode-row" role="radiogroup" aria-label="media_size 模式">
-          <span class="hw-lbl">画幅 <code>media_size</code></span>
-          <label class="hook-insert-kind-opt"><input type="radio" name="hookMgrMsMode" value="scale" checked /> <code>scale</code>（% 屏宽或 ≤1 为小数比例）</label>
-          <label class="hook-insert-kind-opt"><input type="radio" name="hookMgrMsMode" value="wh" /> <code>width</code> + <code>height</code>（像素框 pad）</label>
-        </div>
-        <div id="hookMgrRowMsScale" class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">占屏宽比例 <code>scale</code>（% 或整数）</span><input type="number" id="hookMgrScale" step="1" min="1" placeholder="100" /></label>
-        </div>
-        <div id="hookMgrRowMsWh" class="hw-fld-row" hidden>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">宽度 <code>width</code>（px）</span><input type="number" id="hookMgrMsW" step="1" min="1" placeholder="500" /></label>
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">高度 <code>height</code>（px）</span><input type="number" id="hookMgrMsH" step="1" min="1" placeholder="500" /></label>
-        </div>
-        <div class="hw-fld-row">
-          <label class="hw-fld hw-fld--half"><span class="hw-lbl">视频原声音量 <code>low_volume</code>（0–1，混入成片）</span><input type="number" id="hookMgrLowVol" step="0.01" min="0" max="1" placeholder="0.6" /></label>
-          <div class="hw-fld hw-fld--half hw-fld--checkcell">
-            <span class="hw-lbl">静音素材音轨 <code>mute_video</code>（是否参与混音）</span>
-            <div class="hw-inline"><label><input type="checkbox" id="hookMgrMuteVideo" /> 为 true：本条视频文件的<strong>原声</strong>不进入成片<strong>混音</strong>（只叠画面；与口播如何分段无关）</label></div>
-            <span class="hw-lbl hw-lbl-sub"><strong>不是</strong>「是否并进口播时间线」——那是 <code>is_mixin_timeline</code>。也与 <code>is_mute_bgm</code>（全局配乐 bed）无关。</span>
+          <div id="hookMgrMediaSizeWrap">
+            <div class="hw-kind-row hook-mgr-ms-radios" role="radiogroup" aria-label="media_size 模式">
+              <span class="hw-lbl hook-mgr-ms-title">画幅 <code>media_size</code></span>
+              <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="scale" checked /> <code>scale</code>（% 屏宽或 ≤1 为小数比例）</label>
+              <label class="hw-kind-opt"><input type="radio" name="hookMgrMsMode" value="wh" /> <code>width</code> + <code>height</code>（像素框）</label>
+            </div>
+            <div id="hookMgrRowMsScale">
+              <label class="hw-fld"><span class="hw-lbl">占屏宽比例 <code>scale</code>（% 或整数）</span><input type="number" id="hookMgrScale" step="1" min="1" placeholder="100" /></label>
+            </div>
+            <div id="hookMgrRowMsWh" class="hw-fld-row" hidden>
+              <label class="hw-fld hw-fld--half"><span class="hw-lbl">宽度 <code>width</code>（px）</span><input type="number" id="hookMgrMsW" step="1" min="1" placeholder="500" /></label>
+              <label class="hw-fld hw-fld--half"><span class="hw-lbl">高度 <code>height</code>（px）</span><input type="number" id="hookMgrMsH" step="1" min="1" placeholder="500" /></label>
+            </div>
           </div>
-        </div>
-        <div class="hook-mgr-bools">
+        </fieldset>
+        <fieldset id="hookMgrFieldsetVolumeTrack" class="hw-fs">
+          <legend>音量与轨道</legend>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">视频原声音量 <code>low_volume</code>（0–1）</span><input type="number" id="hookMgrLowVol" step="0.01" min="0" max="1" placeholder="0.6" /></label>
+            <div class="hw-fld hw-fld--half hw-fld--checkcell">
+              <span class="hw-lbl">静音素材音轨 <code>mute_video</code></span>
+              <div class="hw-inline"><label><input type="checkbox" id="hookMgrMuteVideo" /> 为 true：素材<strong>原声</strong>不进入成片<strong>混音</strong></label></div>
+              <span class="hw-lbl hw-lbl-sub">与 <code>is_mixin_timeline</code>、<code>is_mute_bgm</code> 无关。</span>
+            </div>
+          </div>
+          <div id="hookMgrPlaybackSpeedRow" class="hw-fld hw-media-speed-row" hidden>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">视频播放倍速 <code>media_playback_speed</code></span>
+              <input type="number" id="hookMgr_media_playback_speed" step="any" min="0.05" max="20" placeholder="默认 1.0" />
+            </label>
+            <span class="hw-lbl hw-lbl-sub">仅视频素材时写入；同义 <code>playback_speed</code> 可读入此框。</span>
+          </div>
+        </fieldset>
+      </div>
+      <fieldset id="hookMgrFieldsetTimelineBgmHw" class="hw-fs">
+        <legend>口播时间线 · BGM · 热词</legend>
+        <p class="hint hook-mgr-block-hint" id="hookMgrMixinBgmHint">以下两项仅在<strong>图/视频</strong>且素材路径为<strong>视频</strong>时生效；纯文案或静态图时自动隐藏。</p>
+        <div id="hookMgrRowMixinBgm" class="hook-mgr-bools">
           <label class="hook-mgr-bool">
             <input type="checkbox" id="hookMgrMixin" />
             <span class="hook-mgr-bool-txt">
               <code>is_mixin_timeline</code>
-              <span class="hook-mgr-bool-cn">口播时间线：视频时长参与切段、插静音、重算 TTS（仅视频）；叠层窗内默认压低全局 BGM。</span>
+              <span class="hook-mgr-bool-cn">口播时间线：视频参与切段、插静音、重算 TTS；叠层内默认压低全局 BGM。</span>
             </span>
           </label>
           <label class="hook-mgr-bool">
             <input type="checkbox" id="hookMgrKeepBgm" />
             <span class="hook-mgr-bool-txt">
               <code>is_mute_bgm: false</code>
-              <span class="hook-mgr-bool-cn">勾选则写入 <code>false</code>：mixin 叠层时段<strong>保留全局 BGM bed</strong>（未勾选则 mixin 时默认压低）。与 <code>mute_video</code>（素材音轨）是两件事。</span>
+              <span class="hook-mgr-bool-cn">mixin 时段保留全局 BGM bed（未勾选则 mixin 时默认压低）。</span>
             </span>
           </label>
         </div>
-      </div>
-      <div id="hookMgrRowShared" class="hook-mgr-bools hook-mgr-shared-cut">
-        <label class="hook-mgr-bool">
-          <input type="checkbox" id="hookMgrClearHw" />
-          <span class="hook-mgr-bool-txt">
-            <code>is_clear_before_hotwords</code>
-            <span class="hook-mgr-bool-cn">叠入本钩前截断仍在显示的热词窗（文案/素材钩均可用）。</span>
-          </span>
-        </label>
-      </div>
+        <div class="hook-mgr-bools hook-mgr-bools--clear-hw">
+          <label class="hook-mgr-bool">
+            <input type="checkbox" id="hookMgrClearHw" />
+            <span class="hook-mgr-bool-txt">
+              <code>is_clear_before_hotwords</code>
+              <span class="hook-mgr-bool-cn">叠入本钩前截断仍在显示的热词窗。</span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
     </div>
     <p class="hint hook-mgr-json-hint">少见键仍可写在模版 JSON（如 <code>path</code> 别名、<code>fontcolor</code> 等）。</p>
+    </div>
+    <footer class="hw-dlg-foot">
     <div class="hw-dlg-actions">
       <button type="button" id="hookMgrCancel">关闭</button>
       <button type="button" id="hookMgrSave" class="primary">保存本条 hook</button>
     </div>
+    </footer>
   </dialog>
 
-  <script src="/app.js?v=47"></script>
+  <dialog id="workspaceBrowseDlg" class="hw-dlg workspace-browse-dlg">
+    <header class="hw-dlg-head">
+      <p class="hw-dlg-title workspace-browse-title">项目内选择路径<span id="workspaceBrowseSceneHint" class="workspace-browse-scene-hint" hidden></span></p>
+      <p class="hint workspace-browse-subtitle">用于<strong>素材根目录</strong>：在 <code>video-work</code> 内点选文件夹。选具体素材文件请用表单上的「浏览…」打开<strong>系统</strong>文件框（可预览）。</p>
+    </header>
+    <div class="hw-dlg-body workspace-browse-body">
+      <div id="workspaceBrowseBreadcrumb" class="workspace-browse-bc" aria-label="当前路径"></div>
+      <div class="workspace-browse-toolbar">
+        <button type="button" class="btn-mini" id="workspaceBrowseUp">上级</button>
+        <button type="button" class="btn-mini" id="workspaceBrowseRefresh">刷新</button>
+      </div>
+      <ul id="workspaceBrowseList" class="workspace-browse-list" role="listbox" aria-label="文件与文件夹"></ul>
+      <p id="workspaceBrowseStatus" class="hint workspace-browse-status" aria-live="polite"></p>
+    </div>
+    <footer class="hw-dlg-foot workspace-browse-foot workspace-browse-foot--single">
+      <button type="button" class="btn-mini primary" id="workspaceBrowseSetBase">将当前目录填入素材根</button>
+    </footer>
+  </dialog>
+
+  <script src="/app.js?v=107"></script>
 </body>
 </html>

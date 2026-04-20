@@ -56,8 +56,8 @@
 
 ### 2.1 当前自动化行为摘要
 
-- `pipeline_04_scaffold_topic.py` 中 `extract_search_keywords()` + `maybe_fetch_public_image()`：**维基百科 pageimages / Wikimedia Commons**，失败则保留 **ffmpeg 生成的标题卡**。
-- 关键词为启发式（英文 slug、缩写、少量 CJK），**不保证与段落语义一致**，易出现「维基配图但不对题」。
+- `pipeline_04_scaffold_topic.py` 中 `extract_search_keywords()` + `maybe_fetch_public_image()`：统一走 **Pexels** 检索公开图片，失败则保留 **ffmpeg 生成的标题卡**。
+- 关键词为启发式，并会尝试把中文词转换成更适合 Pexels 的英文检索词；若转换不准，仍可能出现「搜到了 Pexels 图但不够对题」。
 
 ### 2.2 推荐结构化检索模型（每 scene 一份）
 
@@ -201,7 +201,7 @@
 | 口播合同 | [`docs/TALKING_HEAD_STYLE_RULES.md`](TALKING_HEAD_STYLE_RULES.md) |
 | 预检 | [`docs/PREFLIGHT_CHECKS.md`](PREFLIGHT_CHECKS.md) |
 | 渲染与推断实现 | [`pipeline_07_render_video.py`](../scripts/render/pipeline_07_render_video.py) |
-| 自动起盘与维基拉素材 | [`pipeline_04_scaffold_topic.py`](../scripts/topic/pipeline_04_scaffold_topic.py) |
+| 自动起盘与 Pexels 拉素材 | [`pipeline_04_scaffold_topic.py`](../scripts/topic/pipeline_04_scaffold_topic.py) |
 
 ---
 

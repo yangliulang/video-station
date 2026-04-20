@@ -1,9 +1,9 @@
 {
-  // scene 等 JSON5 允许无引号键与注释；勿用 json/jsonc，否则会按严格 JSON 报「属性键必须带双引号」
+  // .json5 按 jsonc 高亮：与内置「JSON」同一套配色/折叠，且支持 // 注释；本仓库 scene 模版均为双引号键，与 jsonc 兼容。
   "files.associations": {
-    "**/*.json5": "json5"
+    "**/*.json5": "jsonc"
   },
-  "[json5]": {
+  "[jsonc]": {
     "editor.tabSize": 2,
     "editor.insertSpaces": true
   }

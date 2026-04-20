@@ -1,6 +1,8 @@
 # Config Studio
 
-本地 Web 控制台：选择 `scene/` 下 JSON5 **模版**，在 **分镜** 下拉框中选中某一镜，仅在下方展示该镜的编辑项（口播、gap、`bridge_after`、热词示意与编辑）；**保存**时会对未选中的分镜自动写入跳过渲染标记（与管线 `render_continue` 一致），**保存到文件**写回整份配置。
+本地 Web 控制台：选择 `scene/` 下 JSON5 **模版**，在 **分镜** 下拉框中选中某一镜，仅在下方展示该镜的编辑项（口播、gap、`bridge_after`、热词与钩子等）；底部 **应用分镜并编辑** 将当前镜写回磁盘（确认后），并对未选中的分镜自动写入跳过渲染标记（与管线 `render_continue` 一致）。
+
+**完整界面操作说明（布局、渲染按钮、`render_continue` 行为、弹窗等）见：** [`docs/CONFIG_STUDIO.md`](../../docs/CONFIG_STUDIO.md)
 
 ## 运行
 

@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 /**
  * 文本域随内容增高（有上限，超出后出现纵向滚动条）。
  * @param {HTMLTextAreaElement} el
- * @param {{ minHeightPx?: number, maxHeightPx?: number, rootDetails?: HTMLDetailsElement }} opts
+ * @param {{ minHeightPx?: number, maxHeightPx?: number, rootDetails?: HTMLDetailsElement, onAfterLayout?: (el: HTMLTextAreaElement) => void }} opts
  */
 function wireTextareaAutoGrow(el, opts = {}) {
   if (!el || el.tagName !== "TEXTAREA") return;
@@ -20,6 +20,7 @@ function wireTextareaAutoGrow(el, opts = {}) {
     const h = Math.min(Math.max(sh, minH), maxH);
     el.style.height = h + "px";
     el.style.overflowY = sh > maxH ? "auto" : "hidden";
+    if (typeof opts.onAfterLayout === "function") opts.onAfterLayout(el);
   };
   el.addEventListener("input", run);
   el.addEventListener("focus", run);
@@ -41,6 +42,158 @@ let currentPath = "";
 let cfg = null;
 let selectedSceneIdx = 0;
 
+/** 按钮：内联 SVG（currentColor）+ 文案 */
+function setButtonIconContent(btn, pathsInner, label) {
+  if (!btn) return;
+  btn.textContent = "";
+  const ico = document.createElement("span");
+  ico.className = "btn-ico";
+  ico.setAttribute("aria-hidden", "true");
+  ico.innerHTML =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    pathsInner +
+    "</svg>";
+  btn.appendChild(ico);
+  btn.appendChild(document.createTextNode(label));
+}
+
+/** 界面共用图标 path（24×24，stroke） */
+const UI_ICONS = {
+  edit:
+    '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+  trash:
+    '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  hookClear:
+    '<circle cx="12" cy="12" r="10"/><line x1="4.93" x2="19.07" y1="4.93" y2="19.07"/>',
+  plus:
+    '<line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>',
+  plusCircle:
+    '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="16"/><line x1="8" x2="16" y1="12" y2="12"/>',
+  cog:
+    '<circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>',
+  load:
+    '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  save:
+    '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  refresh:
+    '<path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+  play: '<polygon points="5 3 19 12 5 21 5 3"/>',
+  layers:
+    '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+  folder:
+    '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  filePlus:
+    '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" x2="12" y1="18" y2="12"/><line x1="9" x2="15" y1="15" y2="15"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  /** 主界面卡片标题（与按钮同 stroke 风格） */
+  headingTpl:
+    '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/><line x1="8" y1="9" x2="12" y2="9"/>',
+  headingScenes:
+    '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/>',
+  headingEditScene:
+    '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+  headingPreview:
+    '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+  headingSceneTitle:
+    '<path d="M4 7h16"/><path d="M4 12h12"/><path d="M4 17h14"/>',
+};
+
+/** 卡片区块标题左侧图标（与 setButtonIconContent 同款 SVG 参数） */
+function prependCardHeadingIcon(h2, pathsInner) {
+  if (!h2 || !pathsInner) return;
+  if (h2.querySelector(".card-heading-ico")) return;
+  const wrap = document.createElement("span");
+  wrap.className = "card-heading-ico";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.innerHTML =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    pathsInner +
+    "</svg>";
+  h2.insertBefore(wrap, h2.firstChild);
+}
+
+function applyConfigStudioHeadingIcons() {
+  prependCardHeadingIcon($("headingConfigTpl"), UI_ICONS.headingTpl);
+  prependCardHeadingIcon($("headingScenesPick"), UI_ICONS.headingScenes);
+  prependCardHeadingIcon($("headingSceneTitle"), UI_ICONS.headingSceneTitle);
+  prependCardHeadingIcon($("headingEditScene"), UI_ICONS.headingEditScene);
+  prependCardHeadingIcon($("headingPreview"), UI_ICONS.headingPreview);
+}
+
+/** 主界面各卡片：标题栏右侧折叠/展开 */
+function wireCardPanelCollapses() {
+  const chevron =
+    '<polyline points="6 9 12 15 18 9"/>';
+  document.querySelectorAll(".card-collapse-btn").forEach((btn) => {
+    if (btn.dataset.wiredCollapse) return;
+    btn.dataset.wiredCollapse = "1";
+    const ico = document.createElement("span");
+    ico.className = "card-collapse-ico";
+    ico.setAttribute("aria-hidden", "true");
+    ico.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      chevron +
+      "</svg>";
+    btn.appendChild(ico);
+    const section = btn.closest(".card");
+    const bodyId = btn.getAttribute("aria-controls");
+    const body = bodyId ? document.getElementById(bodyId) : null;
+    if (!section || !body) return;
+    const syncAria = () => {
+      const collapsed = section.classList.contains("card--collapsed");
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.setAttribute("aria-label", collapsed ? "展开此面板" : "折叠此面板");
+    };
+    syncAria();
+    btn.addEventListener("click", () => {
+      section.classList.toggle("card--collapsed");
+      syncAria();
+    });
+  });
+}
+
+/** 主界面与各 dialog 内静态按钮：按语义补图标（需在绑定 click 前后均可调用） */
+function applyConfigStudioButtonIcons() {
+  setButtonIconContent($("btnLoad"), UI_ICONS.load, "加载");
+  setButtonIconContent($("btnSave"), UI_ICONS.save, "应用分镜并编辑");
+  setButtonIconContent($("btnPreviewRefresh"), UI_ICONS.refresh, "刷新预览");
+  setButtonIconContent(
+    $("btnStripContinueRenderFull"),
+    UI_ICONS.layers,
+    "全镜全流程渲染"
+  );
+  setButtonIconContent($("hwf_media_browse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("hwf_material_base_browse"), UI_ICONS.folder, "目录…");
+  setButtonIconContent($("hwGroupAdd"), UI_ICONS.plusCircle, "+ 添加素材格");
+  setButtonIconContent($("hwDlgDelete"), UI_ICONS.trash, "删除本条热词");
+  setButtonIconContent($("hwDlgCancel"), UI_ICONS.x, "取消");
+  setButtonIconContent($("hwDlgSave"), UI_ICONS.save, "保存到本条热词");
+  setButtonIconContent($("hwf_sfx_browse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("hwf_sfx_base_browse"), UI_ICONS.folder, "目录…");
+  setButtonIconContent($("hookInsertMediaBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent(
+    $("hookInsert_material_base_browse"),
+    UI_ICONS.folder,
+    "目录…"
+  );
+  setButtonIconContent($("hookInsertCancel"), UI_ICONS.x, "取消");
+  setButtonIconContent($("hookInsertSave"), UI_ICONS.filePlus, "插入到光标处");
+  setButtonIconContent(
+    $("hookMgrDelete"),
+    UI_ICONS.trash,
+    "从正文移除该钩并删除配置"
+  );
+  setButtonIconContent($("hookMgrMediaBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent(
+    $("hookMgr_material_base_browse"),
+    UI_ICONS.folder,
+    "目录…"
+  );
+  setButtonIconContent($("hookMgrCancel"), UI_ICONS.x, "关闭");
+  setButtonIconContent($("hookMgrSave"), UI_ICONS.save, "保存本条 hook");
+  setButtonIconContent($("btnRenderCancel"), UI_ICONS.x, "终止渲染");
+}
+
 function updatePreviewPlaceholder() {
   const ph = $("previewPlaceholder");
   const v = $("player");
@@ -52,7 +205,7 @@ function updatePreviewPlaceholder() {
   ph.style.display = has ? "none" : "block";
 }
 
-/** 「渲染当前模版」旁：当前编辑的是第几镜 */
+/** 成片区：提示文案 + 主渲染按钮「渲染第N镜（全流程）」 */
 function updateRenderSceneHint() {
   const el = $("renderSceneHint");
   const btn = $("btnRenderTemplate");
@@ -62,21 +215,36 @@ function updateRenderSceneHint() {
       cfg && Array.isArray(cfg.scenes) && cfg.scenes.length === 0
         ? "当前模版暂无分镜（scenes 为空）。"
         : "请先加载含分镜的模版；渲染以磁盘上的模版为准。";
-    if (btn) btn.title = "";
+    if (btn) {
+      setButtonIconContent(btn, UI_ICONS.play, "渲染（全流程）");
+      btn.title = "";
+    }
     return;
   }
   const i = Math.max(0, Math.min(selectedSceneIdx, cfg.scenes.length - 1));
   const n = i + 1;
   const total = cfg.scenes.length;
-  const line = `当前编辑：分镜 ${n} / 共 ${total} 镜（左侧「当前编辑」与之一致；未保存请先「应用分镜并编辑」）。`;
-  el.textContent = line;
+  const solo = cfgUsesSoloSceneRenderContinue();
+  el.textContent = solo
+    ? `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜试跑（模版中已有 render_continue），渲染前会按当前镜同步。`
+    : `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜模式（模版无 render_continue），换镜不改变成片范围。`;
   if (btn) {
-    btn.title =
-      "按磁盘上的模版文件跑全流程；与左侧「当前编辑」对应为第 " +
-      n +
-      " 镜（共 " +
-      total +
-      " 镜）。";
+    setButtonIconContent(
+      btn,
+      UI_ICONS.play,
+      `渲染第${n}镜（全流程）`
+    );
+    btn.title = solo
+      ? "先静默保存并同步 render_continue（仅当前镜参与管线），再跑全流程；第 " +
+        n +
+        " / " +
+        total +
+        " 镜。"
+      : "先保存当前镜编辑，全镜参与管线后再跑全流程（不写 render_continue）；第 " +
+        n +
+        " / " +
+        total +
+        " 镜。";
   }
 }
 
@@ -105,7 +273,58 @@ function syncPreviewFromCfg(bustCache) {
   setPlayerSrc(on, bustCache);
 }
 
+/** 根级 render_debug / local_tts_debug ↔ 勾选框（与 scene 模版顶层字段一致）。 */
+function syncRootTemplateFlagsFromCfg() {
+  if (!cfg) return;
+  const rd = $("cfgRenderDebug");
+  const lt = $("cfgLocalTtsDebug");
+  if (rd) rd.checked = !!cfg.render_debug;
+  if (lt) lt.checked = !!cfg.local_tts_debug;
+}
+
+function collectRootTemplateFlagsIntoCfg() {
+  if (!cfg) return;
+  const rd = $("cfgRenderDebug");
+  const lt = $("cfgLocalTtsDebug");
+  if (rd) {
+    if (rd.checked) cfg.render_debug = true;
+    else delete cfg.render_debug;
+  }
+  if (lt) {
+    if (lt.checked) cfg.local_tts_debug = true;
+    else delete cfg.local_tts_debug;
+  }
+}
+
 let renderPollTimer = null;
+/** 当前轮询中的渲染任务 id；用于「终止渲染」POST /api/jobs/:id/cancel */
+let renderActiveJobId = null;
+
+/**
+ * 写入右侧渲染日志框。轮询若每帧强制 scrollTop=scrollHeight，用户无法向上翻看；
+ * 仅在当前已贴底（或内容未溢出）时自动滚到最新，否则按滚动比例恢复位置。
+ */
+function setRenderLogContent(box, text) {
+  if (!box) return;
+  const prevH = box.scrollHeight;
+  const prevTop = box.scrollTop;
+  const prevClient = box.clientHeight;
+  const maxPrev = Math.max(0, prevH - prevClient);
+  const atBottom = maxPrev <= 0 || prevH - prevTop - prevClient < 8;
+  const ratio = maxPrev > 0 ? prevTop / maxPrev : 0;
+
+  box.textContent = text;
+
+  requestAnimationFrame(() => {
+    const maxNew = Math.max(0, box.scrollHeight - box.clientHeight);
+    if (maxNew <= 0) return;
+    if (atBottom) {
+      box.scrollTop = box.scrollHeight;
+    } else {
+      box.scrollTop = Math.min(maxNew, ratio * maxNew);
+    }
+  });
+}
 
 function stopRenderPoll() {
   if (renderPollTimer) {
@@ -114,14 +333,35 @@ function stopRenderPoll() {
   }
 }
 
+function syncRenderCancelVisibility() {
+  const cancelBtn = $("btnRenderCancel");
+  if (!cancelBtn) return;
+  const row = $("renderStatusRow");
+  const rowBusy = row && row.classList.contains("is-busy");
+  const show = !!rowBusy && !!renderActiveJobId;
+  cancelBtn.hidden = !show;
+  cancelBtn.disabled = !show;
+}
+
 function setRenderUiBusy(busy) {
   const ids = ["btnRenderTemplate", "btnStripContinueRenderFull"];
   for (const id of ids) {
     const b = $(id);
     if (b) b.disabled = !!busy;
   }
-  const st = $("renderStatus");
-  if (st && busy) st.textContent = "渲染进行中…";
+  if (!busy) {
+    renderActiveJobId = null;
+  }
+  const row = $("renderStatusRow");
+  const sp = $("renderSpinner");
+  const box = $("renderLogBox");
+  if (row) {
+    row.classList.toggle("is-busy", !!busy);
+    row.setAttribute("aria-busy", busy ? "true" : "false");
+  }
+  if (sp) sp.hidden = !busy;
+  if (box) box.classList.toggle("render-log--busy", !!busy);
+  syncRenderCancelVisibility();
 }
 
 async function pollRenderJob(jobId) {
@@ -136,20 +376,29 @@ async function pollRenderJob(jobId) {
       const lines = Array.isArray(j.log) ? j.log : [];
       if (box) {
         box.hidden = false;
-        box.textContent = lines.join("\n");
-        box.scrollTop = box.scrollHeight;
+        let logText = lines.join("\n");
+        if (
+          j.status === "done" ||
+          j.status === "error" ||
+          j.status === "cancelled"
+        ) {
+          const code = j.exit_code != null ? j.exit_code : "?";
+          logText += "\n---\n退出码: " + code;
+        }
+        setRenderLogContent(box, logText);
       }
-      if (j.status === "done" || j.status === "error") {
+      if (j.status === "done" || j.status === "error" || j.status === "cancelled") {
         stopRenderPoll();
         setRenderUiBusy(false);
-        const code = j.exit_code != null ? j.exit_code : "?";
-        const tail = "\n---\n退出码: " + code;
-        if (box) box.textContent = lines.join("\n") + tail;
         if (st) {
-          st.textContent =
-            j.status === "done" && j.exit_code === 0
-              ? "渲染完成"
-              : "渲染结束（有错误或非零退出码）";
+          if (j.status === "cancelled") {
+            st.textContent = "已终止渲染";
+          } else {
+            st.textContent =
+              j.status === "done" && j.exit_code === 0
+                ? "渲染完成"
+                : "渲染结束（有错误或非零退出码）";
+          }
         }
         if (j.status === "done" && j.exit_code === 0) {
           syncPreviewFromCfg(true);
@@ -161,7 +410,10 @@ async function pollRenderJob(jobId) {
       if (st) st.textContent = "轮询失败";
       if (box) {
         box.hidden = false;
-        box.textContent += "\n" + (e && e.message ? e.message : e);
+        setRenderLogContent(
+          box,
+          (box.textContent || "") + "\n" + (e && e.message ? e.message : e)
+        );
       }
     } finally {
       pollBusy = false;
@@ -169,6 +421,42 @@ async function pollRenderJob(jobId) {
   };
   await tick();
   renderPollTimer = setInterval(tick, 800);
+}
+
+async function requestCancelRender() {
+  const id = renderActiveJobId;
+  if (!id) return;
+  if (
+    !window.confirm(
+      "确定终止当前渲染任务吗？将向子进程发送 SIGTERM；未完成的步骤不会写入成片。"
+    )
+  ) {
+    return;
+  }
+  try {
+    await api("/api/jobs/" + encodeURIComponent(id) + "/cancel", {
+      method: "POST",
+      body: "{}",
+    });
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  stopRenderPoll();
+  setRenderUiBusy(false);
+  const st = $("renderStatus");
+  const box = $("renderLogBox");
+  if (st) st.textContent = "已终止渲染";
+  try {
+    const j = await api("/api/jobs/" + encodeURIComponent(id));
+    if (box && Array.isArray(j.log)) {
+      let logText = j.log.join("\n");
+      logText += "\n---\n退出码: " + (j.exit_code != null ? j.exit_code : "?");
+      setRenderLogContent(box, logText);
+    }
+  } catch (_) {
+    /* ignore */
+  }
 }
 
 /** 删除所有分镜上的 render_continue，使全镜参与管线（不再跳过任一分镜）。 */
@@ -179,14 +467,24 @@ function stripRenderContinueFromAllScenes() {
   }
 }
 
+/** 内存 cfg 是否为单镜试跑：任一分镜带 `render_continue: true`（与磁盘一致，以当前 cfg 为准）。 */
+function cfgUsesSoloSceneRenderContinue() {
+  if (!cfg || !Array.isArray(cfg.scenes)) return false;
+  return cfg.scenes.some(
+    (sc) => sc && typeof sc === "object" && sc.render_continue === true
+  );
+}
+
 /** 提交当前磁盘模版的全流程渲染任务（不弹确认）。 */
 async function executeFullPipelineRender() {
   stopRenderPoll();
+  renderActiveJobId = null;
+  syncRenderCancelVisibility();
   const box = $("renderLogBox");
   const st = $("renderStatus");
   if (box) {
     box.hidden = false;
-    box.textContent = "启动渲染…";
+    setRenderLogContent(box, "启动渲染…");
   }
   if (st) st.textContent = "提交渲染任务…";
   setRenderUiBusy(true);
@@ -197,6 +495,8 @@ async function executeFullPipelineRender() {
     });
     const jobId = res && res.job_id ? res.job_id : null;
     if (!jobId) throw new Error("未返回 job_id");
+    renderActiveJobId = jobId;
+    syncRenderCancelVisibility();
     if (st) st.textContent = "渲染进行中…";
     await pollRenderJob(jobId);
   } catch (e) {
@@ -205,7 +505,7 @@ async function executeFullPipelineRender() {
     if (st) st.textContent = "无法启动渲染";
     if (box) {
       box.hidden = false;
-      box.textContent = e && e.message ? e.message : String(e);
+      setRenderLogContent(box, e && e.message ? e.message : String(e));
     }
   }
 }
@@ -215,9 +515,32 @@ async function runRenderTemplate() {
     alert("请先加载模版");
     return;
   }
+  if (!cfg || !Array.isArray(cfg.scenes) || cfg.scenes.length === 0) {
+    alert("请先加载含分镜的模版");
+    return;
+  }
   const pathLabel = String(currentPath).trim();
-  const msg = `将按磁盘上的模版文件执行全流程渲染，耗时可能较长。\n\n模版：${pathLabel}\n\n未写入的编辑请先「应用分镜并编辑」。\n\n确定继续？`;
+  const i = Math.max(0, Math.min(selectedSceneIdx, cfg.scenes.length - 1));
+  const n = i + 1;
+  const solo = cfgUsesSoloSceneRenderContinue();
+  const msg = solo
+    ? `将**先静默保存**当前编辑（第 ${n} 镜）并同步 \`render_continue\`（仅该镜参与管线），再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
+    : `将**先静默保存**当前分镜（第 ${n} 镜）的编辑。当前模版**未启用**单镜跳过（无 \`render_continue: true\`），管线将**全镜**参与，与左侧换到哪一镜无关。\n\n模版：${pathLabel}\n\n确定继续？`;
   if (!window.confirm(msg)) return;
+  try {
+    if (solo) {
+      await persistTemplate({ silent: true });
+    } else {
+      stripRenderContinueFromAllScenes();
+      await persistTemplate({
+        silent: true,
+        applyRenderContinueSelection: false,
+      });
+    }
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
   await executeFullPipelineRender();
 }
 
@@ -287,6 +610,7 @@ function applyRenderContinueForSelection() {
 
 function collectCurrentSceneFromEditor() {
   if (!cfg || !Array.isArray(cfg.scenes)) return;
+  collectSceneTitleIntoCfg();
   const row = document.querySelector("#sceneEditor .scene-row");
   if (!row) return;
   const i = selectedSceneIdx;
@@ -310,6 +634,136 @@ function collectCurrentSceneFromEditor() {
   } else {
     delete o.bridge_after;
   }
+  applySceneBgmSegmentFromInputs(o, row);
+}
+
+function updateSceneTitleCardVisibility() {
+  const card = $("sceneTitleCard");
+  if (!card) return;
+  const has = !!(cfg && Array.isArray(cfg.scenes) && cfg.scenes.length > 0);
+  card.hidden = !has;
+}
+
+function syncSceneTitleTextareaDisabled() {
+  const en = $("sceneTitleEnabled");
+  const tx = $("sceneTitleText");
+  if (!en || !tx) return;
+  const on = en.checked;
+  tx.disabled = !on;
+  tx.setAttribute("aria-disabled", on ? "false" : "true");
+}
+
+function fillSceneTitleFormFromCfg() {
+  updateSceneTitleCardVisibility();
+  const enabled = $("sceneTitleEnabled");
+  const text = $("sceneTitleText");
+  const lab = $("sceneTitleSceneHint");
+  if (!enabled || !text) return;
+  if (!cfg || !Array.isArray(cfg.scenes) || cfg.scenes.length === 0) {
+    enabled.checked = false;
+    text.value = "";
+    if (lab) lab.textContent = "";
+    syncSceneTitleTextareaDisabled();
+    return;
+  }
+  let i = selectedSceneIdx;
+  if (i < 0 || i >= cfg.scenes.length) i = 0;
+  const sc = cfg.scenes[i];
+  if (lab) {
+    lab.textContent =
+      "当前分镜：第 " + (i + 1) + " / 共 " + cfg.scenes.length + " 镜（与「当前编辑」一致）";
+  }
+  const st = sc && sc.scene_title;
+  if (st && typeof st === "object") {
+    enabled.checked = true;
+    text.value = st.text != null ? String(st.text) : "";
+  } else {
+    enabled.checked = false;
+    text.value = "";
+  }
+  syncSceneTitleTextareaDisabled();
+}
+
+/** 将「分镜标题」卡片写入当前选中分镜的 `scene_title`（就地合并，保留 JSON 里其它键）。 */
+function collectSceneTitleIntoCfg() {
+  const enabled = $("sceneTitleEnabled");
+  const textEl = $("sceneTitleText");
+  if (!enabled || !textEl || !cfg || !Array.isArray(cfg.scenes)) return;
+  const i = selectedSceneIdx;
+  if (i < 0 || i >= cfg.scenes.length) return;
+  const o = cfg.scenes[i];
+  if (!o || typeof o !== "object") return;
+  if (!enabled.checked) {
+    delete o.scene_title;
+    return;
+  }
+  const raw = String(textEl.value || "").trim();
+  if (!raw) {
+    delete o.scene_title;
+    return;
+  }
+  const prev =
+    o.scene_title && typeof o.scene_title === "object" ? { ...o.scene_title } : {};
+  prev.text = raw;
+  o.scene_title = prev;
+}
+
+/**
+ * 分镜 `bgm_segment`：本镜 bed 覆盖根级 `bgm.global`（路径有效时）；见 pipeline_07 `parse_scene_bgm_segment`。
+ */
+function applySceneBgmSegmentFromInputs(o, row) {
+  if (!o || !row) return;
+  const baseEl = row.querySelector("input.scene-bgm-mat-base");
+  const pathEl = row.querySelector("input.scene-bgm-path");
+  const base =
+    baseEl && baseEl.value != null ? trimMaterialSlashes(baseEl.value) : "";
+  const rel =
+    pathEl && pathEl.value != null ? trimMaterialSlashes(pathEl.value) : "";
+  const fullPath = materialJoin(base, rel);
+  if (!fullPath) {
+    delete o.bgm_segment;
+    return;
+  }
+  const seg = { path: fullPath };
+  const gainEl = row.querySelector("input.scene-bgm-gain");
+  if (gainEl && gainEl.value !== "") {
+    const g = parseFloat(gainEl.value);
+    if (!Number.isNaN(g)) seg.gain_db = g;
+  }
+  const loopEl = row.querySelector("input.scene-bgm-loop");
+  if (loopEl && !loopEl.checked) seg.loop = false;
+  const xfIn = row.querySelector("input.scene-bgm-xfade-in");
+  const xfOut = row.querySelector("input.scene-bgm-xfade-out");
+  const xfAl = row.querySelector("input.scene-bgm-xfade");
+  if (xfIn && xfIn.value !== "") {
+    const v = parseFloat(xfIn.value);
+    if (!Number.isNaN(v)) seg.crossfade_in_sec = v;
+  }
+  if (xfOut && xfOut.value !== "") {
+    const v = parseFloat(xfOut.value);
+    if (!Number.isNaN(v)) seg.crossfade_out_sec = v;
+  }
+  if (xfAl && xfAl.value !== "") {
+    const v = parseFloat(xfAl.value);
+    if (!Number.isNaN(v)) seg.crossfade_sec = v;
+  }
+  o.bgm_segment = seg;
+}
+
+/**
+ * 在仅改动了内存中 `cfg.scenes[i].text` 时，把口播框内容与之一致，否则 `persistTemplate` 里
+ * 的 `collectCurrentSceneFromEditor` 仍会从 textarea 把旧正文写回（参见 commitHookDelete 注释）。
+ */
+function syncSceneTextareaFromCfgText(sceneIdx) {
+  if (!cfg || sceneIdx < 0 || sceneIdx >= cfg.scenes.length) return;
+  const row = document.querySelector("#sceneEditor .scene-row");
+  if (!row || String(row.dataset.index || "") !== String(sceneIdx)) return;
+  const sc = cfg.scenes[sceneIdx];
+  const ta = row.querySelector("textarea.scene-text");
+  if (!ta || !sc) return;
+  const want = sc.text != null ? String(sc.text) : "";
+  ta.value = want;
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /** 与 scripts/common/hook_markers.py 中正文标记一致 */
@@ -376,12 +830,12 @@ function stripAllHookMarkersFromText(text) {
 }
 
 async function clearSceneHotwordsConfirm(sceneIdx) {
-  alert(
-    "提醒：将删除本分镜 hotwords[] 中的全部条目，并立即保存到模版文件。\n口播正文不会改动。"
+  const ok = confirm(
+    "一键清除本分镜全部热词\n\n" +
+      "将删除 hotwords[] 中的全部条目，并立即保存到模版文件；口播正文不会改动。\n\n" +
+      "确定清除请点「确定」，放弃请点「取消」。"
   );
-  if (!confirm("最后确认：确定一键清除本分镜全部热词吗？")) {
-    return;
-  }
+  if (!ok) return;
   if (!cfg || sceneIdx < 0 || sceneIdx >= cfg.scenes.length) return;
   try {
     collectCurrentSceneFromEditor();
@@ -403,12 +857,12 @@ async function clearSceneHotwordsConfirm(sceneIdx) {
 }
 
 async function clearSceneHooksConfirm(sceneIdx) {
-  alert(
-    "提醒：将删除本分镜 hooks 配置，并从口播正文中移除全部 <hook>…</hook> 标记，随后保存到模版。"
+  const ok = confirm(
+    "一键清除本分镜全部钩子\n\n" +
+      "将删除本分镜 hooks 配置，并从口播正文中移除全部 <hook>…</hook> 标记，随后保存到模版。\n\n" +
+      "确定清除请点「确定」，放弃请点「取消」。"
   );
-  if (!confirm("最后确认：确定一键清除本分镜全部钩子吗？")) {
-    return;
-  }
+  if (!ok) return;
   if (!cfg || sceneIdx < 0 || sceneIdx >= cfg.scenes.length) return;
   try {
     collectCurrentSceneFromEditor();
@@ -421,6 +875,7 @@ async function clearSceneHooksConfirm(sceneIdx) {
     sc.text != null ? String(sc.text) : ""
   );
   delete sc.hooks;
+  syncSceneTextareaFromCfgText(sceneIdx);
   const hmDlg = $("hookMgrDlg");
   const hiDlg = $("hookInsertDlg");
   if (hmDlg && hmDlg.open) hmDlg.close();
@@ -460,6 +915,9 @@ function formatHookMgrOptionLabel(id, innerRaw) {
 
 let hookInsertTa = null;
 let hookInsertSceneIdx = -1;
+/** 打开插入钩子弹窗瞬间的选区；失焦后 selectionStart/End 不可靠，插入时必须用这个。 */
+let hookInsertSavedStart = 0;
+let hookInsertSavedEnd = 0;
 let hookMgrSceneIdx = -1;
 
 function getHookInsertKind() {
@@ -484,7 +942,10 @@ function syncHookInsertKindUI() {
   const lbl = $("hookInsertInnerLbl");
   const hintT = $("hookInsertHintText");
   const hintM = $("hookInsertHintMedia");
-  if (rowMedia) rowMedia.hidden = isText;
+  if (rowMedia) {
+    rowMedia.hidden = isText;
+    rowMedia.setAttribute("aria-hidden", isText ? "true" : "false");
+  }
   if (lbl) {
     lbl.textContent = isText
       ? "叠层文案（必填；写入钩内，成片 drawtext）"
@@ -492,6 +953,9 @@ function syncHookInsertKindUI() {
   }
   if (hintT) hintT.hidden = !isText;
   if (hintM) hintM.hidden = isText;
+  refreshHookInsertPlaybackSpeedVisibility();
+  refreshHookInsertMediaFillCanvasVisibility();
+  refreshHookInsertMediaOverlayDurationVisibility();
 }
 
 /** 合并后的 hooks 配置推断管理窗「文案 / 素材」 */
@@ -511,8 +975,41 @@ function syncHookMgrKindUI() {
   const kind = getHookMgrKind();
   const bt = $("hookMgrBlockText");
   const bm = $("hookMgrBlockMedia");
-  if (bt) bt.hidden = kind !== "text";
-  if (bm) bm.hidden = kind !== "media";
+  const showText = kind === "text";
+  const showMedia = kind === "media";
+  if (bt) {
+    bt.hidden = !showText;
+    bt.setAttribute("aria-hidden", showText ? "false" : "true");
+  }
+  if (bm) {
+    bm.hidden = !showMedia;
+    bm.setAttribute("aria-hidden", showMedia ? "false" : "true");
+  }
+  refreshHookMgrMediaVideoOnlyUI();
+  refreshHookMgrMediaFillCanvasVisibility();
+  refreshHookMgrMediaOverlayDurationVisibility();
+  refreshHookMgrTimelineBgmFieldsetLegend();
+  syncHookMgrMsModeUI();
+}
+
+/**
+ * 纯文案：仅 is_clear_before_hotwords 有意义 →「与热词叠层」。
+ * 图/视频素材：按拼接路径判断；仅视频时显示口播时间线 / mixin BGM 项，Legend 用全标题。
+ */
+function refreshHookMgrTimelineBgmFieldsetLegend() {
+  const fs = $("hookMgrFieldsetTimelineBgmHw");
+  if (!fs) return;
+  const leg = fs.querySelector("legend");
+  if (!leg) return;
+  const kind = getHookMgrKind();
+  if (kind === "text") {
+    leg.textContent = "与热词叠层";
+    return;
+  }
+  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
+  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const isVid = !!(full && isVideoPath(full));
+  leg.textContent = isVid ? "口播时间线 · BGM · 热词" : "与热词叠层";
 }
 
 function syncHookMgrMsModeUI() {
@@ -521,8 +1018,46 @@ function syncHookMgrMsModeUI() {
     "scale";
   const rs = $("hookMgrRowMsScale");
   const rw = $("hookMgrRowMsWh");
-  if (rs) rs.hidden = mode !== "scale";
-  if (rw) rw.hidden = mode !== "wh";
+  const hideScale = mode !== "scale";
+  const hideWh = mode !== "wh";
+  if (rs) {
+    rs.hidden = hideScale;
+    rs.setAttribute("aria-hidden", hideScale ? "true" : "false");
+  }
+  if (rw) {
+    rw.hidden = hideWh;
+    rw.setAttribute("aria-hidden", hideWh ? "true" : "false");
+  }
+}
+
+/** 插入钩子：勾选「铺满画布」时隐藏 scale，保存时不写 media_size。 */
+function refreshHookInsertMediaFillCanvasVisibility() {
+  const wrap = $("hookInsertMediaSizeWrap");
+  const cb = $("hookInsert_media_fill_canvas");
+  if (!wrap || !cb) return;
+  if (getHookInsertKind() !== "media") {
+    wrap.hidden = true;
+    wrap.setAttribute("aria-hidden", "true");
+    return;
+  }
+  const hide = !!cb.checked;
+  wrap.hidden = hide;
+  wrap.setAttribute("aria-hidden", hide ? "true" : "false");
+}
+
+/** 管理 hooks：勾选「铺满画布」时隐藏 media_size 模式与数值行。 */
+function refreshHookMgrMediaFillCanvasVisibility() {
+  const wrap = $("hookMgrMediaSizeWrap");
+  const cb = $("hookMgr_media_fill_canvas");
+  if (!wrap || !cb) return;
+  if (getHookMgrKind() !== "media") {
+    wrap.hidden = true;
+    wrap.setAttribute("aria-hidden", "true");
+    return;
+  }
+  const hide = !!cb.checked;
+  wrap.hidden = hide;
+  wrap.setAttribute("aria-hidden", hide ? "true" : "false");
 }
 
 function openHookInsertDialog(ta, sceneIdx) {
@@ -546,11 +1081,24 @@ function openHookInsertDialog(ta, sceneIdx) {
   const scaleInp = $("hookInsertScale");
   if (vidInp) vidInp.value = "";
   if (scaleInp) scaleInp.value = "";
+  const pbsIns = $("hookInsert_media_playback_speed");
+  if (pbsIns) pbsIns.value = "";
+  const durIns = $("hookInsertMediaDurationSec");
+  if (durIns) durIns.value = "";
+  const muteIns = $("hookInsertMuteVideo");
+  if (muteIns) muteIns.checked = false;
+  const baseInp = $("hookInsert_material_base");
+  if (baseInp) applyStoredMaterialBaseIfEmpty(baseInp);
   if (idInp) idInp.value = nextHookIdForSceneText(ta.value, sc);
   const ss = ta.selectionStart;
   const se = ta.selectionEnd;
+  hookInsertSavedStart = ss;
+  hookInsertSavedEnd = se;
   if (innerInp) innerInp.value = ss !== se ? ta.value.slice(ss, se) : "";
+  const hifc = $("hookInsert_media_fill_canvas");
+  if (hifc) hifc.checked = false;
   syncHookInsertKindUI();
+  applyHookInsertValidation(null);
   const dlg = $("hookInsertDlg");
   if (dlg && typeof dlg.showModal === "function") dlg.showModal();
   else alert("当前浏览器不支持 dialog。");
@@ -571,18 +1119,52 @@ async function commitHookInsert() {
     return;
   }
   let inner = ($("hookInsertInner") && $("hookInsertInner").value) || "";
-  if (/<\/hook/i.test(inner)) {
-    alert("钩内文案不能包含 </hook。");
+  const innerErrs = validateHookInnerText(inner);
+  if (innerErrs.length) {
+    applyHookInsertValidation(innerErrs, ["hookInsertInner"]);
     return;
   }
   if (kind === "text" && !String(inner).trim()) {
-    alert("纯文案叠层须填写叠层文案；若只需叠素材请选「图/视频素材」。");
+    applyHookInsertValidation(
+      [
+        "纯文案叠层须填写叠层文案；若只需叠素材请选「图/视频素材」。",
+      ],
+      ["hookInsertInner"]
+    );
     return;
   }
-  const ss = ta.selectionStart;
-  const se = ta.selectionEnd;
-  const tag = `<hook id='${id}'>${inner}</hook>`;
+  if (kind === "media") {
+    const pathErrs = validateHookMediaResourcePath(
+      "hookInsertVideo",
+      getHookInsertMaterialBaseFromUi
+    );
+    if (pathErrs.length) {
+      applyHookInsertValidation(pathErrs, [
+        "hookInsert_material_base",
+        "hookInsertVideo",
+      ]);
+      return;
+    }
+    applyHookInsertValidation(null);
+  } else {
+    applyHookInsertValidation(null);
+  }
   const v = ta.value;
+  const n = v.length;
+  let ss = hookInsertSavedStart;
+  let se = hookInsertSavedEnd;
+  if (!Number.isFinite(ss) || !Number.isFinite(se)) {
+    ss = ta.selectionStart;
+    se = ta.selectionEnd;
+  }
+  ss = Math.max(0, Math.min(Math.floor(ss), n));
+  se = Math.max(0, Math.min(Math.floor(se), n));
+  if (se < ss) {
+    const t = ss;
+    ss = se;
+    se = t;
+  }
+  const tag = `<hook id='${id}'>${inner}</hook>`;
   ta.value = v.slice(0, ss) + tag + v.slice(se);
   const pos = ss + tag.length;
   ta.setSelectionRange(pos, pos);
@@ -595,21 +1177,55 @@ async function commitHookInsert() {
     } else {
       const pathRaw =
         ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
-      /** 钩子素材路径：整段可编辑，不与热词「素材根」拼接 */
-      const pathFinal = pathRaw;
-      const scaleRaw =
-        ($("hookInsertScale") && $("hookInsertScale").value) || "";
-      const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
+      const pathFinal = materialJoin(
+        getHookInsertMaterialBaseFromUi(),
+        pathRaw
+      );
+      const fullBleed =
+        $("hookInsert_media_fill_canvas") &&
+        $("hookInsert_media_fill_canvas").checked;
       const mediaKey = hookMediaFieldKeyFromPath(pathFinal);
-      const o = {
-        media_size: {
+      const o = {};
+      if (fullBleed) {
+        o.media_fill_canvas = true;
+      } else {
+        const scaleRaw =
+          ($("hookInsertScale") && $("hookInsertScale").value) || "";
+        const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
+        o.media_size = {
           scale: Number.isNaN(scale) ? 100 : scale,
-        },
-      };
+        };
+      }
       if (pathFinal) {
         o[mediaKey] = pathFinal;
       } else {
         o.video = "";
+      }
+      if (pathFinal && isVideoPath(pathFinal)) {
+        const spdInp = $("hookInsert_media_playback_speed");
+        const spdRaw =
+          spdInp && spdInp.value != null
+            ? String(spdInp.value).trim()
+            : "";
+        if (spdRaw !== "") {
+          const n = parseFloat(spdRaw);
+          if (!Number.isNaN(n)) o.media_playback_speed = n;
+        }
+        if ($("hookInsertMuteVideo") && $("hookInsertMuteVideo").checked) {
+          o.mute_video = true;
+        }
+      }
+      if (pathFinal && isImagePath(pathFinal)) {
+        const mdRaw =
+          $("hookInsertMediaDurationSec") &&
+          String($("hookInsertMediaDurationSec").value || "").trim();
+        if (mdRaw !== "") {
+          const x = parseFloat(mdRaw);
+          if (!Number.isNaN(x)) o.duration_sec = x;
+        }
+      }
+      if (fullBleed) {
+        o.is_clear_before_hotwords = true;
       }
       sc.hooks[id] = o;
     }
@@ -620,6 +1236,7 @@ async function commitHookInsert() {
     alert(e.message || e);
     return;
   }
+  applyHookInsertValidation(null);
   if (dlg) dlg.close();
   try {
     await persistTemplate({ silent: true });
@@ -629,7 +1246,9 @@ async function commitHookInsert() {
 }
 
 function fillHookMgrForm(sceneIdx, hid) {
+  applyHookMgrValidation(null);
   const clearIds = [
+    "hookMgr_material_base",
     "hookMgrVideo",
     "hookMgrScale",
     "hookMgrLowVol",
@@ -639,6 +1258,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     "hookMgrY",
     "hookMgrMsW",
     "hookMgrMsH",
+    "hookMgr_media_playback_speed",
+    "hookMgrMediaDurationSec",
   ];
   if (!hid) {
     clearIds.forEach((id) => {
@@ -649,10 +1270,12 @@ function fillHookMgrForm(sceneIdx, hid) {
     const cl = $("hookMgrClearHw");
     const mv = $("hookMgrMuteVideo");
     const kb = $("hookMgrKeepBgm");
+    const hmf = $("hookMgr_media_fill_canvas");
     if (mx) mx.checked = false;
     if (cl) cl.checked = false;
     if (mv) mv.checked = false;
     if (kb) kb.checked = false;
+    if (hmf) hmf.checked = false;
     const mediaR = document.querySelector(
       'input[name="hookMgrKind"][value="media"]'
     );
@@ -662,7 +1285,6 @@ function fillHookMgrForm(sceneIdx, hid) {
     );
     if (scaleM) scaleM.checked = true;
     syncHookMgrKindUI();
-    syncHookMgrMsModeUI();
     return;
   }
   const m = getMergedHookCfg(sceneIdx, hid);
@@ -674,12 +1296,6 @@ function fillHookMgrForm(sceneIdx, hid) {
 
   const tt = $("hookMgrText");
   if (tt) tt.value = m.text != null ? String(m.text) : "";
-  const du = $("hookMgrDurationSec");
-  if (du) {
-    const d = m.duration_sec;
-    du.value =
-      d != null && d !== "" && !Number.isNaN(Number(d)) ? String(d) : "";
-  }
   const fs = $("hookMgrFontSize");
   if (fs) {
     const x = m.font_size;
@@ -690,36 +1306,60 @@ function fillHookMgrForm(sceneIdx, hid) {
   if (yy) yy.value = m.y != null ? String(m.y) : "";
 
   const ms = m.media_size && typeof m.media_size === "object" ? m.media_size : {};
-  const pw = ms.width;
-  const ph = ms.height;
-  const hasW = pw != null && !Number.isNaN(Number(pw)) && Number(pw) > 0;
-  const hasH = ph != null && !Number.isNaN(Number(ph)) && Number(ph) > 0;
-  if (hasW || hasH) {
-    const whM = document.querySelector(
-      'input[name="hookMgrMsMode"][value="wh"]'
-    );
-    if (whM) whM.checked = true;
-    const mw = $("hookMgrMsW");
-    const mh = $("hookMgrMsH");
-    if (mw) mw.value = hasW ? String(pw) : "";
-    if (mh) mh.value = hasH ? String(ph) : "";
-    const sc = $("hookMgrScale");
-    if (sc) sc.value = "";
-  } else {
+  const hasMs = Object.keys(ms).length > 0;
+  const hmf = $("hookMgr_media_fill_canvas");
+  const mfc = m.media_fill_canvas;
+  const fillTrue = mfc === true || mfc === "true" || mfc === 1;
+  const fillFalse = mfc === false || mfc === "false" || mfc === 0;
+  if (hmf) {
+    if (fillTrue) hmf.checked = true;
+    else if (fillFalse) hmf.checked = false;
+    else hmf.checked = !hasMs;
+  }
+
+  if (!hasMs) {
     const scM = document.querySelector(
       'input[name="hookMgrMsMode"][value="scale"]'
     );
     if (scM) scM.checked = true;
     const mw = $("hookMgrMsW");
     const mh = $("hookMgrMsH");
+    const sc = $("hookMgrScale");
     if (mw) mw.value = "";
     if (mh) mh.value = "";
-    const sc = $("hookMgrScale");
-    if (sc)
-      sc.value =
-        ms.scale != null && !Number.isNaN(Number(ms.scale))
-          ? String(ms.scale)
-          : "";
+    if (sc) sc.value = "";
+  } else {
+    const pw = ms.width;
+    const ph = ms.height;
+    const hasW = pw != null && !Number.isNaN(Number(pw)) && Number(pw) > 0;
+    const hasH = ph != null && !Number.isNaN(Number(ph)) && Number(ph) > 0;
+    if (hasW || hasH) {
+      const whM = document.querySelector(
+        'input[name="hookMgrMsMode"][value="wh"]'
+      );
+      if (whM) whM.checked = true;
+      const mw = $("hookMgrMsW");
+      const mh = $("hookMgrMsH");
+      if (mw) mw.value = hasW ? String(pw) : "";
+      if (mh) mh.value = hasH ? String(ph) : "";
+      const sc = $("hookMgrScale");
+      if (sc) sc.value = "";
+    } else {
+      const scM = document.querySelector(
+        'input[name="hookMgrMsMode"][value="scale"]'
+      );
+      if (scM) scM.checked = true;
+      const mw = $("hookMgrMsW");
+      const mh = $("hookMgrMsH");
+      if (mw) mw.value = "";
+      if (mh) mh.value = "";
+      const sc = $("hookMgrScale");
+      if (sc)
+        sc.value =
+          ms.scale != null && !Number.isNaN(Number(ms.scale))
+            ? String(ms.scale)
+            : "";
+    }
   }
 
   const v = $("hookMgrVideo");
@@ -744,7 +1384,10 @@ function fillHookMgrForm(sceneIdx, hid) {
         ? String(m.path)
         : "";
     const full = (vs || is || pk).trim();
-    v.value = full;
+    const baseInp = $("hookMgr_material_base");
+    if (baseInp) applyStoredMaterialBaseIfEmpty(baseInp);
+    const base = getHookMgrMaterialBaseFromUi();
+    v.value = stripMaterialBasePrefix(full, base);
   }
   if (lv) {
     const x = m.low_volume;
@@ -756,8 +1399,39 @@ function fillHookMgrForm(sceneIdx, hid) {
   if (mv) mv.checked = !!m.mute_video;
   if (kb) kb.checked = m.is_mute_bgm === false;
 
+  const pbs = $("hookMgr_media_playback_speed");
+  if (pbs) {
+    const x =
+      m.media_playback_speed != null
+        ? m.media_playback_speed
+        : m.playback_speed != null
+          ? m.playback_speed
+          : "";
+    pbs.value =
+      x !== "" && x != null && !Number.isNaN(Number(x)) ? String(x) : "";
+  }
+
+  const pathForDur = materialJoin(
+    getHookMgrMaterialBaseFromUi(),
+    ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim()
+  );
+  const du = $("hookMgrDurationSec");
+  const mud = $("hookMgrMediaDurationSec");
+  const d = m.duration_sec;
+  const dStr =
+    d != null && d !== "" && !Number.isNaN(Number(d)) ? String(d) : "";
+  if (kind === "text") {
+    if (du) du.value = dStr;
+    if (mud) mud.value = "";
+  } else {
+    if (du) du.value = "";
+    if (mud) {
+      mud.value =
+        pathForDur && isImagePath(pathForDur) ? dStr : "";
+    }
+  }
+
   syncHookMgrKindUI();
-  syncHookMgrMsModeUI();
 }
 
 function openHookManageDialog(sceneIdx) {
@@ -769,6 +1443,7 @@ function openHookManageDialog(sceneIdx) {
     return;
   }
   hookMgrSceneIdx = sceneIdx;
+  applyHookMgrValidation(null);
   const sc = cfg.scenes[sceneIdx];
   const text = sc.text != null ? String(sc.text) : "";
   const fromText = collectHookIdsFromText(text);
@@ -839,59 +1514,97 @@ async function commitHookMgrSave() {
     }
     sc.hooks[hid] = o;
   } else {
-    const msMode =
-      document.querySelector('input[name="hookMgrMsMode"]:checked')?.value ||
-      "scale";
+    const pathErrs = validateHookMediaResourcePath(
+      "hookMgrVideo",
+      getHookMgrMaterialBaseFromUi
+    );
+    if (pathErrs.length) {
+      applyHookMgrValidation(pathErrs, [
+        "hookMgr_material_base",
+        "hookMgrVideo",
+      ]);
+      return;
+    }
+    applyHookMgrValidation(null);
     const o = {};
-    if (msMode === "wh") {
-      const wRaw = ($("hookMgrMsW") && $("hookMgrMsW").value || "").trim();
-      const hRaw = ($("hookMgrMsH") && $("hookMgrMsH").value || "").trim();
-      const w = parseFloat(wRaw);
-      const h = parseFloat(hRaw);
-      o.media_size = {};
-      if (!Number.isNaN(w) && w > 0) o.media_size.width = w;
-      if (!Number.isNaN(h) && h > 0) o.media_size.height = h;
-      if (
-        o.media_size.width == null &&
-        o.media_size.height == null
-      ) {
+    const fullBleed =
+      $("hookMgr_media_fill_canvas") && $("hookMgr_media_fill_canvas").checked;
+    if (fullBleed) {
+      o.media_fill_canvas = true;
+    } else {
+      const msMode =
+        document.querySelector('input[name="hookMgrMsMode"]:checked')?.value ||
+        "scale";
+      if (msMode === "wh") {
+        const wRaw = ($("hookMgrMsW") && $("hookMgrMsW").value || "").trim();
+        const hRaw = ($("hookMgrMsH") && $("hookMgrMsH").value || "").trim();
+        const w = parseFloat(wRaw);
+        const h = parseFloat(hRaw);
+        o.media_size = {};
+        if (!Number.isNaN(w) && w > 0) o.media_size.width = w;
+        if (!Number.isNaN(h) && h > 0) o.media_size.height = h;
+        if (
+          o.media_size.width == null &&
+          o.media_size.height == null
+        ) {
+          const scaleRaw = ($("hookMgrScale") && $("hookMgrScale").value) || "";
+          const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
+          o.media_size = {
+            scale: Number.isNaN(scale) ? 100 : scale,
+          };
+        }
+      } else {
         const scaleRaw = ($("hookMgrScale") && $("hookMgrScale").value) || "";
         const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
         o.media_size = {
           scale: Number.isNaN(scale) ? 100 : scale,
         };
       }
-    } else {
-      const scaleRaw = ($("hookMgrScale") && $("hookMgrScale").value) || "";
-      const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
-      o.media_size = {
-        scale: Number.isNaN(scale) ? 100 : scale,
-      };
     }
     const pathRaw = (($("hookMgrVideo") && $("hookMgrVideo").value) || "").trim();
-    /** 钩子路径：以输入框为准整段保存，不与热词素材根拼接 */
-    const pathFinal = pathRaw;
+    const pathFinal = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
     if (pathFinal) {
       o[hookMediaFieldKeyFromPath(pathFinal)] = pathFinal;
     } else {
       o.video = "";
     }
-    const lvRaw = ($("hookMgrLowVol") && $("hookMgrLowVol").value) || "";
-    if (lvRaw.trim() !== "") {
-      const lv = parseFloat(lvRaw);
-      if (!Number.isNaN(lv)) o.low_volume = lv;
-    }
-    if ($("hookMgrMuteVideo") && $("hookMgrMuteVideo").checked) {
-      o.mute_video = true;
-    }
-    if ($("hookMgrMixin") && $("hookMgrMixin").checked) {
-      o.is_mixin_timeline = true;
-    }
-    if ($("hookMgrKeepBgm") && $("hookMgrKeepBgm").checked) {
-      o.is_mute_bgm = false;
-    }
-    if ($("hookMgrClearHw") && $("hookMgrClearHw").checked) {
+    if (
+      fullBleed ||
+      ($("hookMgrClearHw") && $("hookMgrClearHw").checked)
+    ) {
       o.is_clear_before_hotwords = true;
+    }
+    if (pathFinal && isVideoPath(pathFinal)) {
+      const lvRaw = ($("hookMgrLowVol") && $("hookMgrLowVol").value) || "";
+      if (lvRaw.trim() !== "") {
+        const lv = parseFloat(lvRaw);
+        if (!Number.isNaN(lv)) o.low_volume = lv;
+      }
+      if ($("hookMgrMuteVideo") && $("hookMgrMuteVideo").checked) {
+        o.mute_video = true;
+      }
+      if ($("hookMgrMixin") && $("hookMgrMixin").checked) {
+        o.is_mixin_timeline = true;
+      }
+      if ($("hookMgrKeepBgm") && $("hookMgrKeepBgm").checked) {
+        o.is_mute_bgm = false;
+      }
+      const pbsEl = $("hookMgr_media_playback_speed");
+      const spdRaw =
+        pbsEl && pbsEl.value != null ? String(pbsEl.value).trim() : "";
+      if (spdRaw !== "") {
+        const n = parseFloat(spdRaw);
+        if (!Number.isNaN(n)) o.media_playback_speed = n;
+      }
+    }
+    if (pathFinal && isImagePath(pathFinal)) {
+      const mdRaw =
+        $("hookMgrMediaDurationSec") &&
+        String($("hookMgrMediaDurationSec").value || "").trim();
+      if (mdRaw !== "") {
+        const x = parseFloat(mdRaw);
+        if (!Number.isNaN(x)) o.duration_sec = x;
+      }
     }
     sc.hooks[hid] = o;
   }
@@ -907,6 +1620,7 @@ async function commitHookMgrSave() {
     alert(e.message || e);
     return;
   }
+  applyHookMgrValidation(null);
   const dlg = $("hookMgrDlg");
   if (dlg) dlg.close();
 }
@@ -1004,6 +1718,8 @@ const HW_KNOWN_KEYS = new Set([
   "media_placement",
   "center_media_max_w_px",
   "center_media_max_h_px",
+  "media_playback_speed",
+  "mute_video",
   "t_in_sec",
   "t_out_sec",
   "x",
@@ -1050,16 +1766,32 @@ function updateHwKindContextHint(kind) {
   if (!el) return;
   const lines = {
     text:
-      "当前：文字条 — 仅编辑「文案 + 布局与样式」；下方不显示画中素材与素材目录。",
+      "当前：文字条（纯文本叠字）— 仅编辑「文案 + 布局与样式」；不显示画中素材与多格列表。时间与对齐、音效、高级坐标仍可为本条填写。",
     media:
-      "当前：单条画中素材 — 仅编辑 media 路径与画中选项；不显示文字条布局与多格列表。",
+      "当前：单条画中素材 — 素材根与 media 路径同一行（前根后相对路径/浏览）；不显示文字条布局与多格列表。",
     media_group:
       "当前：多格素材 — 仅编辑 media_group 各格；不显示单条 media 与文字条布局。",
   };
   el.textContent = lines[kind] || "";
 }
 
-function setHwKindUI(kind) {
+/** 单条 media：根路径输入与 media 同行；多格：同一输入框移到多格区顶部。 */
+function placeMaterialBaseInput(kind) {
+  const wrap = $("hwMaterialBaseWrap");
+  const hostMedia = $("hwMaterialBaseHostMedia");
+  const hostGroup = $("hwMaterialBaseHostGroup");
+  const mgWrap = $("hwMgMaterialBaseWrap");
+  if (!wrap || !hostMedia || !hostGroup) return;
+  if (kind === "media_group") {
+    hostGroup.appendChild(wrap);
+    if (mgWrap) mgWrap.hidden = false;
+  } else {
+    hostMedia.appendChild(wrap);
+    if (mgWrap) mgWrap.hidden = true;
+  }
+}
+
+function setHwKindUI(kind, mergedOpt) {
   document.querySelectorAll('#hwDlgForm input[name="hwKind"]').forEach((r) => {
     r.checked = r.value === kind;
   });
@@ -1072,14 +1804,29 @@ function setHwKindUI(kind) {
     panel.hidden = !show;
     panel.classList.toggle("hw-panel--hidden", !show);
   });
-  const matFs = $("hwMaterialBaseFs");
-  if (matFs) {
-    const showMat = kind === "media" || kind === "media_group";
-    matFs.hidden = !showMat;
-    matFs.classList.toggle("hw-panel--hidden", !showMat);
-  }
+  placeMaterialBaseInput(kind);
   updateHwKindContextHint(kind);
+  let merged = mergedOpt;
+  if (merged == null && hwEditSceneIdx >= 0 && hwEditHotwordIdx >= 0 && cfg) {
+    const sc = cfg.scenes[hwEditSceneIdx];
+    const item =
+      sc && Array.isArray(sc.hotwords) ? sc.hotwords[hwEditHotwordIdx] : null;
+    if (item) {
+      const def = getEffectiveHotwordsDefaults(cfg, hwEditSceneIdx);
+      merged = { ...def, ...item };
+    }
+  }
+  if (merged) {
+    fillHotwordForm(merged);
+    if (kind === "media_group") {
+      renderMediaGroupList(merged.media_group, getMaterialBaseFromUi());
+    } else {
+      renderMediaGroupList(undefined, getMaterialBaseFromUi());
+    }
+  }
   refreshHotwordSfxFieldsetVisibility();
+  refreshHotwordMediaPlaybackSpeedVisibility();
+  refreshHotwordMediaPlacementSizeVisibility();
 }
 
 function wireHwKindRadios() {
@@ -1102,12 +1849,20 @@ function collectMediaGroupFromUI() {
     if (!path) return;
     const o = { path };
     if (sm) o.subtitle_match = sm;
+    if (isVideoPath(path)) {
+      const spdInp = row.querySelector(".hw-mg-playback-speed");
+      const spdRaw = spdInp && spdInp.value != null ? String(spdInp.value).trim() : "";
+      if (spdRaw !== "") {
+        const n = parseFloat(spdRaw);
+        if (!Number.isNaN(n)) o.media_playback_speed = n;
+      }
+    }
     out.push(o);
   });
   return out;
 }
 
-function addMediaGroupRow(path, sm) {
+function addMediaGroupRow(path, sm, mediaPlaybackSpeed) {
   const list = $("hwMediaGroupList");
   if (!list) return;
   const row = document.createElement("div");
@@ -1130,7 +1885,8 @@ function addMediaGroupRow(path, sm) {
   const btnBr = document.createElement("button");
   btnBr.type = "button";
   btnBr.className = "btn-mini hw-mg-browse";
-  btnBr.textContent = "浏览…";
+  btnBr.title = "系统文件选择（可看预览）；通常只得到文件名";
+  setButtonIconContent(btnBr, UI_ICONS.folder, "浏览…");
   const inpFile = document.createElement("input");
   inpFile.type = "file";
   inpFile.className = "hw-mg-file hw-media-file-input";
@@ -1150,40 +1906,59 @@ function addMediaGroupRow(path, sm) {
   inpSm.type = "text";
   inpSm.className = "hw-mg-sm";
   inpSm.spellcheck = false;
+  inpSm.placeholder = "本格覆盖匹配，不写沿用父级 subtitle_match";
   inpSm.value = sm != null ? String(sm) : "";
   labSm.appendChild(spSm);
   labSm.appendChild(inpSm);
 
+  const labSpd = document.createElement("label");
+  labSpd.className = "hw-fld hw-mg-speed-fld";
+  labSpd.hidden = true;
+  labSpd.setAttribute("aria-hidden", "true");
+  const spSpd = document.createElement("span");
+  spSpd.className = "hw-lbl";
+  spSpd.innerHTML = "视频倍速 <code>media_playback_speed</code>（仅视频）";
+  const inpSpd = document.createElement("input");
+  inpSpd.type = "number";
+  inpSpd.className = "hw-mg-playback-speed";
+  inpSpd.step = "any";
+  inpSpd.min = "0.05";
+  inpSpd.max = "20";
+  inpSpd.placeholder = "1.0";
+  const spdInit =
+    mediaPlaybackSpeed != null && mediaPlaybackSpeed !== ""
+      ? String(mediaPlaybackSpeed)
+      : "";
+  inpSpd.value = spdInit;
+  labSpd.appendChild(spSpd);
+  labSpd.appendChild(inpSpd);
+
   const btnDel = document.createElement("button");
   btnDel.type = "button";
   btnDel.className = "btn-mini hw-mg-del";
-  btnDel.textContent = "删除本格";
+  setButtonIconContent(btnDel, UI_ICONS.trash, "删除本格");
 
   inner.appendChild(labPath);
   inner.appendChild(labSm);
+  inner.appendChild(labSpd);
   inner.appendChild(btnDel);
   row.appendChild(inner);
   list.appendChild(row);
 
-  btnBr.addEventListener("click", () => inpFile.click());
-  inpFile.addEventListener("change", () => {
-    const f = inpFile.files && inpFile.files[0];
-    if (!f) return;
-    let rel = "";
-    if (f.webkitRelativePath && String(f.webkitRelativePath).trim()) {
-      rel = String(f.webkitRelativePath).replace(/\\/g, "/");
-    } else {
-      rel = f.name;
-    }
-    inpPath.value = rel;
-    inpFile.value = "";
-  });
+  const onPathMaybeVideo = () => {
+    updateHwMgRowSpeedVisibility(row);
+  };
+  inpPath.addEventListener("input", onPathMaybeVideo);
+  inpPath.addEventListener("change", onPathMaybeVideo);
+
+  wireMediaPathPickerElements(inpPath, btnBr, inpFile);
   btnDel.addEventListener("click", () => {
     row.remove();
     if (!list.querySelector(".hw-mg-row")) {
-      addMediaGroupRow("", "");
+      addMediaGroupRow("", "", "");
     }
   });
+  onPathMaybeVideo();
 }
 
 function renderMediaGroupList(arr, stripBaseOpt) {
@@ -1194,36 +1969,231 @@ function renderMediaGroupList(arr, stripBaseOpt) {
   const stripB =
     stripBaseOpt != null ? trimMaterialSlashes(stripBaseOpt) : "";
   if (raw.length === 0) {
-    addMediaGroupRow("", "");
+    addMediaGroupRow("", "", "");
     return;
   }
   raw.forEach((el) => {
     if (typeof el === "string" && el.trim()) {
       let p = el.trim();
       if (stripB) p = stripMaterialBasePrefix(p, stripB);
-      addMediaGroupRow(p, "");
+      addMediaGroupRow(p, "", "");
     } else if (el && typeof el === "object") {
       let p = String(
         el.path || el.media || el.image || el.video || ""
       ).trim();
       const sm = String(el.subtitle_match || "").trim();
+      const spd =
+        el.media_playback_speed != null
+          ? el.media_playback_speed
+          : el.playback_speed != null
+            ? el.playback_speed
+            : "";
       if (stripB) p = stripMaterialBasePrefix(p, stripB);
-      if (p) addMediaGroupRow(p, sm);
+      if (p) addMediaGroupRow(p, sm, spd);
     }
   });
   if (!list.querySelector(".hw-mg-row")) {
-    addMediaGroupRow("", "");
+    addMediaGroupRow("", "", "");
   }
 }
 
 function wireMediaGroupAdd() {
   const b = $("hwGroupAdd");
   if (b) {
-    b.addEventListener("click", () => addMediaGroupRow("", ""));
+    b.addEventListener("click", () => addMediaGroupRow("", "", ""));
   }
 }
 
 const CS_MATERIAL_BASE_KEY = "videoWorkCsMaterialBase";
+const CS_SFX_BASE_KEY = "videoWorkCsSfxBase";
+
+/** 与管线常见视频后缀一致；用于 UI 是否展示 media_playback_speed。 */
+function isVideoPath(pathStr) {
+  const leaf = String(pathStr || "")
+    .trim()
+    .split(/[/\\]/)
+    .pop();
+  if (!leaf) return false;
+  return /\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(leaf);
+}
+
+/** 钩子素材路径是否为静态图（与管线 is_image_file / hookMediaFieldKeyFromPath 一致，用于叠层时长 UI）。 */
+function isImagePath(pathStr) {
+  const s = String(pathStr || "").trim().toLowerCase();
+  if (!s || isVideoPath(pathStr)) return false;
+  return /\.(png|jpe?g|gif|webp|bmp|tif|tiff|svg)$/.test(s);
+}
+
+function updateHwMgRowSpeedVisibility(row) {
+  if (!row || !row.querySelector) return;
+  const fld = row.querySelector(".hw-mg-speed-fld");
+  if (!fld) return;
+  const base = getMaterialBaseFromUi();
+  const rawPath = row.querySelector(".hw-mg-path")?.value?.trim() ?? "";
+  const path = materialJoin(base, rawPath);
+  const show = isVideoPath(path);
+  fld.hidden = !show;
+  fld.setAttribute("aria-hidden", show ? "false" : "true");
+}
+
+/** 单条 media / 多格各行：路径为视频时显示倍速配置。 */
+function refreshHookInsertPlaybackSpeedVisibility() {
+  const row = $("hookInsertPlaybackSpeedRow");
+  const rowMute = $("hookInsertMuteVideoRow");
+  if (getHookInsertKind() !== "media") {
+    if (row) {
+      row.hidden = true;
+      row.setAttribute("aria-hidden", "true");
+    }
+    if (rowMute) {
+      rowMute.hidden = true;
+      rowMute.setAttribute("aria-hidden", "true");
+    }
+    return;
+  }
+  const pathRaw =
+    ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
+  const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
+  const show = isVideoPath(full);
+  if (row) {
+    row.hidden = !show;
+    row.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+  if (rowMute) {
+    rowMute.hidden = !show;
+    rowMute.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+}
+
+/**
+ * 管理 hooks（media）：仅当素材路径为视频时显示「音量与轨道」
+ *（原声音量、静音、倍速）；静态图无音轨，不显示。
+ * is_mixin_timeline / is_mute_bgm 在独立 fieldset 中，同条件显隐，避免与「热词」第三项被整块遮住。
+ */
+function refreshHookMgrMediaVideoOnlyUI() {
+  const fs = $("hookMgrFieldsetVolumeTrack");
+  const rowMix = $("hookMgrRowMixinBgm");
+  const hintMix = $("hookMgrMixinBgmHint");
+  const rowPbs = $("hookMgrPlaybackSpeedRow");
+  const kind = getHookMgrKind();
+  if (kind !== "media") {
+    if (fs) {
+      fs.hidden = true;
+      fs.setAttribute("aria-hidden", "true");
+    }
+    if (rowMix) {
+      rowMix.hidden = true;
+      rowMix.setAttribute("aria-hidden", "true");
+    }
+    if (hintMix) hintMix.hidden = true;
+    if (rowPbs) {
+      rowPbs.hidden = true;
+      rowPbs.setAttribute("aria-hidden", "true");
+    }
+    return;
+  }
+  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
+  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const show = !!(full && isVideoPath(full));
+  if (fs) {
+    fs.hidden = !show;
+    fs.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+  if (rowMix) {
+    rowMix.hidden = !show;
+    rowMix.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+  if (hintMix) hintMix.hidden = show;
+  if (rowPbs) {
+    rowPbs.hidden = !show;
+    rowPbs.setAttribute("aria-hidden", show ? "false" : "true");
+  }
+}
+
+function refreshHookMgrMediaOverlayDurationVisibility() {
+  const row = $("hookMgrRowMediaOverlayDuration");
+  if (!row) return;
+  if (getHookMgrKind() !== "media") {
+    row.hidden = true;
+    row.setAttribute("aria-hidden", "true");
+    return;
+  }
+  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
+  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const show = !!(full && isImagePath(full));
+  row.hidden = !show;
+  row.setAttribute("aria-hidden", show ? "false" : "true");
+}
+
+function refreshHookInsertMediaOverlayDurationVisibility() {
+  const row = $("hookInsertRowMediaOverlayDuration");
+  if (!row) return;
+  if (getHookInsertKind() !== "media") {
+    row.hidden = true;
+    row.setAttribute("aria-hidden", "true");
+    return;
+  }
+  const pathRaw =
+    ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
+  const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
+  const show = !!(full && isImagePath(full));
+  row.hidden = !show;
+  row.setAttribute("aria-hidden", show ? "false" : "true");
+}
+
+function refreshHotwordMediaPlaybackSpeedVisibility() {
+  const kind = getHwKindFromUI();
+  const wrap = $("hwMediaSpeedRow");
+  const wrapMute = $("hwMediaMuteVideoRow");
+  if (wrap) {
+    if (kind !== "media") {
+      wrap.hidden = true;
+      wrap.setAttribute("aria-hidden", "true");
+    } else {
+      const base = getMaterialBaseFromUi();
+      const rel = ($("hwf_media") && $("hwf_media").value) || "";
+      const full = materialJoin(base, String(rel).trim());
+      const show = isVideoPath(full);
+      wrap.hidden = !show;
+      wrap.setAttribute("aria-hidden", show ? "false" : "true");
+    }
+  }
+  if (wrapMute) {
+    if (kind !== "media") {
+      wrapMute.hidden = true;
+      wrapMute.setAttribute("aria-hidden", "true");
+    } else {
+      const base = getMaterialBaseFromUi();
+      const rel = ($("hwf_media") && $("hwf_media").value) || "";
+      const full = materialJoin(base, String(rel).trim());
+      const show = isVideoPath(full);
+      wrapMute.hidden = !show;
+      wrapMute.setAttribute("aria-hidden", show ? "false" : "true");
+    }
+  }
+  const list = $("hwMediaGroupList");
+  if (list) {
+    list.querySelectorAll(".hw-mg-row").forEach((row) =>
+      updateHwMgRowSpeedVisibility(row)
+    );
+  }
+}
+
+/** 单条 media：铺满画布时不收集/不展示画中位置与小框尺寸。 */
+function refreshHotwordMediaPlacementSizeVisibility() {
+  const wrap = $("hwMediaPlacementSizeWrap");
+  const fill = $("hwf_media_fill_canvas");
+  if (!wrap || !fill) return;
+  const kind = getHwKindFromUI();
+  if (kind !== "media") {
+    wrap.hidden = true;
+    wrap.setAttribute("aria-hidden", "true");
+    return;
+  }
+  const hide = !!fill.checked;
+  wrap.hidden = hide;
+  wrap.setAttribute("aria-hidden", hide ? "true" : "false");
+}
 
 function trimMaterialSlashes(s) {
   return String(s || "")
@@ -1253,8 +2223,242 @@ function materialJoin(base, rel) {
   return b + "/" + r;
 }
 
+const WS_MEDIA_NAME_RE =
+  /\.(mp4|mov|webm|mkv|m4v|avi|png|jpe?g|gif|webp)$/i;
+const WS_AUDIO_NAME_RE =
+  /\.(wav|mp3|m4a|aac|flac|ogg|opus|wma)$/i;
+
+function workspaceBrowseEntryVisible(entry, fileFilter) {
+  if (!entry || entry.type === "dir") return true;
+  if (!fileFilter) return true;
+  if (fileFilter === "media") return WS_MEDIA_NAME_RE.test(entry.name);
+  if (fileFilter === "audio") return WS_AUDIO_NAME_RE.test(entry.name);
+  return true;
+}
+
+function parentDirRelPath(rel) {
+  const t = trimMaterialSlashes(String(rel || ""));
+  if (!t) return "";
+  const i = t.lastIndexOf("/");
+  return i <= 0 ? "" : t.slice(0, i);
+}
+
+function notifyPathInputUpdated(el) {
+  if (!el) return;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function persistMaterialBaseToStorageFromEl(el) {
+  if (!el) return;
+  try {
+    localStorage.setItem(CS_MATERIAL_BASE_KEY, String(el.value).trim());
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+let _wsBrowseCtx = null;
+let _wsBrowseData = null;
+
+function workspaceBrowseDefaultStartPath(ctx) {
+  let s = trimMaterialSlashes(ctx.startPath || "");
+  if (!s && ctx.baseEl) s = trimMaterialSlashes(ctx.baseEl.value || "");
+  if (ctx.relEl) {
+    const joined = materialJoin(
+      ctx.baseEl ? trimMaterialSlashes(ctx.baseEl.value || "") : "",
+      ctx.relEl.value || ""
+    );
+    if (joined) {
+      const par = parentDirRelPath(joined);
+      if (par) s = par;
+    }
+  }
+  if (!s) s = "material";
+  return s;
+}
+
+async function workspaceBrowseLoad(relPath) {
+  const q = encodeURIComponent(relPath || "");
+  const data = await api("/api/workspace/browse?path=" + q);
+  _wsBrowseData = data;
+  renderWorkspaceBrowseUi();
+  return data;
+}
+
+function updateWorkspaceBrowseSceneHint() {
+  const el = $("workspaceBrowseSceneHint");
+  if (!el) return;
+  if (
+    typeof selectedSceneIdx === "number" &&
+    selectedSceneIdx >= 0 &&
+    cfg &&
+    Array.isArray(cfg.scenes) &&
+    cfg.scenes.length > 0
+  ) {
+    const n = cfg.scenes.length;
+    const i = Math.min(Math.max(0, selectedSceneIdx), n - 1);
+    el.textContent = " · 当前编辑：分镜 " + (i + 1) + " / 共 " + n + " 镜";
+    el.removeAttribute("hidden");
+  } else {
+    el.textContent = "";
+    el.setAttribute("hidden", "true");
+  }
+}
+
+function renderWorkspaceBrowseUi() {
+  const data = _wsBrowseData;
+  const bc = $("workspaceBrowseBreadcrumb");
+  const list = $("workspaceBrowseList");
+  const st = $("workspaceBrowseStatus");
+  const up = $("workspaceBrowseUp");
+  if (!data || !bc || !list) return;
+  const ctx = _wsBrowseCtx || {};
+  const filter = ctx.fileFilter || null;
+  const pathDisp = data.path ? data.path : "（项目根）";
+  bc.replaceChildren();
+  const rootA = document.createElement("a");
+  rootA.href = "#";
+  rootA.textContent = "video-work";
+  rootA.addEventListener("click", (e) => {
+    e.preventDefault();
+    workspaceBrowseLoad("").catch((err) => alert(err.message || err));
+  });
+  bc.appendChild(rootA);
+  if (data.path) {
+    let acc = "";
+    data.path.split("/").forEach((seg) => {
+      if (!seg) return;
+      acc = acc ? acc + "/" + seg : seg;
+      const sep = document.createElement("span");
+      sep.className = "bc-sep";
+      sep.textContent = "/";
+      bc.appendChild(sep);
+      const a = document.createElement("a");
+      a.href = "#";
+      a.textContent = seg;
+      const target = acc;
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        workspaceBrowseLoad(target).catch((err) => alert(err.message || err));
+      });
+      bc.appendChild(a);
+    });
+  }
+  list.replaceChildren();
+  const entries = Array.isArray(data.entries) ? data.entries : [];
+  entries.forEach((en) => {
+    if (!workspaceBrowseEntryVisible(en, filter)) return;
+    const li = document.createElement("li");
+    li.setAttribute("role", "option");
+    if (en.type === "dir") {
+      li.className = "is-dir";
+      li.innerHTML =
+        '<span class="wb-ico" aria-hidden="true">📁</span><span class="wb-name"></span>';
+      li.querySelector(".wb-name").textContent = en.name + "/";
+      li.addEventListener("click", () => {
+        workspaceBrowseLoad(en.rel).catch((e) => alert(e.message || e));
+      });
+    } else {
+      li.className = "is-file is-file--browse-only";
+      li.title = "选文件请用表单「浏览…」打开系统文件框";
+      li.innerHTML =
+        '<span class="wb-ico" aria-hidden="true">📄</span><span class="wb-name"></span>';
+      li.querySelector(".wb-name").textContent = en.name;
+    }
+    list.appendChild(li);
+  });
+  if (up) up.disabled = data.parent === null || data.parent === undefined;
+  let hint =
+    (data.truncated ? "条目过多已截断显示；请进入子目录。 " : "") +
+    "当前：" +
+    pathDisp;
+  if (st) st.textContent = hint;
+}
+
+async function openWorkspacePathBrowser(ctx) {
+  const dlg = $("workspaceBrowseDlg");
+  if (!dlg || !dlg.showModal) {
+    alert("当前浏览器不支持 dialog，请换用 Chrome / Edge / Safari 较新版本。");
+    return;
+  }
+  _wsBrowseCtx = ctx || {};
+  const start = workspaceBrowseDefaultStartPath(_wsBrowseCtx);
+  try {
+    await workspaceBrowseLoad(start);
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  const setBase = $("workspaceBrowseSetBase");
+  if (setBase) setBase.hidden = !(ctx && ctx.baseEl);
+  updateWorkspaceBrowseSceneHint();
+  dlg.showModal();
+}
+
+function installWorkspaceBrowseDialog() {
+  const dlg = $("workspaceBrowseDlg");
+  const up = $("workspaceBrowseUp");
+  const ref = $("workspaceBrowseRefresh");
+  const setBase = $("workspaceBrowseSetBase");
+  if (up) {
+    up.addEventListener("click", () => {
+      const data = _wsBrowseData;
+      if (!data || data.parent === null || data.parent === undefined) return;
+      workspaceBrowseLoad(data.parent).catch((e) => alert(e.message || e));
+    });
+  }
+  if (ref) {
+    ref.addEventListener("click", () => {
+      const data = _wsBrowseData;
+      const p = data && data.path != null ? data.path : "";
+      workspaceBrowseLoad(p).catch((e) => alert(e.message || e));
+    });
+  }
+  if (setBase) {
+    setBase.addEventListener("click", () => {
+      const ctx = _wsBrowseCtx;
+      const data = _wsBrowseData;
+      if (!ctx || !ctx.baseEl || !data) return;
+      const v = data.path != null ? String(data.path) : "";
+      ctx.baseEl.value = v;
+      notifyPathInputUpdated(ctx.baseEl);
+      persistMaterialBaseToStorageFromEl(ctx.baseEl);
+      if (dlg) dlg.close();
+    });
+  }
+  if (dlg) {
+    dlg.addEventListener("close", () => {
+      _wsBrowseCtx = null;
+      _wsBrowseData = null;
+    });
+  }
+}
+
+function wireMaterialBasePickButtons() {
+  [
+    ["hwf_material_base_browse", "hwf_material_base"],
+    ["hwf_sfx_base_browse", "hwf_sfx_base"],
+    ["hookInsert_material_base_browse", "hookInsert_material_base"],
+    ["hookMgr_material_base_browse", "hookMgr_material_base"],
+  ].forEach(([bid, iid]) => {
+    const b = $(bid);
+    const inp = $(iid);
+    if (b && inp) {
+      b.addEventListener("click", () =>
+        openWorkspacePathBrowser({ baseEl: inp, relEl: null, startPath: inp.value })
+      );
+    }
+  });
+}
+
 function getMaterialBaseFromUi() {
   const el = $("hwf_material_base");
+  return el && el.value != null ? trimMaterialSlashes(el.value) : "";
+}
+
+function getSfxBaseFromUi() {
+  const el = $("hwf_sfx_base");
   return el && el.value != null ? trimMaterialSlashes(el.value) : "";
 }
 
@@ -1278,6 +2482,83 @@ function wireMaterialBaseField() {
   el.addEventListener("blur", save);
 }
 
+function wireSfxBaseField() {
+  const el = $("hwf_sfx_base");
+  if (!el) return;
+  try {
+    const v = localStorage.getItem(CS_SFX_BASE_KEY);
+    if (v != null) el.value = v;
+  } catch (e) {
+    /* ignore */
+  }
+  const save = () => {
+    try {
+      localStorage.setItem(CS_SFX_BASE_KEY, String(el.value).trim());
+    } catch (e) {
+      /* ignore */
+    }
+  };
+  el.addEventListener("change", save);
+  el.addEventListener("blur", save);
+}
+
+function applyStoredMaterialBaseIfEmpty(el) {
+  if (!el) return;
+  if (String(el.value || "").trim()) return;
+  try {
+    const s = localStorage.getItem(CS_MATERIAL_BASE_KEY);
+    if (s != null && String(s).trim()) el.value = String(s).trim();
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/** 分镜 BGM 素材根：与热词共用 localStorage，blur 写回 */
+function wireSceneBgmMaterialBase(el) {
+  if (!el) return;
+  const save = () => {
+    try {
+      localStorage.setItem(CS_MATERIAL_BASE_KEY, String(el.value).trim());
+    } catch (e) {
+      /* ignore */
+    }
+  };
+  el.addEventListener("change", save);
+  el.addEventListener("blur", save);
+}
+
+function getHookMgrMaterialBaseFromUi() {
+  const el = $("hookMgr_material_base");
+  return el && el.value != null ? trimMaterialSlashes(el.value) : "";
+}
+
+function getHookInsertMaterialBaseFromUi() {
+  const el = $("hookInsert_material_base");
+  return el && el.value != null ? trimMaterialSlashes(el.value) : "";
+}
+
+function wireHookMaterialBaseFields() {
+  ["hookMgr_material_base", "hookInsert_material_base"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    try {
+      const v = localStorage.getItem(CS_MATERIAL_BASE_KEY);
+      if (v != null) el.value = v;
+    } catch (e) {
+      /* ignore */
+    }
+    const save = () => {
+      try {
+        localStorage.setItem(CS_MATERIAL_BASE_KEY, String(el.value).trim());
+      } catch (e) {
+        /* ignore */
+      }
+    };
+    el.addEventListener("change", save);
+    el.addEventListener("blur", save);
+  });
+}
+
 function applyMaterialBaseStripToForm(merged) {
   const base = getMaterialBaseFromUi();
   const m = $("hwf_media");
@@ -1285,6 +2566,16 @@ function applyMaterialBaseStripToForm(merged) {
   const med = merged.media;
   if (med != null && String(med).trim()) {
     m.value = stripMaterialBasePrefix(String(med).trim(), base);
+  }
+}
+
+function applySfxBaseStripToForm(merged) {
+  const base = getSfxBaseFromUi();
+  const sfxIn = $("hwf_sfx");
+  if (!sfxIn || !merged || typeof merged !== "object") return;
+  const sfx = merged.sfx;
+  if (sfx != null && String(sfx).trim()) {
+    sfxIn.value = stripMaterialBasePrefix(String(sfx).trim(), base);
   }
 }
 
@@ -1323,7 +2614,10 @@ function refreshHotwordSfxFieldsetVisibility() {
 }
 
 function wireHotwordSfxFieldsetVisibility() {
-  const go = () => refreshHotwordSfxFieldsetVisibility();
+  const go = () => {
+    refreshHotwordSfxFieldsetVisibility();
+    refreshHotwordMediaPlacementSizeVisibility();
+  };
   const t = $("hwf_text");
   if (t) t.addEventListener("input", go);
   const mfc = $("hwf_media_fill_canvas");
@@ -1380,16 +2674,15 @@ function getEffectiveHotwordsDefaults(cfg, sceneIdx) {
   return { ...root, ...sceneHw };
 }
 
-function clearHwValidation() {
-  const el = $("hwDlgValidation");
+/** 热词 / 钩子等弹窗共用：errors 为空则清空红框。 */
+function renderValidationBox(containerId, errors) {
+  const el = $(containerId);
   if (!el) return;
-  el.hidden = true;
-  el.textContent = "";
-}
-
-function showHwValidation(errors) {
-  const el = $("hwDlgValidation");
-  if (!el) return;
+  if (!errors || errors.length === 0) {
+    el.hidden = true;
+    el.replaceChildren();
+    return;
+  }
   el.hidden = false;
   el.replaceChildren();
   const ul = document.createElement("ul");
@@ -1399,6 +2692,108 @@ function showHwValidation(errors) {
     ul.appendChild(li);
   }
   el.appendChild(ul);
+}
+
+const HW_VALIDATION_ERR_CLASS = "hw-validation-error";
+
+function clearValidationFieldHighlights(scopeSelector) {
+  const root = scopeSelector ? document.querySelector(scopeSelector) : null;
+  if (!root) return;
+  root.querySelectorAll("." + HW_VALIDATION_ERR_CLASS).forEach((el) => {
+    el.classList.remove(HW_VALIDATION_ERR_CLASS);
+  });
+}
+
+/** fieldIds：表单控件 id；优先给外层 .hw-fld 加类，否则给控件自身。 */
+function setValidationFieldHighlights(fieldIds, scopeSelector) {
+  clearValidationFieldHighlights(scopeSelector);
+  if (!fieldIds || !fieldIds.length) return;
+  const uniq = [...new Set(fieldIds.filter(Boolean))];
+  uniq.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    const fld = el.closest(".hw-fld");
+    if (fld) fld.classList.add(HW_VALIDATION_ERR_CLASS);
+    else el.classList.add(HW_VALIDATION_ERR_CLASS);
+  });
+}
+
+function applyHookInsertValidation(errors, fieldIds) {
+  renderValidationBox("hookInsertValidation", errors);
+  if (!errors || errors.length === 0) {
+    clearValidationFieldHighlights("#hookInsertDlg");
+  } else {
+    setValidationFieldHighlights(fieldIds || [], "#hookInsertDlg");
+  }
+}
+
+function applyHookMgrValidation(errors, fieldIds) {
+  renderValidationBox("hookMgrValidation", errors);
+  if (!errors || errors.length === 0) {
+    clearValidationFieldHighlights("#hookMgrDlg");
+  } else {
+    setValidationFieldHighlights(fieldIds || [], "#hookMgrDlg");
+  }
+}
+
+function clearHwValidation() {
+  renderValidationBox("hwDlgValidation", null);
+  clearValidationFieldHighlights("#hwDlgForm");
+}
+
+function showHwValidation(errors, highlightIds) {
+  renderValidationBox("hwDlgValidation", errors);
+  if (!errors || errors.length === 0) {
+    clearValidationFieldHighlights("#hwDlgForm");
+  } else {
+    setValidationFieldHighlights(highlightIds || [], "#hwDlgForm");
+  }
+}
+
+/**
+ * 素材根 + 目标资源（相对路径）拼接后须非空；与 materialJoin 语义一致。
+ * getBaseFn 返回已 trim 的素材根字符串。
+ */
+function validateHookMediaResourcePath(relInputId, getBaseFn) {
+  const relInp = $(relInputId);
+  const rel = (relInp && relInp.value != null ? String(relInp.value) : "").trim();
+  const base = typeof getBaseFn === "function" ? getBaseFn() : "";
+  const pathFinal = materialJoin(base, rel);
+  const errors = [];
+  if (!trimMaterialSlashes(pathFinal)) {
+    if (!rel) {
+      errors.push(
+        "请填写「文件名或子路径」目标资源；仅填素材根无法写入有效素材路径。"
+      );
+    } else {
+      errors.push(
+        "素材根与目标资源拼接后无效；若右侧为相对 video-work 的完整路径，可清空左侧素材根后再试。"
+      );
+    }
+  }
+  return errors;
+}
+
+/**
+ * 正文标记 &lt;hook id='…'&gt;…&lt;/hook&gt; 的钩内串：禁止破坏标签解析或管线模版的字符。
+ * 空串通过（图/视频时可不写说明）。
+ */
+function validateHookInnerText(inner) {
+  const t = String(inner ?? "");
+  const errors = [];
+  if (/<\/hook/i.test(t)) {
+    errors.push("钩内文案不能包含字面量 </hook（大小写不敏感）。");
+  }
+  if (/[<>&\\]/.test(t)) {
+    errors.push("钩内文案不能包含 <、>、&、\\ 等特殊符号。");
+  }
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(t)) {
+    errors.push("钩内文案不能包含除换行、制表符以外的控制字符。");
+  }
+  if (/[\u200b-\u200f\ufeff\ufffc-\uffff]/.test(t)) {
+    errors.push("钩内文案不能包含零宽字符或非法占位符。");
+  }
+  return errors;
 }
 
 function parseHotwordDlgExtraForValidation() {
@@ -1421,13 +2816,15 @@ function parseHotwordDlgExtraForValidation() {
  */
 function validateHotwordForm(kindOpt) {
   const errors = [];
+  const highlightIds = [];
   const kind = kindOpt != null ? kindOpt : getHwKindFromUI();
   const pr = parseHotwordDlgExtraForValidation();
   if (!pr.ok) {
     errors.push(
       "「其他字段」JSON 无效，请先修正：" + (pr.err || "无法解析")
     );
-    return { ok: false, errors };
+    highlightIds.push("hwDlgJsonExtra");
+    return { ok: false, errors, highlightIds };
   }
   const text = ($("hwf_text") && $("hwf_text").value) || "";
   const sm = ($("hwf_subtitle_match") && $("hwf_subtitle_match").value) || "";
@@ -1441,30 +2838,45 @@ function validateHotwordForm(kindOpt) {
     errors.push(
       "请填写「显示时长 duration_sec」（秒），须为大于 0 的数字。"
     );
+    highlightIds.push("hwf_duration_sec");
   } else {
     const d = parseFloat(durStr);
     if (Number.isNaN(d) || d <= 0) {
       errors.push("「显示时长 duration_sec」须为大于 0 的数字。");
+      highlightIds.push("hwf_duration_sec");
     }
   }
   if (kind === "text") {
     if (!textTrim) {
       errors.push("文字条模式下请填写「显示文案 text」。");
+      highlightIds.push("hwf_text");
     }
     if (textTrim && !smTrim) {
       errors.push(
         "请填写「口播/字幕匹配串 subtitle_match」（可与正文一致）。"
       );
+      highlightIds.push("hwf_subtitle_match");
     }
   } else if (kind === "media") {
-    const effective = materialJoin(getMaterialBaseFromUi(), mediaTrim);
-    if (!trimMaterialSlashes(effective)) {
-      errors.push("单条素材模式下请填写「素材路径 media」（或与素材根拼接后非空）。");
+    if (!mediaTrim) {
+      errors.push(
+        "单条素材模式下请填写「素材路径 media」（文件名或子路径）；仅填素材根无法定位文件。"
+      );
+      highlightIds.push("hwf_media", "hwf_material_base");
+    } else {
+      const effective = materialJoin(getMaterialBaseFromUi(), mediaTrim);
+      if (!trimMaterialSlashes(effective)) {
+        errors.push(
+          "素材根与素材路径拼接后无效；请检查路径或仅在右侧填写完整相对路径并清空素材根。"
+        );
+        highlightIds.push("hwf_material_base", "hwf_media");
+      }
     }
     if (!smTrim) {
       errors.push(
         "请填写「口播/字幕匹配串 subtitle_match」（可与素材对齐）。"
       );
+      highlightIds.push("hwf_subtitle_match");
     }
   } else if (kind === "media_group") {
     const base = getMaterialBaseFromUi();
@@ -1477,22 +2889,36 @@ function validateHotwordForm(kindOpt) {
       });
     }
     if (n === 0) {
-      errors.push("多格素材请至少添加一格并填写有效「素材路径」。");
+      errors.push(
+        "多格素材请至少添加一格，并填写「素材路径」（文件名或子路径）；仅素材根不足。"
+      );
+      highlightIds.push("hwMediaGroupList");
     }
     if (!smTrim) {
       errors.push(
         "请填写「口播/字幕匹配串 subtitle_match」（用于整组时间对齐）。"
       );
+      highlightIds.push("hwf_subtitle_match");
     }
   }
-  return { ok: errors.length === 0, errors };
+  if (shouldShowHotwordSfxFieldset()) {
+    const sfxTrim = String(($("hwf_sfx") && $("hwf_sfx").value) || "").trim();
+    if (sfxTrim) {
+      const sfxJoined = materialJoin(getSfxBaseFromUi(), sfxTrim);
+      if (!trimMaterialSlashes(sfxJoined)) {
+        errors.push(
+          "短音效「sfx」与音效根目录拼接后无效；请填写文件名或子路径（与素材规则相同）。"
+        );
+        highlightIds.push("hwf_sfx_base", "hwf_sfx");
+      }
+    }
+  }
+  const uniq = [...new Set(highlightIds)];
+  return { ok: errors.length === 0, errors, highlightIds: uniq };
 }
 
-/** 热词 / 钩子等：文本框 + 浏览 + 隐藏 file，与选区逻辑一致 */
-function wireMediaPathPicker(textId, browseId, pickerId) {
-  const pick = $(pickerId);
-  const btn = $(browseId);
-  const text = $(textId);
+/** 系统文件框：写入相对路径到文本框（webkitRelativePath 或仅文件名，须配合素材根）。 */
+function wireMediaPathPickerElements(text, btn, pick) {
   if (btn && pick) {
     btn.addEventListener("click", () => pick.click());
   }
@@ -1512,8 +2938,37 @@ function wireMediaPathPicker(textId, browseId, pickerId) {
   }
 }
 
+function wireMediaPathPicker(textId, browseId, pickerId) {
+  wireMediaPathPickerElements($(textId), $(browseId), $(pickerId));
+}
+
+function wireHotwordSfxFilePicker() {
+  wireMediaPathPickerElements($("hwf_sfx"), $("hwf_sfx_browse"), $("hwf_sfx_picker"));
+}
+
 function wireHotwordMediaFilePicker() {
   wireMediaPathPicker("hwf_media", "hwf_media_browse", "hwf_media_picker");
+}
+
+function wireHotwordMediaPlaybackSpeedUi() {
+  const base = $("hwf_material_base");
+  const med = $("hwf_media");
+  const pick = $("hwf_media_picker");
+  const go = () => {
+    clearHwValidation();
+    refreshHotwordMediaPlaybackSpeedVisibility();
+  };
+  if (base) {
+    base.addEventListener("input", go);
+    base.addEventListener("change", go);
+  }
+  if (med) {
+    med.addEventListener("input", go);
+    med.addEventListener("change", go);
+  }
+  if (pick) {
+    pick.addEventListener("change", () => requestAnimationFrame(go));
+  }
 }
 
 function wireHookMediaFilePickers() {
@@ -1523,6 +2978,50 @@ function wireHookMediaFilePickers() {
     "hookInsertMediaPicker"
   );
   wireMediaPathPicker("hookMgrVideo", "hookMgrMediaBrowse", "hookMgrMediaPicker");
+}
+
+function wireHookPlaybackSpeedUi() {
+  const clearInsVal = () => applyHookInsertValidation(null);
+  const clearMgrVal = () => applyHookMgrValidation(null);
+  const goIns = () => {
+    clearInsVal();
+    refreshHookInsertPlaybackSpeedVisibility();
+    refreshHookInsertMediaOverlayDurationVisibility();
+  };
+  const goMgr = () => {
+    clearMgrVal();
+    refreshHookMgrMediaVideoOnlyUI();
+    refreshHookMgrMediaOverlayDurationVisibility();
+    refreshHookMgrTimelineBgmFieldsetLegend();
+  };
+  const bi = $("hookInsert_material_base");
+  const vi = $("hookInsertVideo");
+  const pi = $("hookInsertMediaPicker");
+  if (bi) {
+    bi.addEventListener("input", goIns);
+    bi.addEventListener("change", goIns);
+  }
+  if (vi) {
+    vi.addEventListener("input", goIns);
+    vi.addEventListener("change", goIns);
+  }
+  if (pi) {
+    pi.addEventListener("change", () => requestAnimationFrame(goIns));
+  }
+  const bm = $("hookMgr_material_base");
+  const vm = $("hookMgrVideo");
+  const pm = $("hookMgrMediaPicker");
+  if (bm) {
+    bm.addEventListener("input", goMgr);
+    bm.addEventListener("change", goMgr);
+  }
+  if (vm) {
+    vm.addEventListener("input", goMgr);
+    vm.addEventListener("change", goMgr);
+  }
+  if (pm) {
+    pm.addEventListener("change", () => requestAnimationFrame(goMgr));
+  }
 }
 
 function hwfElMatchesKind(el, kind) {
@@ -1538,11 +3037,17 @@ function hwfElMatchesKind(el, kind) {
 function fillHotwordForm(item) {
   const form = $("hwDlgForm");
   if (!form) return;
+  const kind = getHwKindFromUI();
   form.querySelectorAll("[data-hwf]").forEach((el) => {
     const key = el.dataset.hwf;
     if (!key) return;
+    if (!hwfElMatchesKind(el, kind)) return;
     const v = item[key];
     if (el.type === "checkbox") {
+      if (key === "mute_video") {
+        el.checked = v !== false;
+        return;
+      }
       el.checked = v === true || v === "true" || v === 1;
       return;
     }
@@ -1577,6 +3082,32 @@ function collectHotwordForm(prevItem, kindOpt) {
   form.querySelectorAll("[data-hwf]").forEach((el) => {
     const key = el.dataset.hwf;
     if (!key) return;
+    if (key === "media_playback_speed") {
+      const wrap = $("hwMediaSpeedRow");
+      if (wrap && wrap.hidden) return;
+    }
+    if (key === "mute_video") {
+      const wrap = $("hwMediaMuteVideoRow");
+      if (wrap && wrap.hidden) return;
+      out[key] = !!el.checked;
+      return;
+    }
+    if (
+      key === "sfx" ||
+      key === "sfx_gain_db" ||
+      key === "sfx_max_duration_sec"
+    ) {
+      const fs = $("hwSfxFieldset");
+      if (fs && fs.hidden) return;
+    }
+    if (
+      key === "media_placement" ||
+      key === "center_media_max_w_px" ||
+      key === "center_media_max_h_px"
+    ) {
+      const wrap = $("hwMediaPlacementSizeWrap");
+      if (wrap && wrap.hidden) return;
+    }
     if (!hwfElMatchesKind(el, kind)) {
       return;
     }
@@ -1627,21 +3158,211 @@ function hotwordDisplayPhrase(hw) {
   return (sm.trim() || tx.trim()).trim();
 }
 
+function escapeHtmlPlain(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+const SCENE_HW_HIT_MOD = 8;
+
+/** 口播正文中各 &lt;hook id='…'&gt;…&lt;/hook&gt; 整块区间（与 strip_hook_markers 同形）。 */
+function collectHookBlockRanges(body) {
+  const b = body != null ? String(body) : "";
+  if (!b) return [];
+  const re =
+    /<hook\s+id\s*=\s*['"][^'"]+['"]\s*>[\s\S]*?<\/hook\s*>/gi;
+  const out = [];
+  let m;
+  while ((m = re.exec(b)) !== null) {
+    out.push({ start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+/** 口播正文中与各热词短语字面匹配的区间（不重叠；同起点取长）。 */
+function collectHotwordMatchRanges(body, hotwords) {
+  const b = body != null ? String(body) : "";
+  if (!b || !Array.isArray(hotwords)) return [];
+  const raw = [];
+  hotwords.forEach((hw, j) => {
+    const phrase = hotwordDisplayPhrase(hw);
+    if (!phrase) return;
+    let from = 0;
+    while (from <= b.length) {
+      const idx = b.indexOf(phrase, from);
+      if (idx === -1) break;
+      raw.push({ start: idx, end: idx + phrase.length, j });
+      from = idx + 1;
+    }
+  });
+  raw.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  let lastEnd = -1;
+  for (const r of raw) {
+    if (r.start < lastEnd) continue;
+    out.push(r);
+    lastEnd = r.end;
+  }
+  return out;
+}
+
+/** 单段正文内热词高亮（不含 hook 切分）。 */
+function buildHotwordHighlightForSegment(body, hotwords) {
+  const b = body != null ? String(body) : "";
+  const ranges = collectHotwordMatchRanges(b, hotwords);
+  if (ranges.length === 0) return escapeHtmlPlain(b);
+  let html = "";
+  let pos = 0;
+  for (const r of ranges) {
+    if (r.start > pos) html += escapeHtmlPlain(b.slice(pos, r.start));
+    const cls = "scene-hw-hit scene-hw-hit--" + (r.j % SCENE_HW_HIT_MOD);
+    html +=
+      '<span class="' +
+      cls +
+      '">' +
+      escapeHtmlPlain(b.slice(r.start, r.end)) +
+      "</span>";
+    pos = r.end;
+  }
+  if (pos < b.length) html += escapeHtmlPlain(b.slice(pos));
+  return html;
+}
+
+/** 口播底层高亮：hook 整块用 .scene-hook-hit，其余与热词 .scene-hw-hit 一致（钩内不再套热词色避免打架）。 */
+function buildSceneTextHighlightHtml(body, hotwords) {
+  const b = body != null ? String(body) : "";
+  const hooks = collectHookBlockRanges(b);
+  if (hooks.length === 0) {
+    return buildHotwordHighlightForSegment(b, hotwords);
+  }
+  hooks.sort((a, c) => a.start - c.start);
+  let html = "";
+  let pos = 0;
+  let hi = 0;
+  for (const hr of hooks) {
+    if (hr.start > pos) {
+      html += buildHotwordHighlightForSegment(
+        b.slice(pos, hr.start),
+        hotwords
+      );
+    }
+    const cls =
+      "scene-hook-hit scene-hook-hit--" + hi % SCENE_HW_HIT_MOD;
+    hi += 1;
+    html +=
+      '<span class="' +
+      cls +
+      '">' +
+      escapeHtmlPlain(b.slice(hr.start, hr.end)) +
+      "</span>";
+    pos = hr.end;
+  }
+  if (pos < b.length) {
+    html += buildHotwordHighlightForSegment(b.slice(pos), hotwords);
+  }
+  return html;
+}
+
+/** 口播 textarea 与底层高亮层同步（热词匹配 + hook 标记着色）。 */
+function syncSceneTextHotwordHighlight(ta) {
+  if (!ta || ta.tagName !== "TEXTAREA") return;
+  const stack = ta.closest(".scene-text-stack");
+  const back = stack && stack.querySelector(".scene-text-back");
+  if (!back) return;
+  const row = ta.closest(".scene-row");
+  const idx =
+    row && row.dataset && row.dataset.index != null
+      ? parseInt(row.dataset.index, 10)
+      : NaN;
+  const hotwords =
+    !Number.isNaN(idx) && cfg && cfg.scenes && cfg.scenes[idx]
+      ? cfg.scenes[idx].hotwords
+      : null;
+  back.innerHTML = buildSceneTextHighlightHtml(
+    ta.value,
+    Array.isArray(hotwords) ? hotwords : []
+  );
+  back.scrollTop = ta.scrollTop;
+  back.scrollLeft = ta.scrollLeft;
+}
+
+/** 热词弹窗顶栏：分镜号、下标 + 当前条短语（与合并 defaults 后一致）；无文案时给媒体/多格短提示。 */
+function formatHwDlgTitle(sceneIdx, j, merged) {
+  const head = "分镜 #" + (sceneIdx + 1) + " · hotwords[" + j + "]";
+  let tail = hotwordDisplayPhrase(merged);
+  if (!tail) {
+    const kind = inferHotwordKind(merged);
+    if (kind === "media") {
+      const m = String(
+        merged.media || merged.image || merged.video || ""
+      ).trim();
+      if (m) tail = m.replace(/^.*\//, "") || m;
+    } else if (kind === "media_group") {
+      const mg = merged.media_group;
+      if (Array.isArray(mg) && mg.length) tail = "多格素材 ×" + mg.length;
+    }
+  }
+  tail = String(tail || "").trim();
+  if (tail.length > 44) tail = tail.slice(0, 44) + "…";
+  return tail ? head + " · " + tail : head;
+}
+
+/** 口播正文中该短语首次出现的下标；空串或未出现排在最后（与管线「按正文顺序」一致）。 */
+function hotwordPhraseFirstIndex(phrase, body) {
+  const p = String(phrase ?? "").trim();
+  const b = body != null ? String(body) : "";
+  if (!p || !b) return Number.MAX_SAFE_INTEGER;
+  const idx = b.indexOf(p);
+  return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+}
+
+/**
+ * 按当前口播正文中的出现顺序排列热词（同位置保留 hotwords[] 原序）。
+ * @returns {{ hw: object, j: number }[]}
+ */
+function hotwordEntriesInBodyOrder(scene, bodyText) {
+  const list = Array.isArray(scene.hotwords) ? scene.hotwords : [];
+  const body = bodyText != null ? String(bodyText) : "";
+  const entries = list.map((hw, j) => {
+    const phrase = hotwordDisplayPhrase(hw);
+    return { hw, j, pos: hotwordPhraseFirstIndex(phrase, body) };
+  });
+  entries.sort((a, b) => {
+    if (a.pos !== b.pos) return a.pos - b.pos;
+    return a.j - b.j;
+  });
+  return entries.map(({ hw, j }) => ({ hw, j }));
+}
+
+/** 就地重排 scene.hotwords，与当前口播正文中各短语首次出现顺序一致（写入 JSON 与 chip 一致）。 */
+function reorderSceneHotwordsByBodyText(scene, bodyText) {
+  if (!scene || !Array.isArray(scene.hotwords) || scene.hotwords.length <= 1) return;
+  const ordered = hotwordEntriesInBodyOrder(scene, bodyText);
+  const newList = ordered.map(({ hw }) => hw);
+  scene.hotwords.splice(0, scene.hotwords.length, ...newList);
+}
+
 function buildHotwordStrip(scene, ta, sceneIdx, rowEl) {
   const list = Array.isArray(scene.hotwords) ? scene.hotwords : [];
   if (list.length === 0) return null;
+  const body =
+    ta && ta.value != null ? String(ta.value) : String(scene.text ?? "");
+  const ordered = hotwordEntriesInBodyOrder(scene, body);
   const strip = document.createElement("div");
   strip.className = "scene-hw-strip";
   strip.setAttribute("role", "group");
   strip.setAttribute(
     "aria-label",
-    "本分镜热词列表，点击某项打开编辑；口播内选中匹配片段也会弹出编辑"
+    "本分镜热词列表（顺序与口播正文中首次出现一致），点击某项打开编辑；口播内选中匹配片段也会弹出编辑"
   );
   const lab = document.createElement("span");
   lab.className = "scene-hw-strip-label";
   lab.textContent = "热词";
   strip.appendChild(lab);
-  list.forEach((hw, j) => {
+  ordered.forEach(({ hw, j }) => {
     const phrase = hotwordDisplayPhrase(hw);
     const chip = document.createElement("button");
     chip.type = "button";
@@ -1662,10 +3383,65 @@ function buildHotwordStrip(scene, ta, sceneIdx, rowEl) {
   return strip;
 }
 
+/** 口播变更时仅重绘热词条；保存到磁盘时 persistTemplate 会重排 hotwords[]。 */
+function replaceHotwordStripInTextWrap(textWrap, scene, ta, sceneIdx, rowEl) {
+  if (!textWrap || !ta) return;
+  const oldStrip = textWrap.querySelector(".scene-hw-strip");
+  const nu = buildHotwordStrip(scene, ta, sceneIdx, rowEl);
+  if (oldStrip) oldStrip.remove();
+  if (nu && textWrap.contains(ta)) {
+    const stack = textWrap.querySelector(".scene-text-stack");
+    if (stack) textWrap.insertBefore(nu, stack);
+    else textWrap.insertBefore(nu, ta);
+  }
+}
+
 let hwEditSceneIdx = -1;
 let hwEditHotwordIdx = -1;
-/** 选区检测延后执行，避免 Safari / 触摸下选区尚未提交；并合并 mouseup 与 select 的连击。 */
+/** 本次弹窗是否为「未保存前临时 push 的」热词条；取消/关闭时从 hotwords[] 移除。 */
+let hwPendingProvisionalIdx = -1;
+/** 选区检测延后执行；鼠标/触摸拖选结束在 window 级 pointerup + rAF 后调度，键盘扩选用 keyup。 */
 let hwSelectOpenTimer = null;
+/** 本次拖选是否从口播 textarea 按下开始（用于 window 级 mouseup/touchend 判定，避免误弹窗）。 */
+let hwSceneTextPointerDown = false;
+
+/**
+ * 口播框选区对应的原文切片。`captured` 为调度/点按钮瞬间的快照，避免失焦或 30ms 延迟后读数漂移。
+ * @param {{ start: number, end: number } | null | undefined} captured
+ */
+function sceneTextSelectionSlice(ta, captured) {
+  const v = ta.value != null ? String(ta.value) : "";
+  const n = v.length;
+  let ss;
+  let se;
+  if (
+    captured &&
+    typeof captured.start === "number" &&
+    typeof captured.end === "number"
+  ) {
+    ss = Math.max(0, Math.min(Math.floor(captured.start), n));
+    se = Math.max(0, Math.min(Math.floor(captured.end), n));
+  } else {
+    ss = Math.max(0, Math.min(ta.selectionStart | 0, n));
+    se = Math.max(0, Math.min(ta.selectionEnd | 0, n));
+  }
+  if (se < ss) {
+    const t = ss;
+    ss = se;
+    se = t;
+  }
+  return { v, ss, se, rawSlice: v.slice(ss, se) };
+}
+
+function collapseSceneTextCaretEnd(ta) {
+  if (!ta || ta.tagName !== "TEXTAREA") return;
+  const c = ta.selectionEnd;
+  requestAnimationFrame(() => {
+    if (!ta.isConnected) return;
+    ta.focus();
+    ta.setSelectionRange(c, c);
+  });
+}
 
 function syncSceneTextFromRow(sceneIdx, rowEl) {
   if (!cfg || !cfg.scenes[sceneIdx] || !rowEl) return;
@@ -1673,26 +3449,25 @@ function syncSceneTextFromRow(sceneIdx, rowEl) {
   if (ta) cfg.scenes[sceneIdx].text = ta.value ?? "";
 }
 
-function showHotwordModal(sceneIdx, j) {
+function showHotwordModal(sceneIdx, j, provisionalNew) {
   const scene = cfg.scenes[sceneIdx];
   if (!scene || !Array.isArray(scene.hotwords)) return;
   const hotwords = scene.hotwords;
   if (j < 0 || j >= hotwords.length) return;
   const item = hotwords[j];
+  hwPendingProvisionalIdx = provisionalNew === true ? j : -1;
   hwEditSceneIdx = sceneIdx;
   hwEditHotwordIdx = j;
-  const title = $("hwDlgTitle");
   const dlg = $("hwDlg");
-  if (title) title.textContent = "分镜 #" + (sceneIdx + 1) + " · hotwords[" + j + "]";
   clearHwValidation();
   const def = cfg ? getEffectiveHotwordsDefaults(cfg, sceneIdx) : {};
   const merged = { ...def, ...item };
+  const title = $("hwDlgTitle");
+  if (title) title.textContent = formatHwDlgTitle(sceneIdx, j, merged);
   const kind = inferHotwordKind(merged);
-  setHwKindUI(kind);
-  fillHotwordForm(merged);
+  setHwKindUI(kind, merged);
   applyMaterialBaseStripToForm(merged);
-  renderMediaGroupList(merged.media_group, getMaterialBaseFromUi());
-  refreshHotwordSfxFieldsetVisibility();
+  applySfxBaseStripToForm(merged);
   const ex = $("hwDlgJsonExtra");
   if (ex) {
     const eo = hotwordExtraFromItem(item);
@@ -1706,8 +3481,42 @@ function scheduleMaybeOpenHotwordFromSelection(sceneIdx, rowEl) {
   if (hwSelectOpenTimer) clearTimeout(hwSelectOpenTimer);
   hwSelectOpenTimer = setTimeout(() => {
     hwSelectOpenTimer = null;
-    maybeOpenHotwordEditorFromTextSelection(sceneIdx, rowEl);
-  }, 30);
+    /** 始终在延迟末尾读当前选区；勿在拖选中途用 select 快照，否则会落成「只选中首字」等中间态。 */
+    maybeOpenHotwordEditorFromTextSelection(sceneIdx, rowEl, null);
+  }, 50);
+}
+
+let hwWindowPointerUpRaf = false;
+function onWindowPointerUpFinishSceneTextSelect() {
+  const had = hwSceneTextPointerDown;
+  hwSceneTextPointerDown = false;
+  if (!had) return;
+  if (hwWindowPointerUpRaf) return;
+  hwWindowPointerUpRaf = true;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      hwWindowPointerUpRaf = false;
+      const dlg = $("hwDlg");
+      if (dlg && dlg.open) return;
+      const panel = $("sceneEditor");
+      const row = panel && panel.querySelector(".scene-row");
+      if (!row) return;
+      const ta = row.querySelector("textarea.scene-text");
+      if (!ta || ta.selectionStart === ta.selectionEnd) return;
+      const i = parseInt(row.dataset.index, 10);
+      if (Number.isNaN(i)) return;
+      scheduleMaybeOpenHotwordFromSelection(i, row);
+    });
+  });
+}
+
+function wireGlobalHotwordPointerUpForSelection() {
+  window.addEventListener("mouseup", onWindowPointerUpFinishSceneTextSelect, true);
+  window.addEventListener(
+    "touchend",
+    onWindowPointerUpFinishSceneTextSelect,
+    { capture: true, passive: true }
+  );
 }
 
 /**
@@ -1715,16 +3524,15 @@ function scheduleMaybeOpenHotwordFromSelection(sceneIdx, rowEl) {
  * - 选区与某条热词的 text / subtitle_match 匹配 → 打开该条；
  * - 否则 → 用选区新建一条热词并打开编辑。
  */
-function maybeOpenHotwordEditorFromTextSelection(sceneIdx, rowEl) {
+function maybeOpenHotwordEditorFromTextSelection(sceneIdx, rowEl, captured) {
   if (!cfg || !rowEl) return;
   const dlg = $("hwDlg");
   if (dlg && dlg.open) return;
   syncSceneTextFromRow(sceneIdx, rowEl);
   const ta = rowEl.querySelector(".scene-text");
   if (!ta) return;
-  const selected = (ta.value || "")
-    .slice(ta.selectionStart, ta.selectionEnd)
-    .trim();
+  const { rawSlice } = sceneTextSelectionSlice(ta, captured);
+  const selected = rawSlice.trim();
   if (!selected) return;
   const scene = cfg.scenes[sceneIdx];
   if (!scene) return;
@@ -1732,37 +3540,41 @@ function maybeOpenHotwordEditorFromTextSelection(sceneIdx, rowEl) {
   ensureSceneHotwords(scene);
   const hotwords = scene.hotwords;
   let j = findHotwordIndex(hotwords, selected);
+  let provisionalNew = false;
   if (j < 0) {
     hotwords.push(makeTemplateHotword(selected));
     j = hotwords.length - 1;
+    provisionalNew = true;
   }
-  showHotwordModal(sceneIdx, j);
+  showHotwordModal(sceneIdx, j, provisionalNew);
 }
 
-function openHotwordEditorFromRow(sceneIdx, rowEl) {
+function openHotwordEditorFromRow(sceneIdx, rowEl, captured) {
   if (!cfg || !rowEl) return;
   syncSceneTextFromRow(sceneIdx, rowEl);
   const ta = rowEl.querySelector(".scene-text");
   if (!ta) return;
-  const selected = (ta.value || "")
-    .slice(ta.selectionStart, ta.selectionEnd)
-    .trim();
+  const { rawSlice } = sceneTextSelectionSlice(ta, captured);
+  const selected = rawSlice.trim();
   const scene = cfg.scenes[sceneIdx];
   ensureSceneHotwords(scene);
   const hotwords = scene.hotwords;
   let j = findHotwordIndex(hotwords, selected);
+  let provisionalNew = false;
   if (j < 0) {
     if (selected) {
       hotwords.push(makeTemplateHotword(selected));
       j = hotwords.length - 1;
+      provisionalNew = true;
     } else if (hotwords.length === 0) {
       hotwords.push(makeTemplateHotword(""));
       j = 0;
+      provisionalNew = true;
     } else {
       j = hotwords.length - 1;
     }
   }
-  showHotwordModal(sceneIdx, j);
+  showHotwordModal(sceneIdx, j, provisionalNew);
 }
 
 async function saveHotwordDialog() {
@@ -1770,7 +3582,7 @@ async function saveHotwordDialog() {
   const kind = getHwKindFromUI();
   const check = validateHotwordForm(kind);
   if (!check.ok) {
-    showHwValidation(check.errors);
+    showHwValidation(check.errors, check.highlightIds);
     return;
   }
   clearHwValidation();
@@ -1803,6 +3615,11 @@ async function saveHotwordDialog() {
     ...extraObj,
     ...collectHotwordForm(prevHw, kind),
   };
+  if (kind === "media" && parsed.media_fill_canvas === true) {
+    delete parsed.media_placement;
+    delete parsed.center_media_max_w_px;
+    delete parsed.center_media_max_h_px;
+  }
   if (kind === "media" && parsed.media != null) {
     const rel = String(parsed.media).trim();
     if (rel) {
@@ -1811,10 +3628,32 @@ async function saveHotwordDialog() {
       delete parsed.media;
     }
   }
+  if (
+    kind === "media" &&
+    parsed.media != null &&
+    String(parsed.media).trim() &&
+    !isVideoPath(String(parsed.media))
+  ) {
+    delete parsed.media_playback_speed;
+    delete parsed.mute_video;
+  }
   try {
     localStorage.setItem(CS_MATERIAL_BASE_KEY, getMaterialBaseFromUi());
   } catch (e) {
     /* ignore */
+  }
+  try {
+    localStorage.setItem(CS_SFX_BASE_KEY, getSfxBaseFromUi());
+  } catch (e) {
+    /* ignore */
+  }
+  if (parsed.sfx != null) {
+    const rel = String(parsed.sfx).trim();
+    if (rel) {
+      parsed.sfx = materialJoin(getSfxBaseFromUi(), rel);
+    } else {
+      delete parsed.sfx;
+    }
   }
   if (!shouldShowHotwordSfxFieldset()) {
     delete parsed.sfx;
@@ -1828,6 +3667,7 @@ async function saveHotwordDialog() {
     alert(e.message || e);
     return;
   }
+  hwPendingProvisionalIdx = -1;
   const dlg = $("hwDlg");
   if (dlg) dlg.close();
   renderSingleSceneEditor();
@@ -1838,6 +3678,12 @@ async function deleteHotwordDialog() {
   if (!confirm("确定从本分镜的 hotwords[] 中删除这一条？将立即写入模版文件。")) {
     return;
   }
+  try {
+    collectCurrentSceneFromEditor();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
   const sc = cfg.scenes[hwEditSceneIdx];
   if (!sc || !Array.isArray(sc.hotwords)) return;
   const j = hwEditHotwordIdx;
@@ -1846,15 +3692,16 @@ async function deleteHotwordDialog() {
   if (sc.hotwords.length === 0) {
     delete sc.hotwords;
   }
+  hwPendingProvisionalIdx = -1;
+  const dlg = $("hwDlg");
+  if (dlg) dlg.close();
+  /** 先重绘热词 chip，再写盘；避免等网络返回后条才消失（与一键清除热词一致）。 */
+  renderSingleSceneEditor();
   try {
     await persistTemplate({ silent: true });
   } catch (e) {
     alert(e.message || e);
-    return;
   }
-  const dlg = $("hwDlg");
-  if (dlg) dlg.close();
-  renderSingleSceneEditor();
 }
 
 /**
@@ -1875,50 +3722,82 @@ function buildSceneRow(sc, i) {
   bHw.className = "btn-mini btn-hw";
   bHw.title =
     "口播框内选中与某条热词一致的片段会自动弹出编辑；也可点此新建或编辑 hotwords[]";
-  bHw.textContent = "编辑热词";
-  head.appendChild(bHw);
+  setButtonIconContent(bHw, UI_ICONS.edit, "编辑热词");
   const bClrHw = document.createElement("button");
   bClrHw.type = "button";
   bClrHw.className = "btn-mini btn-danger btn-scene-clear";
   bClrHw.title = "删除本分镜 hotwords[] 全部条目（先提醒、再确认）";
-  bClrHw.textContent = "一键清除热词";
+  setButtonIconContent(bClrHw, UI_ICONS.trash, "一键清除热词");
   bClrHw.addEventListener("click", () =>
     clearSceneHotwordsConfirm(i).catch((e) => alert(e.message || e))
   );
-  head.appendChild(bClrHw);
   const bClrHook = document.createElement("button");
   bClrHook.type = "button";
   bClrHook.className = "btn-mini btn-danger btn-scene-clear";
   bClrHook.title =
     "删除本分镜 hooks 配置并去掉口播中全部 hook 标记（先提醒、再确认）";
-  bClrHook.textContent = "一键清除钩子";
+  setButtonIconContent(bClrHook, UI_ICONS.hookClear, "一键清除钩子");
   bClrHook.addEventListener("click", () =>
     clearSceneHooksConfirm(i).catch((e) => alert(e.message || e))
   );
-  head.appendChild(bClrHook);
+  const btnHookIns = document.createElement("button");
+  btnHookIns.type = "button";
+  btnHookIns.className = "btn-mini";
+  setButtonIconContent(
+    btnHookIns,
+    UI_ICONS.plus,
+    "在光标处插入钩子…"
+  );
+  const btnHookMgr = document.createElement("button");
+  btnHookMgr.type = "button";
+  btnHookMgr.className = "btn-mini";
+  setButtonIconContent(
+    btnHookMgr,
+    UI_ICONS.cog,
+    "管理 hooks 配置…"
+  );
+  const headActions = document.createElement("div");
+  headActions.className = "scene-head-actions";
+  headActions.appendChild(bHw);
+  headActions.appendChild(bClrHw);
+  headActions.appendChild(bClrHook);
+  headActions.appendChild(btnHookIns);
+  headActions.appendChild(btnHookMgr);
+  head.appendChild(headActions);
+  const stack = document.createElement("div");
+  stack.className = "scene-text-stack";
+  const back = document.createElement("pre");
+  back.className = "scene-text-back";
+  back.setAttribute("aria-hidden", "true");
   const ta = document.createElement("textarea");
   ta.className = "scene-text";
+  ta.placeholder = "本分镜口播正文…";
   ta.value = sc.text != null ? String(sc.text) : "";
+  stack.appendChild(back);
+  stack.appendChild(ta);
+  /** 避免点按钮时 textarea 先失焦导致 selectionStart/End 错乱（与钩高亮样式无关）。 */
+  const preventBtnFocusSteal = (ev) => {
+    ev.preventDefault();
+  };
+  btnHookIns.addEventListener("mousedown", preventBtnFocusSteal);
+  btnHookIns.addEventListener("touchstart", preventBtnFocusSteal, {
+    passive: false,
+  });
+  btnHookIns.addEventListener("click", () => openHookInsertDialog(ta, i));
+  btnHookMgr.addEventListener("click", () => openHookManageDialog(i));
   const textWrap = document.createElement("div");
   textWrap.className = "scene-text-wrap";
   const hwStrip = buildHotwordStrip(sc, ta, i, row);
   if (hwStrip) textWrap.appendChild(hwStrip);
-  const hookBar = document.createElement("div");
-  hookBar.className = "scene-hook-bar";
-  const btnHookIns = document.createElement("button");
-  btnHookIns.type = "button";
-  btnHookIns.className = "btn-mini";
-  btnHookIns.textContent = "在光标处插入钩子…";
-  btnHookIns.addEventListener("click", () => openHookInsertDialog(ta, i));
-  const btnHookMgr = document.createElement("button");
-  btnHookMgr.type = "button";
-  btnHookMgr.className = "btn-mini";
-  btnHookMgr.textContent = "管理 hooks 配置…";
-  btnHookMgr.addEventListener("click", () => openHookManageDialog(i));
-  hookBar.appendChild(btnHookIns);
-  hookBar.appendChild(btnHookMgr);
-  textWrap.appendChild(hookBar);
-  textWrap.appendChild(ta);
+  textWrap.appendChild(stack);
+  ta.addEventListener("input", () => {
+    replaceHotwordStripInTextWrap(textWrap, sc, ta, i, row);
+    syncSceneTextHotwordHighlight(ta);
+  });
+  ta.addEventListener("scroll", () => {
+    back.scrollTop = ta.scrollTop;
+    back.scrollLeft = ta.scrollLeft;
+  });
   const row3 = document.createElement("div");
   row3.className = "row3 scene-meta-row";
   const labGap = document.createElement("label");
@@ -1931,11 +3810,218 @@ function buildSceneRow(sc, i) {
   inpGap.type = "number";
   inpGap.className = "scene-gap";
   inpGap.step = "0.01";
+  inpGap.placeholder = "如 0.5，不写为 0";
   if (sc.gap_after_sec !== undefined && sc.gap_after_sec !== null) {
     inpGap.value = String(sc.gap_after_sec);
   }
   labGap.appendChild(inpGap);
   row3.appendChild(labGap);
+  const bgmRaw = sc.bgm_segment && typeof sc.bgm_segment === "object" ? sc.bgm_segment : null;
+  const detBgm = document.createElement("details");
+  detBgm.className = "scene-bgm";
+  const sumBgm = document.createElement("summary");
+  sumBgm.textContent = "本分镜 BGM（bgm_segment）";
+  const hintBgm = document.createElement("p");
+  hintBgm.className = "hint scene-bgm-hint";
+  hintBgm.innerHTML =
+    "留空路径则本镜沿用根级 <code>bgm.global</code>；填写则仅在本镜时长内替换 bed。下方按「路径 → 电平 → 衔接」分段编辑（与热词弹窗分类型上下布局一致）。";
+  const catRow = document.createElement("div");
+  catRow.className = "scene-bgm-kind-row";
+  catRow.setAttribute("aria-label", "BGM 分段导航");
+  [
+    ["scene-bgm-fs-path", "① 音频路径"],
+    ["scene-bgm-fs-gain", "② 音量与循环"],
+    ["scene-bgm-fs-xfade", "③ 镜间衔接"],
+  ].forEach(([id, label], idx) => {
+    if (idx > 0) {
+      const sep = document.createElement("span");
+      sep.className = "scene-bgm-cat-sep";
+      sep.textContent = "·";
+      catRow.appendChild(sep);
+    }
+    const a = document.createElement("a");
+    a.className = "scene-bgm-cat-link";
+    a.href = "#" + id;
+    a.textContent = label;
+    catRow.appendChild(a);
+  });
+  const bgmStack = document.createElement("div");
+  bgmStack.className = "scene-bgm-fields scene-bgm-stack";
+  const fsPath = document.createElement("fieldset");
+  fsPath.className = "hw-fs scene-bgm-fs scene-bgm-fs--path";
+  fsPath.id = "scene-bgm-fs-path";
+  const legPath = document.createElement("legend");
+  legPath.innerHTML = "① 音频路径 · <code>path</code>";
+  fsPath.appendChild(legPath);
+  const labBgmPath = document.createElement("label");
+  labBgmPath.className = "scene-bgm-path-lbl";
+  const lblPath = document.createElement("span");
+  lblPath.className = "hw-lbl";
+  lblPath.innerHTML =
+    "素材根路径 + <code>path</code>（<strong>目录…</strong>项目内；<strong>浏览…</strong>系统选音频，可看预览）";
+  labBgmPath.appendChild(lblPath);
+  const pathRow = document.createElement("div");
+  pathRow.className =
+    "hw-media-path-row hw-media-path-row--with-base scene-bgm-path-row";
+  const baseHost = document.createElement("div");
+  baseHost.className = "hw-mat-base-host";
+  const baseInline = document.createElement("div");
+  baseInline.className = "hw-mat-base-inline";
+  const inpBgmBase = document.createElement("input");
+  inpBgmBase.type = "text";
+  inpBgmBase.className = "scene-bgm-mat-base";
+  inpBgmBase.placeholder = "素材根，如 audio/ambience";
+  inpBgmBase.spellcheck = false;
+  inpBgmBase.autocomplete = "off";
+  const btnBgmBaseBrowse = document.createElement("button");
+  btnBgmBaseBrowse.type = "button";
+  btnBgmBaseBrowse.className = "btn-mini btn-mat-base-pick";
+  btnBgmBaseBrowse.title = "在项目内选择目录填入素材根";
+  setButtonIconContent(btnBgmBaseBrowse, UI_ICONS.folder, "目录…");
+  baseInline.appendChild(inpBgmBase);
+  baseInline.appendChild(btnBgmBaseBrowse);
+  baseHost.appendChild(baseInline);
+  const inpBgmPath = document.createElement("input");
+  inpBgmPath.type = "text";
+  inpBgmPath.className = "scene-bgm-path";
+  inpBgmPath.placeholder = "文件名或子路径，如 scene_001/bed.wav";
+  inpBgmPath.spellcheck = false;
+  inpBgmPath.autocomplete = "off";
+  applyStoredMaterialBaseIfEmpty(inpBgmBase);
+  if (bgmRaw && bgmRaw.path != null) {
+    inpBgmPath.value = stripMaterialBasePrefix(
+      String(bgmRaw.path),
+      trimMaterialSlashes(inpBgmBase.value)
+    );
+  }
+  wireSceneBgmMaterialBase(inpBgmBase);
+  const btnBgmBrowse = document.createElement("button");
+  btnBgmBrowse.type = "button";
+  btnBgmBrowse.className = "btn-mini";
+  btnBgmBrowse.title = "系统文件选择音频（可看预览）";
+  setButtonIconContent(btnBgmBrowse, UI_ICONS.folder, "浏览…");
+  const pickBgm = document.createElement("input");
+  pickBgm.type = "file";
+  pickBgm.className = "hw-media-file-input";
+  pickBgm.setAttribute(
+    "accept",
+    "audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma"
+  );
+  pickBgm.tabIndex = -1;
+  pathRow.appendChild(baseHost);
+  pathRow.appendChild(inpBgmPath);
+  pathRow.appendChild(btnBgmBrowse);
+  pathRow.appendChild(pickBgm);
+  labBgmPath.appendChild(pathRow);
+  const subBgmPath = document.createElement("span");
+  subBgmPath.className = "hw-lbl-sub scene-bgm-path-sub";
+  subBgmPath.innerHTML =
+    "保存时将「素材根」与右侧路径拼接写入 <code>bgm_segment.path</code>；右侧也可直接填相对项目根的完整路径（不必填素材根）。";
+  labBgmPath.appendChild(subBgmPath);
+  btnBgmBaseBrowse.addEventListener("click", () =>
+    openWorkspacePathBrowser({
+      baseEl: inpBgmBase,
+      relEl: null,
+      startPath: inpBgmBase.value,
+    })
+  );
+  wireMediaPathPickerElements(inpBgmPath, btnBgmBrowse, pickBgm);
+  fsPath.appendChild(labBgmPath);
+  bgmStack.appendChild(fsPath);
+  const fsGain = document.createElement("fieldset");
+  fsGain.className = "hw-fs scene-bgm-fs scene-bgm-fs--gain";
+  fsGain.id = "scene-bgm-fs-gain";
+  const legGain = document.createElement("legend");
+  legGain.textContent = "② 音量与循环";
+  fsGain.appendChild(legGain);
+  const rowBgm2 = document.createElement("div");
+  rowBgm2.className = "scene-bgm-ctrl-stack";
+  const labGain = document.createElement("label");
+  labGain.className = "scene-bgm-gain-lbl";
+  const lblG = document.createElement("span");
+  lblG.className = "hw-lbl";
+  lblG.innerHTML = "音量 <code>gain_db</code>（可选）";
+  labGain.appendChild(lblG);
+  const inpGain = document.createElement("input");
+  inpGain.type = "number";
+  inpGain.className = "scene-bgm-gain";
+  inpGain.step = "0.5";
+  inpGain.placeholder = "缺省沿用全局";
+  if (bgmRaw && bgmRaw.gain_db != null && bgmRaw.gain_db !== "") {
+    inpGain.value = String(bgmRaw.gain_db);
+  }
+  labGain.appendChild(inpGain);
+  rowBgm2.appendChild(labGain);
+  const labLoop = document.createElement("label");
+  labLoop.className = "scene-bgm-loop-lbl scene-bgm-loop-inline";
+  const cbLoop = document.createElement("input");
+  cbLoop.type = "checkbox";
+  cbLoop.className = "scene-bgm-loop";
+  cbLoop.checked = !(bgmRaw && bgmRaw.loop === false);
+  const lblLoop = document.createElement("span");
+  lblLoop.className = "hw-lbl scene-bgm-loop-lbl-text";
+  lblLoop.innerHTML = "循环铺满本镜时长 <code>loop</code>";
+  labLoop.appendChild(cbLoop);
+  labLoop.appendChild(lblLoop);
+  rowBgm2.appendChild(labLoop);
+  fsGain.appendChild(rowBgm2);
+  bgmStack.appendChild(fsGain);
+  const wrapXf = document.createElement("div");
+  wrapXf.className = "scene-bgm-xfade-fields";
+  const mkNum = (cls, ph, lblHtml) => {
+    const lb = document.createElement("label");
+    lb.className = "scene-bgm-xf-item";
+    const sp = document.createElement("span");
+    sp.innerHTML = lblHtml;
+    lb.appendChild(sp);
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.className = cls;
+    inp.step = "0.05";
+    inp.placeholder = ph;
+    lb.appendChild(inp);
+    return { lb, inp };
+  };
+  const xIn = mkNum(
+    "scene-bgm-xfade-in",
+    "从上一镜淡入本镜 BGM（秒）",
+    "<code>crossfade_in_sec</code> 本镜左侧"
+  );
+  const xOut = mkNum(
+    "scene-bgm-xfade-out",
+    "从本镜淡出至下一镜 BGM（秒）",
+    "<code>crossfade_out_sec</code> 本镜右侧"
+  );
+  const xAl = mkNum(
+    "scene-bgm-xfade",
+    "左右共用同一秒数时填此项（秒）",
+    "<code>crossfade_sec</code> 简写"
+  );
+  if (bgmRaw) {
+    if (bgmRaw.crossfade_in_sec != null) xIn.inp.value = String(bgmRaw.crossfade_in_sec);
+    if (bgmRaw.crossfade_out_sec != null) xOut.inp.value = String(bgmRaw.crossfade_out_sec);
+    if (bgmRaw.crossfade_sec != null) xAl.inp.value = String(bgmRaw.crossfade_sec);
+  }
+  wrapXf.appendChild(xIn.lb);
+  wrapXf.appendChild(xOut.lb);
+  wrapXf.appendChild(xAl.lb);
+  const fsXf = document.createElement("fieldset");
+  fsXf.className = "hw-fs scene-bgm-fs scene-bgm-fs--xfade";
+  fsXf.id = "scene-bgm-fs-xfade";
+  const legXf = document.createElement("legend");
+  legXf.textContent = "③ 与相邻镜淡入淡出（可选）";
+  fsXf.appendChild(legXf);
+  const xfHint = document.createElement("p");
+  xfHint.className = "hint scene-bgm-xf-hint";
+  xfHint.innerHTML =
+    "可覆盖镜间 BGM 叠化；根级默认见 <code>bgm.segment_crossfade_sec</code>。";
+  fsXf.appendChild(xfHint);
+  fsXf.appendChild(wrapXf);
+  bgmStack.appendChild(fsXf);
+  detBgm.appendChild(sumBgm);
+  detBgm.appendChild(hintBgm);
+  detBgm.appendChild(catRow);
+  detBgm.appendChild(bgmStack);
   const det = document.createElement("details");
   det.className = "scene-bridge";
   const bridgeObj = sc.bridge_after;
@@ -1955,13 +4041,43 @@ function buildSceneRow(sc, i) {
   row.appendChild(head);
   row.appendChild(textWrap);
   row.appendChild(row3);
+  row.appendChild(detBgm);
   row.appendChild(det);
-  bHw.addEventListener("click", () => openHotwordEditorFromRow(i, row));
-  const onSelTryOpen = () => scheduleMaybeOpenHotwordFromSelection(i, row);
-  ta.addEventListener("mouseup", onSelTryOpen);
-  ta.addEventListener("keyup", onSelTryOpen);
-  ta.addEventListener("select", onSelTryOpen);
-  ta.addEventListener("touchend", onSelTryOpen, { passive: true });
+  let hwEditCapturedSel = null;
+  let hwEditSelLocked = false;
+  bHw.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    if (hwEditSelLocked) return;
+    hwEditCapturedSel = {
+      start: ta.selectionStart,
+      end: ta.selectionEnd,
+    };
+  });
+  bHw.addEventListener(
+    "touchstart",
+    (ev) => {
+      ev.preventDefault();
+      hwEditSelLocked = true;
+      hwEditCapturedSel = {
+        start: ta.selectionStart,
+        end: ta.selectionEnd,
+      };
+    },
+    { passive: false }
+  );
+  bHw.addEventListener("click", () => {
+    const cap = hwEditCapturedSel;
+    hwEditCapturedSel = null;
+    hwEditSelLocked = false;
+    openHotwordEditorFromRow(i, row, cap);
+  });
+  const markSceneTextPointerDown = () => {
+    hwSceneTextPointerDown = true;
+  };
+  ta.addEventListener("mousedown", markSceneTextPointerDown);
+  ta.addEventListener("touchstart", markSceneTextPointerDown, { passive: true });
+  const onSelTryOpenKey = () => scheduleMaybeOpenHotwordFromSelection(i, row);
+  ta.addEventListener("keyup", onSelTryOpenKey);
   return row;
 }
 
@@ -1974,7 +4090,9 @@ function attachSceneRowTextareaAutoGrow(row) {
     wireTextareaAutoGrow(ta, {
       minHeightPx: 96,
       maxHeightPx: Math.max(520, Math.floor(window.innerHeight * 0.72)),
+      onAfterLayout: () => syncSceneTextHotwordHighlight(ta),
     });
+    requestAnimationFrame(() => syncSceneTextHotwordHighlight(ta));
   }
   if (taBr) {
     wireTextareaAutoGrow(taBr, {
@@ -1992,6 +4110,7 @@ function renderSingleSceneEditor() {
     panel.innerHTML =
       '<p class="hint">该模版暂无 <code>scenes</code> 或为空。</p>';
     updateRenderSceneHint();
+    fillSceneTitleFormFromCfg();
     return;
   }
   if (selectedSceneIdx < 0 || selectedSceneIdx >= cfg.scenes.length) {
@@ -2003,6 +4122,7 @@ function renderSingleSceneEditor() {
   panel.appendChild(sceneRow);
   attachSceneRowTextareaAutoGrow(sceneRow);
   updateRenderSceneHint();
+  fillSceneTitleFormFromCfg();
 }
 
 function populateSceneSelect() {
@@ -2063,7 +4183,12 @@ async function loadTemplate() {
   cfg = raw;
   if (!Array.isArray(cfg.scenes)) cfg.scenes = [];
   selectedSceneIdx = 0;
-  applyRenderContinueForSelection();
+  syncRootTemplateFlagsFromCfg();
+  if (cfgUsesSoloSceneRenderContinue()) {
+    applyRenderContinueForSelection();
+  } else {
+    stripRenderContinueFromAllScenes();
+  }
   populateSceneSelect();
   renderSingleSceneEditor();
   syncPreviewFromCfg();
@@ -2081,7 +4206,20 @@ async function persistTemplate(opts = {}) {
   if (!currentPath) {
     throw new Error("请先加载模版");
   }
+  collectRootTemplateFlagsIntoCfg();
   collectCurrentSceneFromEditor();
+  if (
+    cfg &&
+    Array.isArray(cfg.scenes) &&
+    selectedSceneIdx >= 0 &&
+    selectedSceneIdx < cfg.scenes.length
+  ) {
+    const sc = cfg.scenes[selectedSceneIdx];
+    if (sc && typeof sc === "object") {
+      const t = sc.text != null ? String(sc.text) : "";
+      reorderSceneHotwordsByBodyText(sc, t);
+    }
+  }
   if (applyRc) applyRenderContinueForSelection();
   await api("/api/config", {
     method: "PUT",
@@ -2097,7 +4235,7 @@ async function persistTemplate(opts = {}) {
 /** 主界面「应用分镜并编辑」写入磁盘前的确认文案（含 gap、bridge 等分镜字段） */
 const CONFIRM_SYNC_SCENE_TEMPLATE =
   "确定将当前分镜的编辑同步到模版文件吗？\n\n" +
-  "将写入口播正文、与下一分镜间隔（gap_after_sec）、衔接片 bridge_after（JSON），以及热词/钩子等当前分镜相关项。\n\n" +
+  "将写入口播正文、与下一分镜间隔（gap_after_sec）、本分镜 BGM（bgm_segment）、衔接片 bridge_after（JSON）、分镜标题 scene_title，以及热词/钩子等当前分镜相关项。\n\n" +
   "会覆盖磁盘上的 JSON5；原文件中的注释会丢失。";
 
 async function save() {
@@ -2112,6 +4250,10 @@ async function save() {
 }
 
 function init() {
+  applyConfigStudioButtonIcons();
+  applyConfigStudioHeadingIcons();
+  wireCardPanelCollapses();
+  wireGlobalHotwordPointerUpForSelection();
   refreshTemplates().catch((e) => alert("加载模版列表失败: " + e));
   const btnLoad = $("btnLoad");
   const btnSave = $("btnSave");
@@ -2125,6 +4267,10 @@ function init() {
       save().catch((e) => alert(e.message || e))
     );
   }
+  const sceneTitleEn = $("sceneTitleEnabled");
+  if (sceneTitleEn) {
+    sceneTitleEn.addEventListener("change", () => syncSceneTitleTextareaDisabled());
+  }
   const sceneSel = $("sceneSelect");
   if (sceneSel) {
     sceneSel.addEventListener("change", () => {
@@ -2136,13 +4282,31 @@ function init() {
       }
       selectedSceneIdx = parseInt(sceneSel.value, 10);
       if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
-      applyRenderContinueForSelection();
+      if (cfgUsesSoloSceneRenderContinue()) {
+        applyRenderContinueForSelection();
+      }
       renderSingleSceneEditor();
     });
   }
   const hwDlg = $("hwDlg");
   if (hwDlg) {
     hwDlg.addEventListener("close", () => {
+      const sceneIdx = hwEditSceneIdx;
+      const jRoll = hwPendingProvisionalIdx;
+      if (jRoll >= 0 && cfg && sceneIdx >= 0) {
+        const sc = cfg.scenes[sceneIdx];
+        if (sc && Array.isArray(sc.hotwords) && jRoll < sc.hotwords.length) {
+          sc.hotwords.splice(jRoll, 1);
+          if (sc.hotwords.length === 0) {
+            delete sc.hotwords;
+          }
+        }
+        renderSingleSceneEditor();
+      }
+      const panel = $("sceneEditor");
+      const taScene = panel && panel.querySelector("textarea.scene-text");
+      collapseSceneTextCaretEnd(taScene);
+      hwPendingProvisionalIdx = -1;
       hwEditSceneIdx = -1;
       hwEditHotwordIdx = -1;
       clearHwValidation();
@@ -2177,30 +4341,72 @@ function init() {
       runStripContinueAndFullRender().catch((e) => alert(e.message || e))
     );
   }
+  const btnCancelR = $("btnRenderCancel");
+  if (btnCancelR) {
+    btnCancelR.addEventListener("click", () =>
+      requestCancelRender().catch((e) => alert(e.message || e))
+    );
+  }
+  installWorkspaceBrowseDialog();
+  wireMaterialBasePickButtons();
   wireHotwordMediaFilePicker();
+  wireHotwordSfxFilePicker();
+  wireHotwordMediaPlaybackSpeedUi();
   wireHookMediaFilePickers();
+  wireHookPlaybackSpeedUi();
   wireHwKindRadios();
   wireMediaGroupAdd();
   wireMaterialBaseField();
+  wireSfxBaseField();
+  wireHookMaterialBaseFields();
   wireHotwordSfxFieldsetVisibility();
   const hiC = $("hookInsertCancel");
   const hiS = $("hookInsertSave");
   const hiD = $("hookInsertDlg");
   if (hiC && hiD) hiC.addEventListener("click", () => hiD.close());
+  if (hiD) {
+    hiD.addEventListener("close", () => {
+      const ta = hookInsertTa;
+      hookInsertTa = null;
+      hookInsertSceneIdx = -1;
+      hookInsertSavedStart = 0;
+      hookInsertSavedEnd = 0;
+      collapseSceneTextCaretEnd(ta);
+    });
+  }
   if (hiS) {
     hiS.addEventListener("click", () =>
       commitHookInsert().catch((e) => alert(e.message || e))
     );
   }
   document.querySelectorAll('input[name="hookInsertKind"]').forEach((inp) => {
-    inp.addEventListener("change", () => syncHookInsertKindUI());
+    inp.addEventListener("change", () => {
+      syncHookInsertKindUI();
+      applyHookInsertValidation(null);
+    });
   });
+  const hiInner = $("hookInsertInner");
+  if (hiInner) {
+    hiInner.addEventListener("input", () => applyHookInsertValidation(null));
+  }
   document.querySelectorAll('input[name="hookMgrKind"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrKindUI());
   });
   document.querySelectorAll('input[name="hookMgrMsMode"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrMsModeUI());
   });
+  const hiFill = $("hookInsert_media_fill_canvas");
+  if (hiFill) {
+    hiFill.addEventListener("change", () =>
+      refreshHookInsertMediaFillCanvasVisibility()
+    );
+  }
+  const hmFill = $("hookMgr_media_fill_canvas");
+  if (hmFill) {
+    hmFill.addEventListener("change", () =>
+      refreshHookMgrMediaFillCanvasVisibility()
+    );
+  }
   const hmC = $("hookMgrCancel");
   const hmS = $("hookMgrSave");
   const hmDel = $("hookMgrDelete");
@@ -2216,6 +4422,7 @@ function init() {
       commitHookDelete().catch((e) => alert(e.message || e))
     );
   }
+  updateRenderSceneHint();
 }
 
 init();

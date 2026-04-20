@@ -54,6 +54,18 @@ def safe_scene_config_path(rel: str) -> Path:
     return p
 
 
+def safe_workspace_relpath(rel: str) -> Path:
+    """相对 video-work 的路径；禁止 .. 与绝对路径；返回已 resolve 的 Path（须落在项目根内）。"""
+    rel = rel.strip().replace("\\", "/")
+    if rel.startswith("/") or ".." in rel.split("/"):
+        raise HTTPException(status_code=400, detail="非法路径")
+    root = VIDEO_WORK.resolve()
+    p = (root / rel).resolve()
+    if not _within_dir(p, root):
+        raise HTTPException(status_code=400, detail="路径须位于项目根内")
+    return p
+
+
 def safe_output_video_path(rel: str) -> Path:
     rel = rel.strip().replace("\\", "/")
     if ".." in rel or rel.startswith("/"):
@@ -157,6 +169,7 @@ app.add_middleware(
 
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
+_job_procs: dict[str, subprocess.Popen] = {}
 
 
 class SaveBody(BaseModel):
@@ -193,6 +206,55 @@ class PresetPutBody(BaseModel):
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "video_work": str(VIDEO_WORK)}
+
+
+@app.get("/api/workspace/browse")
+def workspace_browse(
+    path: str = Query("", description="相对 video-work 的目录，空串表示项目根"),
+) -> dict[str, Any]:
+    """列出项目根下某目录的子项，供前端选择素材根或相对路径（避免手填拼写错误）。"""
+    root = VIDEO_WORK.resolve()
+    p = safe_workspace_relpath(path) if path.strip() else root
+    if p.is_file():
+        p = p.parent
+    if not p.is_dir():
+        raise HTTPException(status_code=404, detail="目录不存在")
+    if p == root:
+        path_out = ""
+        parent: str | None = None
+    else:
+        path_out = p.relative_to(root).as_posix()
+        par = p.parent
+        parent = "" if par == root else par.relative_to(root).as_posix()
+    entries: list[dict[str, str]] = []
+    max_n = 2500
+    try:
+        kids = sorted(
+            p.iterdir(),
+            key=lambda x: (not x.is_dir(), x.name.lower()),
+        )
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    for child in kids[:max_n]:
+        if child.name.startswith("."):
+            continue
+        try:
+            rel_full = child.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        entries.append(
+            {
+                "name": child.name,
+                "rel": rel_full,
+                "type": "dir" if child.is_dir() else "file",
+            }
+        )
+    return {
+        "path": path_out,
+        "parent": parent,
+        "entries": entries,
+        "truncated": len(kids) > max_n,
+    }
 
 
 @app.get("/api/templates")
@@ -391,6 +453,8 @@ def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
             if len(log) > 8000:
                 del log[:4000]
 
+    proc: subprocess.Popen | None = None
+    code: int | None = None
     try:
         env = os.environ.copy()
         nvm = Path.home() / ".nvm/versions/node/v22.22.1/bin"
@@ -406,18 +470,23 @@ def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
             bufsize=1,
             env=env,
         )
+        with _jobs_lock:
+            _job_procs[job_id] = proc
         assert proc.stdout is not None
         for line in proc.stdout:
             append(line.rstrip("\n"))
         code = proc.wait()
-        with _jobs_lock:
-            _jobs[job_id]["exit_code"] = code
-            _jobs[job_id]["status"] = "done" if code == 0 else "error"
     except Exception as e:
         append(f"[config-studio] 异常: {e}")
+        code = -1
+    finally:
         with _jobs_lock:
-            _jobs[job_id]["exit_code"] = -1
-            _jobs[job_id]["status"] = "error"
+            _job_procs.pop(job_id, None)
+            if job_id in _jobs:
+                j = _jobs[job_id]
+                if j.get("status") != "cancelled":
+                    j["exit_code"] = code if code is not None else -1
+                    j["status"] = "done" if code == 0 else "error"
 
 
 @app.post("/api/render")
@@ -462,7 +531,41 @@ def get_job(job_id: str) -> dict[str, Any]:
         j = _jobs.get(job_id)
     if not j:
         raise HTTPException(status_code=404, detail="任务不存在")
-    return dict(j)
+    out = dict(j)
+    out.pop("cmd", None)
+    return out
+
+
+def _cancel_render_job_impl(job_id: str) -> dict[str, Any]:
+    """向子进程发送 SIGTERM；任务记为 cancelled，供前端停止轮询。"""
+    with _jobs_lock:
+        j = _jobs.get(job_id)
+        proc = _job_procs.get(job_id)
+        if not j:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        if j.get("status") != "running":
+            return {"ok": True, "already_finished": True}
+        log = j["log"]
+        log.append("[config-studio] 用户已终止渲染（向子进程发送 SIGTERM）")
+        j["status"] = "cancelled"
+        j["exit_code"] = -1
+    if proc:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_render_job(job_id: str) -> dict[str, Any]:
+    return _cancel_render_job_impl(job_id)
+
+
+@app.post("/api/jobs/{job_id}")
+def cancel_render_job_post_alias(job_id: str) -> dict[str, Any]:
+    """与 POST …/cancel 相同。部分客户端误对 /api/jobs/{id} 发 POST 时否则会 405。"""
+    return _cancel_render_job_impl(job_id)
 
 
 @app.get("/api/preview")

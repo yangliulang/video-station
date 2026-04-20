@@ -29,9 +29,10 @@
   - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；静图/纯色底忽略
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
-  - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
+    - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；热词 **media 为视频**时可写 `media_playback_speed`（同义 `playback_speed`，默认 `1.0`，与 `background.media_playback_speed` 语义一致；静图忽略）；**单格**视频还可写 `mute_video`（默认 true，与 `assets.mute_video` 一致；false 且素材含音轨时按热词时间窗把原声 amix 进口播时间线；`media_group` 多格另论）；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，默认带半透明 `box` 底；写 `box: false` 可只保留描边字、去掉背景块（可选 `boxcolor` / `boxborderw` 在 `box` 为真时覆盖默认）
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -1575,6 +1576,20 @@ def _hook_truthy_config(v: Any) -> bool:
     return bool(v)
 
 
+def _hook_drawtext_use_box(cfg_h: dict) -> bool:
+    """纯文本钩子叠层是否绘制 drawtext 的 box 底色；缺省 true（与旧行为一致）。"""
+    if "box" not in cfg_h:
+        return True
+    return _hook_truthy_config(cfg_h.get("box"))
+
+
+def _hook_media_fill_canvas(cfg_h: dict) -> bool:
+    """钩子图/视频是否按热词同款 cover 铺满主画布。须显式 ``media_fill_canvas: true``。"""
+    if not isinstance(cfg_h, dict) or "media_fill_canvas" not in cfg_h:
+        return False
+    return _hook_truthy_config(cfg_h.get("media_fill_canvas"))
+
+
 def _hook_should_mute_bgm(cfg_h: dict) -> bool:
     """叠层 ``[start,end]`` 内是否压低全局 BGM：显式 ``is_mute_bgm`` 优先；未写时 ``is_mixin_timeline`` 为真则默认压低。"""
     if "is_mute_bgm" in cfg_h:
@@ -2007,10 +2022,16 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
             for w in win_pre
             if str(w.get("id", "")).strip()
         }
+        root_hooks = cfg.get("hooks_defaults") if isinstance(cfg.get("hooks_defaults"), dict) else {}
+        scene_hooks = scene.get("hooks")
+        if not isinstance(scene_hooks, dict):
+            scene_hooks = {}
         plan: list[dict[str, Any]] = []
         audio_mix: list[dict[str, Any]] = []
         for w in win_pre:
-            cfg_h = w.get("cfg") if isinstance(w.get("cfg"), dict) else {}
+            hid_w = str(w.get("id", "")).strip()
+            w_cfg = w.get("cfg") if isinstance(w.get("cfg"), dict) else {}
+            cfg_h = {**root_hooks.get(hid_w, {}), **scene_hooks.get(hid_w, {}), **w_cfg}
             t0 = float(w.get("start", 0.0)) + intro
             t1 = float(w.get("end", 0.0)) + intro
             if t1 <= t0 + 1e-4:
@@ -2042,10 +2063,6 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                     )
                 )
         metas = scene.get("_hook_metas") or []
-        root_hooks = cfg.get("hooks_defaults") if isinstance(cfg.get("hooks_defaults"), dict) else {}
-        scene_hooks = scene.get("hooks")
-        if not isinstance(scene_hooks, dict):
-            scene_hooks = {}
         for hm in metas:
             hid = str(hm.get("id", "")).strip()
             if not hid or hid in mixin_ids:
@@ -2074,7 +2091,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                 and vp.is_file()
                 and not is_image_file(vp)
                 and not bool(cfg_h.get("mute_video", False))
-                and                 ffprobe_has_audio(vp)
+                and ffprobe_has_audio(vp)
             ):
                 audio_mix.append(
                     _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
@@ -2125,13 +2142,55 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
             and vp.is_file()
             and not is_image_file(vp)
             and not bool(cfg_h.get("mute_video", False))
-            and             ffprobe_has_audio(vp)
+            and ffprobe_has_audio(vp)
         ):
             audio_mix.append(
                 _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
             )
     scene["_hook_overlay_plan"] = plan
     scene["_hook_audio_mix"] = audio_mix
+
+
+def append_hotword_video_audio_mix_items(
+    scene: dict, duration: float, *, scene_idx: int
+) -> None:
+    """单格热词视频在 ``mute_video`` 不为真时，将素材音轨按热词时间窗追加进 ``_hook_audio_mix``。
+
+    默认与 `assets.mute_video` 一致：未写或 true 表示静音（不混入时间线）。须在热词 SFX 解析之后调用，
+    以便 ``array_order`` / ``list_order`` / ``script_order`` 已写入 ``_hotword_resolved_windows``。
+    仅处理单路径 ``media`` / ``image`` / ``video``；``media_group`` 多格不在此列。
+    """
+    mix = list(scene.get("_hook_audio_mix") or [])
+    raw = scene.get("hotwords")
+    if not isinstance(raw, list):
+        scene["_hook_audio_mix"] = mix
+        return
+    d = float(duration)
+    for idx, raw_item in enumerate(raw):
+        if not isinstance(raw_item, dict):
+            continue
+        item = merge_hotword_item(scene, raw_item)
+        if not hotword_entry_participates_timeline(scene, item):
+            continue
+        mg = item.get("media_group")
+        if isinstance(mg, list) and len(mg) > 0:
+            continue
+        if not any(str(item.get(k, "") or "").strip() for k in ("media", "image", "video")):
+            continue
+        if bool(item.get("mute_video", True)):
+            continue
+        p, is_vid = resolve_hotword_media_abs(scene, item, scene_idx=scene_idx)
+        if not is_vid or not p.is_file() or not ffprobe_has_audio(p):
+            continue
+        start, end = resolve_hotword_window(item, scene, d, hotword_raw_index=idx)
+        if hotword_persist_until_scene_end(item):
+            end = float(d)
+        end = min(d, float(end))
+        if end <= float(start) + 1e-3:
+            continue
+        win_dur = float(end) - float(start)
+        mix.append(_hook_audio_mix_item(p, float(start), win_dur, item))
+    scene["_hook_audio_mix"] = mix
 
 
 def _hook_overlay_max_width_px(cfg_h: dict, canvas_w: int) -> int:
@@ -2149,14 +2208,23 @@ def _hook_overlay_max_width_px(cfg_h: dict, canvas_w: int) -> int:
 
 
 def _hook_overlay_media_scale_filters(
-    cfg_h: dict[str, Any], canvas_w: int, _canvas_h: int
+    cfg_h: dict[str, Any], canvas_w: int, canvas_h: int
 ) -> str:
-    """钩子图/视频的 scale（及必要时 pad）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
+    """钩子图/视频的 scale（及必要时 pad/crop）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
 
-    优先级：① `media_size.width` + `media_size.height` 均有效 → 缩放到不超过该框并 pad 至该像素；② 否则若
+    若 ``media_fill_canvas: true``：与热词全幅 media 一致，cover 铺满画布后居中 crop。
+
+    否则优先级：① `media_size.width` + `media_size.height` 均有效 → 缩放到不超过该框并 pad 至该像素；② 否则若
     `media_size.scale` 有效 → 按视窗宽度比例（>1 视为百分比如 50=50% 宽；≤1 视为占屏宽比例）；③ 仅宽或仅高 →
     单边约束；④ 否则 `overlay_width_fraction` / 默认 1/4 宽。
     """
+    if _hook_media_fill_canvas(cfg_h):
+        tw = max(2, int(canvas_w))
+        th = max(2, int(canvas_h))
+        return (
+            f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
+            f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1"
+        )
     ms = cfg_h.get("media_size")
     if isinstance(ms, dict):
 
@@ -2215,7 +2283,10 @@ def mix_hook_overlay_audio_into_timeline(
     work: Path,
     scene_idx: int,
 ) -> Path:
-    """将钩子配置中的视频音轨按时间窗叠入分镜时间线（与口播 amix；默认不静音除非 mute_video）。"""
+    """将 ``_hook_audio_mix`` 中的视频音轨（钩子 + 单格热词视频）按时间窗叠入分镜时间线（amix）。
+
+    钩子默认不静音除非 ``mute_video``；热词视频默认静音（``mute_video`` 默认 true），与 ``assets.mute_video`` 一致。
+    """
     items = scene.get("_hook_audio_mix") or []
     if not items:
         return base_m4a
@@ -2275,6 +2346,7 @@ def append_scene_hooks_to_visual_bundle(
     work: Path,
     scene_idx: int,
     root: Path,
+    canvas_fps: int = 30,
 ) -> None:
     """叠钩子素材/文本：图/视频 overlay 与 drawtext 均在**热词 text 之下**（先钩子后热词，由 ``build_scene_visual_vf`` 顺序保证）。"""
     plan = scene.get("_hook_overlay_plan") or []
@@ -2341,9 +2413,13 @@ def append_scene_hooks_to_visual_bundle(
             next_in += 1
             scaled = f"hk{scene_idx}_{j}vs"
             vf_scale = _hook_overlay_media_scale_filters(cfg_h, width, height)
+            _hk_spd = _resolve_hook_media_playback_speed(cfg_h)
+            _hk_pre = _hotword_overlay_video_speed_prefix(
+                vid_p, True, _hk_spd, canvas_fps
+            )
             # 叠层轨须对齐主时间轴：否则从 t=0 起播，到 enable 窗口 [st,en] 时已错帧/已过片，看起来像卡住不播
             extra_parts.append(
-                f"[{vin}:v]trim=start=0:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
+                f"[{vin}:v]{_hk_pre}trim=start=0:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
                 f"setpts=PTS+{st:.6f}/TB,{vf_scale}[{scaled}]"
             )
             nxt = f"hk{scene_idx}_{j}out"
@@ -2377,9 +2453,17 @@ def append_scene_hooks_to_visual_bundle(
         esc_tf = ffmpeg_escape_path(tpath.resolve())
         fs = int(cfg_h.get("font_size", max(36, min(64, int(height * 0.07)))))
         yexpr = str(cfg_h.get("y", "(h-text_h)*0.62")).strip() or "(h-text_h)*0.62"
+        fcol = str(cfg_h.get("font_color", "white")).strip() or "white"
+        bw = int(cfg_h.get("border_w", 2))
+        use_box = _hook_drawtext_use_box(cfg_h)
+        box_part = ""
+        if use_box:
+            bcol = str(cfg_h.get("boxcolor", "black@0.45")).strip() or "black@0.45"
+            bbw = int(cfg_h.get("boxborderw", 10))
+            box_part = f"box=1:boxcolor={bcol}:boxborderw={bbw}:"
         dt = (
-            f"drawtext=textfile='{esc_tf}'{font_piece}:fontsize={fs}:fontcolor=white:borderw=2:"
-            f"box=1:boxcolor=black@0.45:boxborderw=10:x=(w-text_w)/2:y={yexpr}:enable='{enable}'"
+            f"drawtext=textfile='{esc_tf}'{font_piece}:fontsize={fs}:fontcolor={fcol}:borderw={bw}:"
+            f"{box_part}x=(w-text_w)/2:y={yexpr}:enable='{enable}'"
         )
         if fc:
             nxt = f"hk{scene_idx}_{j}dt"
@@ -2632,6 +2716,73 @@ def _hotword_merged_without_media_group_viewport(parent: dict) -> dict:
     return {k: v for k, v in parent.items() if k not in drop}
 
 
+def _resolve_hotword_media_playback_speed(
+    merged: dict, hd0: dict, raw_item: dict | None
+) -> float:
+    """热词叠层视频倍速：单条 / defaults 可写 ``media_playback_speed`` 或 ``playback_speed``（与 background 一致）。"""
+    raw_item = raw_item if isinstance(raw_item, dict) else {}
+    raw_sp = None
+    for d in (raw_item, merged, hd0):
+        if not isinstance(d, dict):
+            continue
+        if "media_playback_speed" in d:
+            raw_sp = d.get("media_playback_speed")
+            break
+        if "playback_speed" in d:
+            raw_sp = d.get("playback_speed")
+            break
+    if raw_sp is None:
+        return 1.0
+    try:
+        spd = float(raw_sp)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(spd) or spd <= 0:
+        return 1.0
+    return max(0.05, min(20.0, spd))
+
+
+def _resolve_hook_media_playback_speed(cfg_h: dict) -> float:
+    """钩子叠层视频：``media_playback_speed`` / ``playback_speed``（仅 ``cfg_h`` 本条，无 defaults 合并）。"""
+    if not isinstance(cfg_h, dict):
+        return 1.0
+    raw_sp = cfg_h.get("media_playback_speed", cfg_h.get("playback_speed"))
+    if raw_sp is None:
+        return 1.0
+    try:
+        spd = float(raw_sp)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(spd) or spd <= 0:
+        return 1.0
+    return max(0.05, min(20.0, spd))
+
+
+def _hotword_overlay_video_speed_prefix(
+    media_path: Path,
+    is_video: bool,
+    media_playback_speed: float,
+    canvas_fps: int,
+) -> str:
+    """插在 ``[i:v]`` 与 ``scale`` 之间；非视频或 1.0 倍速返回空串（与根级底视频 ``setpts`` 倍速思路一致）。"""
+    if not is_video:
+        return ""
+    spd = float(media_playback_speed)
+    if not math.isfinite(spd) or spd <= 0:
+        spd = 1.0
+    spd = max(0.05, min(20.0, spd))
+    if abs(spd - 1.0) <= 1e-9:
+        return ""
+    parts: list[str] = []
+    src_fr = ffprobe_video_r_frame_rate(media_path)
+    fi_canvas = max(1, int(canvas_fps))
+    if src_fr is not None and src_fr > 1e-3:
+        norm_fps = min(float(fi_canvas), max(1.0, float(src_fr)))
+        parts.append(f"fps={norm_fps:g}:round=near")
+    parts.append(f"setpts=PTS/{spd}")
+    return ",".join(parts) + ","
+
+
 def resolve_hotword_media_group_entries(
     scene: dict,
     merged: dict,
@@ -2693,6 +2844,9 @@ def resolve_hotword_media_group_entries(
         sub_sm = (
             str(sub.get("subtitle_match", "")).strip() if kind == "obj" else ""
         )
+        spd = _resolve_hotword_media_playback_speed(
+            sub, hd0, data if kind == "obj" else None
+        )
         out.append(
             {
                 "path": p,
@@ -2701,6 +2855,7 @@ def resolve_hotword_media_group_entries(
                 "cell_h": int(ch),
                 "debug_frame": dbg,
                 "subtitle_match": sub_sm,
+                "media_playback_speed": spd,
             }
         )
     return out
@@ -7308,6 +7463,7 @@ def _build_media_group_stagger_cells_per_cell_windows(
                 "x_expr": ox,
                 "y_expr": oy,
                 "enable": en_i_expr,
+                "media_playback_speed": float(e.get("media_playback_speed", 1.0)),
             }
         )
     return out if out else None
@@ -7453,6 +7609,7 @@ def _build_media_group_stagger_cells(
                 "x_expr": ox,
                 "y_expr": oy,
                 "enable": en_i,
+                "media_playback_speed": float(e.get("media_playback_speed", 1.0)),
             }
         )
     return out if out else None
@@ -7721,6 +7878,9 @@ def _left_stack_build_rows_and_center_specs(
                     ),
                     "start": float(start_c),
                     "end": float(end_c),
+                    "media_playback_speed": _resolve_hotword_media_playback_speed(
+                        item, hd0, raw_item
+                    ),
                 }
             )
             continue
@@ -7761,6 +7921,11 @@ def _left_stack_build_rows_and_center_specs(
                 "is_video": is_video_m,
                 "mw": mw,
                 "mh": mh,
+                "media_playback_speed": _resolve_hotword_media_playback_speed(
+                    item, hd0, raw_item
+                )
+                if is_media_row
+                else 1.0,
             }
         )
     return rows, center_media_specs
@@ -7923,6 +8088,7 @@ def append_hotwords_left_stack_center(
     upstream_fc: str | None = None,
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
+    canvas_fps: int = 30,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     左侧单列纵向堆叠热词纸条：自上而下排列。
@@ -8036,6 +8202,7 @@ def append_hotwords_left_stack_center(
                     "oy": "0",
                     "tw": int(canvas_w),
                     "th": int(canvas_h),
+                    "media_playback_speed": float(spec.get("media_playback_speed", 1.0)),
                     **pend_extra,
                 }
             )
@@ -8087,6 +8254,9 @@ def append_hotwords_left_stack_center(
                         "cell_w": int(spec["mw"]),
                         "cell_h": int(spec["mh"]),
                         "debug_frame": bool(spec.get("media_debug_frame")),
+                        "media_playback_speed": float(
+                            spec.get("media_playback_speed", 1.0)
+                        ),
                     }
                 ]
                 mg_one = _build_media_group_stagger_cells(
@@ -8121,6 +8291,9 @@ def append_hotwords_left_stack_center(
                             "oy": "(main_h-h)/2",
                             "tw": int(spec["mw"]),
                             "th": int(spec["mh"]),
+                            "media_playback_speed": float(
+                                spec.get("media_playback_speed", 1.0)
+                            ),
                             **pend_extra,
                         }
                     )
@@ -8293,6 +8466,9 @@ def append_hotwords_left_stack_center(
                         "oy": oy_m,
                         "tw": mw,
                         "th": mh,
+                        "media_playback_speed": float(
+                            r.get("media_playback_speed", 1.0)
+                        ),
                     }
                 )
                 continue
@@ -8534,8 +8710,13 @@ def append_hotwords_left_stack_center(
                     )
                     vin = in_idx
                     lab = f"mg{j}_{i}"
+                    _p_cell = Path(str(pth))
+                    _spd_c = float(cell.get("media_playback_speed", 1.0))
+                    _pre_c = _hotword_overlay_video_speed_prefix(
+                        _p_cell, is_vid, _spd_c, canvas_fps
+                    )
                     fc_parts.append(
-                        f"[{vin}:v]scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
+                        f"[{vin}:v]{_pre_c}scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
                         f"format=rgba,pad={cw}:{row_h}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1[{lab}];"
                     )
                     lab_out = lab
@@ -8572,8 +8753,13 @@ def append_hotwords_left_stack_center(
                 )
                 vin = in_idx + i
                 lab = f"mg{j}_{i}"
+                _p_e = Path(str(pth))
+                _spd_e = float(e.get("media_playback_speed", 1.0))
+                _pre_e = _hotword_overlay_video_speed_prefix(
+                    _p_e, is_vid, _spd_e, canvas_fps
+                )
                 fc_parts.append(
-                    f"[{vin}:v]scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
+                    f"[{vin}:v]{_pre_e}scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
                     f"format=rgba,pad={cw}:{row_h}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1[{lab}];"
                 )
                 lab_out = lab
@@ -8610,22 +8796,27 @@ def append_hotwords_left_stack_center(
             th = int(o["th"])
             en = o["enable"]
             scn = f"hmed{j}"
+            _p_med = Path(str(o["path"]))
+            _spd_m = float(o.get("media_playback_speed", 1.0))
+            _pre_m = _hotword_overlay_video_speed_prefix(
+                _p_med, bool(o["is_video"]), _spd_m, canvas_fps
+            )
             if o.get("fill_canvas"):
                 # cover 铺满主画面：显式居中 crop（两参数 crop 在部分 ffmpeg 上默认 x/y 不可靠）
                 fc_parts.append(
-                    f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=increase,"
+                    f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=increase,"
                     f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1[{scn}];"
                 )
                 ox, oy = "0", "0"
             else:
                 if o.get("media_debug_frame"):
                     fc_parts.append(
-                        f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1,"
+                        f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1,"
                         f"drawbox=x=0:y=0:w=iw:h=ih:t=3:color=white@0.92[{scn}];"
                     )
                 else:
                     fc_parts.append(
-                        f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1[{scn}];"
+                        f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1[{scn}];"
                     )
                 ox = o["ox"]
                 oy = o["oy"]
@@ -8680,6 +8871,7 @@ def append_hotwords_bottom_stack_center(
     upstream_fc: str | None = None,
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
+    canvas_fps: int = 30,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     底部横向堆叠热词纸条：自左向右排列，整行在水平方向居中。
@@ -8783,6 +8975,7 @@ def append_hotwords_bottom_stack_center(
                     "oy": "0",
                     "tw": int(canvas_w),
                     "th": int(canvas_h),
+                    "media_playback_speed": float(spec.get("media_playback_speed", 1.0)),
                     **pend_extra,
                 }
             )
@@ -8833,6 +9026,9 @@ def append_hotwords_bottom_stack_center(
                         "cell_w": int(spec["mw"]),
                         "cell_h": int(spec["mh"]),
                         "debug_frame": bool(spec.get("media_debug_frame")),
+                        "media_playback_speed": float(
+                            spec.get("media_playback_speed", 1.0)
+                        ),
                     }
                 ]
                 mg_one = _build_media_group_stagger_cells(
@@ -8867,6 +9063,9 @@ def append_hotwords_bottom_stack_center(
                             "oy": "(main_h-h)/2",
                             "tw": int(spec["mw"]),
                             "th": int(spec["mh"]),
+                            "media_playback_speed": float(
+                                spec.get("media_playback_speed", 1.0)
+                            ),
                             **pend_extra,
                         }
                     )
@@ -9013,6 +9212,9 @@ def append_hotwords_bottom_stack_center(
                         "oy": oy_m,
                         "tw": mw,
                         "th": mh,
+                        "media_playback_speed": float(
+                            r.get("media_playback_speed", 1.0)
+                        ),
                     }
                 )
                 continue
@@ -9235,8 +9437,13 @@ def append_hotwords_bottom_stack_center(
                     )
                     vin = in_idx
                     lab = f"mg{j}_{i}"
+                    _p_cell = Path(str(pth))
+                    _spd_c = float(cell.get("media_playback_speed", 1.0))
+                    _pre_c = _hotword_overlay_video_speed_prefix(
+                        _p_cell, is_vid, _spd_c, canvas_fps
+                    )
                     fc_parts.append(
-                        f"[{vin}:v]scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
+                        f"[{vin}:v]{_pre_c}scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
                         f"format=rgba,pad={cw}:{row_h}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1[{lab}];"
                     )
                     lab_out = lab
@@ -9273,8 +9480,13 @@ def append_hotwords_bottom_stack_center(
                 )
                 vin = in_idx + i
                 lab = f"mg{j}_{i}"
+                _p_e = Path(str(pth))
+                _spd_e = float(e.get("media_playback_speed", 1.0))
+                _pre_e = _hotword_overlay_video_speed_prefix(
+                    _p_e, is_vid, _spd_e, canvas_fps
+                )
                 fc_parts.append(
-                    f"[{vin}:v]scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
+                    f"[{vin}:v]{_pre_e}scale={cw}:{row_h}:force_original_aspect_ratio=decrease,"
                     f"format=rgba,pad={cw}:{row_h}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,setsar=1[{lab}];"
                 )
                 lab_out = lab
@@ -9311,21 +9523,26 @@ def append_hotwords_bottom_stack_center(
             th = int(o["th"])
             en = o["enable"]
             scn = f"hmed{j}"
+            _p_med = Path(str(o["path"]))
+            _spd_m = float(o.get("media_playback_speed", 1.0))
+            _pre_m = _hotword_overlay_video_speed_prefix(
+                _p_med, bool(o["is_video"]), _spd_m, canvas_fps
+            )
             if o.get("fill_canvas"):
                 fc_parts.append(
-                    f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=increase,"
+                    f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=increase,"
                     f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1[{scn}];"
                 )
                 ox, oy = "0", "0"
             else:
                 if o.get("media_debug_frame"):
                     fc_parts.append(
-                        f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1,"
+                        f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1,"
                         f"drawbox=x=0:y=0:w=iw:h=ih:t=3:color=white@0.92[{scn}];"
                     )
                 else:
                     fc_parts.append(
-                        f"[{in_idx}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1[{scn}];"
+                        f"[{in_idx}:v]{_pre_m}scale={tw}:{th}:force_original_aspect_ratio=decrease,setsar=1[{scn}];"
                     )
                 ox = o["ox"]
                 oy = o["oy"]
@@ -9398,6 +9615,7 @@ def append_hotwords_vf(
     upstream_fc: str | None = None,
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
+    canvas_fps: int = 30,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     热词 drawtext 链。返回 (vf_linear, filter_complex_or_none, extra_png_inputs, vf_aux_media)。
@@ -9429,6 +9647,7 @@ def append_hotwords_vf(
         "upstream_fc": upstream_fc,
         "upstream_out_label": upstream_out_label,
         "upstream_vf_aux": uv_pre,
+        "canvas_fps": canvas_fps,
     }
     if first_layout == "bottom_stack_center":
         return append_hotwords_bottom_stack_center(
@@ -9822,6 +10041,7 @@ def build_scene_visual_vf(
     scene_idx: int,
     fade_seconds: float,
     canvas_w: int = 1280,
+    canvas_fps: int = 30,
 ) -> dict[str, Any]:
     vf = build_transition_vf(
         "null", duration, fade_seconds, clip_fade_in=(scene_idx > 0)
@@ -9837,7 +10057,15 @@ def build_scene_visual_vf(
         "filter_complex_out_label": "outfc",
     }
     append_scene_hooks_to_visual_bundle(
-        hook_bun, scene, duration, canvas_w, canvas_h, work, scene_idx, root_scene
+        hook_bun,
+        scene,
+        duration,
+        canvas_w,
+        canvas_h,
+        work,
+        scene_idx,
+        root_scene,
+        canvas_fps=canvas_fps,
     )
     vf_line, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
         str(hook_bun.get("vf") or ""),
@@ -9850,6 +10078,7 @@ def build_scene_visual_vf(
         upstream_fc=hook_bun.get("filter_complex"),
         upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
         upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+        canvas_fps=canvas_fps,
     )
     # left_stack_center 在第四项返回与 filter 输入顺序一致的完整列表（含 PNG+media 交错）；含上游钩子附加轨
     if vf_aux_extra:
@@ -10242,6 +10471,7 @@ def render_media_to_duration(
                 work,
                 scene_idx,
                 _hotword_project_root(scene),
+                canvas_fps=fps,
             )
             vf, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
                 str(hook_bun.get("vf") or ""),
@@ -10254,6 +10484,7 @@ def render_media_to_duration(
                 upstream_fc=hook_bun.get("filter_complex"),
                 upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
                 upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+                canvas_fps=fps,
             )
             if vf_aux_extra:
                 vf_aux_inputs = list(vf_aux_extra)
@@ -10485,9 +10716,17 @@ def apply_scene_visual_pass(
     scene_idx: int,
     scene: dict,
     work: Path,
+    canvas_fps: int = 30,
 ) -> None:
     bundle = build_scene_visual_vf(
-        scene, duration, height, work, scene_idx, fade_seconds, canvas_w=width
+        scene,
+        duration,
+        height,
+        work,
+        scene_idx,
+        fade_seconds,
+        canvas_w=width,
+        canvas_fps=canvas_fps,
     )
     fc = bundle.get("filter_complex")
     out_lbl = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
@@ -10722,6 +10961,7 @@ def render_scene_visual_plan(
         scene_idx,
         scene,
         work,
+        canvas_fps=fps,
     )
 
 
@@ -11644,6 +11884,7 @@ def main() -> None:
                 mix_audio_with_sfx_events(apath_timeline, scene_sfx_events, apath_timeline_fx)
                 apath_timeline = apath_timeline_fx
 
+            append_hotword_video_audio_mix_items(sc, float(dur_for_visual), scene_idx=i)
             apath_timeline = mix_hook_overlay_audio_into_timeline(
                 apath_timeline, sc, work, i
             )

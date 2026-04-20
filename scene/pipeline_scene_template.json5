@@ -157,6 +157,8 @@
     "stack_gap_px": 12,
     "stack_vertical_transition_sec": 0.48,
     "media_fill_canvas": true,
+    // 热词 media 为视频时：相对播放倍速（与根级 background.media_playback_speed 一致；>1 更快、<1 更慢；静图忽略）。同义 playback_speed。单条热词可覆盖。
+    // "media_playback_speed": 1.0,
     // media_placement：center（默认，画中）| left_stack（左列小图）
     // "media_placement": "center",
     "randomize_visual": true,
@@ -421,7 +423,8 @@
         // {
         //   "media": "material/us_china_tech/video/themed_finance_tech/coverr_tech_coding_laptop_720p.mp4",
         //   "subtitle_match": "今天这条视频",
-        //   "media_fill_canvas": true
+        //   "media_fill_canvas": true,
+        //   // "media_playback_speed": 1.0
         // },
         // {
         //   "text": "掰开说清楚",

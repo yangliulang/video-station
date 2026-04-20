@@ -1,0 +1,688 @@
+{
+  "output_name": "2026-04-15/优化剪辑效果/video.mp4",
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "local_tts_debug": true,
+  "minimax": {
+    "model": "speech-2.8-hd",
+    "speed": 1.08,
+    "emotion": "happy",
+    "cache": {
+      "enabled": true,
+      "dir": "minimax/voice/.minimax_cache"
+    }
+  },
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 48,
+    "margin_v": 20,
+    "side_margin": 96,
+    "italic": true,
+    "strip_punctuation": true,
+    "min_display_units": 8,
+    "bridge_font_name": "PingFang SC",
+    "bridge_font_size": 36,
+    "bridge_margin_v": 40,
+    "bridge_italic": false,
+    "bridge_underline": true
+  },
+  "disclaimer": {
+    "enabled": true,
+    "text": "涉及时事热点，观点仅供参考，请理性看待。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1
+  },
+  "scene_transition": {
+    "crossfade_seconds": 0.5,
+    "inter_scene_gap_seconds": 0.18
+  },
+  "render": {
+    "workers": 2,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    }
+  },
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    "first_frame": true,
+    "last_frame": true,
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  "bgm": {
+    "enabled": true,
+    "global": {
+      "path": "audio/ambience/mixkit-cinematic-mystery-heartbeat-transition-492.wav",
+      "gain_db": -5,
+      "boost_db": 0,
+      "loop": true,
+      "fade_in_sec": 0.6,
+      "fade_out_sec": 0.8
+    },
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.03,
+      "ratio": 8,
+      "attack_ms": 20,
+      "release_ms": 280,
+      "makeup": 1,
+      "knee": 2.828
+    },
+    "segment_crossfade_sec": 0
+  },
+  "background": {
+    "enabled": true,
+    "color": "#081018",
+    "media": "brand/sence_loading.mp4",
+    "media_playback_speed": 0.3
+  },
+  "default_assets": {
+    "mute_video": true,
+    "motion": "static"
+  },
+  "hotwords_defaults": {
+    "timing_mode": "spoken_text",
+    "layout": "bottom_stack_center",
+    "font_size": 46,
+    "uniform_font_size": 46,
+    "paper_slip": true,
+    "paper_fill_alpha": 0.2,
+    "ink_color": "#FFFFFF",
+    "paper_rotation_deg_max": 11,
+    "enter_preset": "paste",
+    "enter_duration_sec": 0.26,
+    "duration_sec": 0.82,
+    "left_stack_margin_px": 56,
+    "left_stack_v_margin_px": 48,
+    "bottom_stack_margin_px": 80,
+    "stack_gap_px": 12,
+    "stack_vertical_transition_sec": 0.48,
+    "media_fill_canvas": true,
+    "randomize_visual": true,
+    "random_font_size_min": 40,
+    "random_font_size_max": 54,
+    "random_palette": [
+      "#FFFFFF",
+      "#FFE066",
+      "#B8E0FF",
+      "#FFD580",
+      "#A8E6CF",
+      "#FFB3BA",
+      "#E0C8FF",
+      "#C9F0FF",
+      "#FFF1A6",
+      "#FFCCBC",
+      "#B2F5EA",
+      "#FEC8D8"
+    ],
+    "sfx": "click/mixkit-classic-click-1117.wav",
+    "sfx_gain_db": -14,
+    "sfx_max_duration_sec": 0.32,
+    "clear_timeline_exit_sfx": "audio/click/mixkit-typewriter-hit-1362.wav",
+    "clear_timeline_exit_sfx_gain_db": -14,
+    "clear_timeline_exit_sfx_max_duration_sec": 0.35,
+    "clear_center_media_timeline_exit_pendulum": true,
+    "media_group_gap_px": 16,
+    "media_group_stagger_sec": 0.14,
+    "media_group_enter_duration_sec": 0.34,
+    "media_group_entry_slide_strength": 0.38,
+    "media_group_entry_anim_enabled": true
+  },
+  "scene_title_defaults": {
+    "speak_before_body": true,
+    "hold_assets_until_body": true,
+    "pause_after_title_sec": 0,
+    "pause_before_body_extra_sec": 0.5,
+    "typewriter": true,
+    "typewriter_anim_fraction": 0.46,
+    "typewriter_step_sec": 0.085,
+    "typewriter_center": true,
+    "start": 0,
+    "end": 10,
+    "font_size": 70,
+    "font_color": "white",
+    "border_w": 3,
+    "box": true,
+    "sfx_typewriter_boost_db": 30,
+    "sfx": "click/mixkit-typewriter-soft-click-1125.wav",
+    "sfx_start_sec": 0,
+    "sfx_gain_db": -3
+  },
+  "scenes": [
+    {
+      "render_break": true,
+      "gap_after_sec": 0.16,
+      "text": "十分钟<hook id='hook_1'>十分钟，齐活！</hook>带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
+      "hooks": {
+        "hook_1": {
+          "text": "这么牛逼",
+          "duration_sec": 5,
+          "font_size": 100,
+          "box": false
+        }
+      },
+      "scene_title": {
+        "text": "顶顶顶顶"
+      },
+      "hotwords": [
+        {
+          "duration_sec": 0.78,
+          "subtitle_match": "了解石油霸",
+          "timing_mode": "spoken_text",
+          "text": "了解石油霸",
+          "layout": "bottom_stack_center",
+          "enter_preset": "paste",
+          "enter_duration_sec": 0.26,
+          "font_size": 46,
+          "uniform_font_size": 46,
+          "ink_color": "#FFFFFF",
+          "paper_slip": true,
+          "randomize_visual": true,
+          "paper_fill_alpha": 0.2,
+          "paper_rotation_deg_max": 11,
+          "sfx": "click/mixkit-classic-click-1117.wav",
+          "sfx_gain_db": -14,
+          "sfx_max_duration_sec": 0.32
+        }
+      ]
+    },
+    {
+      "text": "先把结论亮出来，省得大家听到最后还云里雾里。我的判断就一句话，美国最强的是源头创新、底层架构和全球生态；中国最强的是工程化、产业化、供应链整合，还有超大规模落地。这个差别非常关键。因为科技竞争，早就不只是比谁先把东西做出来，还要比谁能把它做成标准、做成市场、做成大家都离不开的基础设施。美国的长板是把天花板抬高，中国的长板是把门槛压低，这就是现在最值得重估的地方。",
+      "scene_title": {
+        "text": "一句话看懂中美科技"
+      },
+      "tts_overrides": {
+        "speed_factor": 1.04,
+        "fragment_interval": 0.22
+      },
+      "gap_after_sec": 0.1,
+      "hotwords": [
+        {
+          "text": "源头创新",
+          "subtitle_match": "源头创新",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "底层架构",
+          "subtitle_match": "底层架构",
+          "offset_sec": 0.06,
+          "duration_sec": 0.72,
+          "sfx_gain_db": -14,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "工程化",
+          "subtitle_match": "工程化",
+          "offset_sec": 0.1,
+          "duration_sec": 0.76,
+          "sfx_max_duration_sec": 0.35,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "超大规模落地",
+          "subtitle_match": "超大规模落地",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 42,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "先说美国。美国现在最硬的几张牌，第一张就是AI，第二张就是高端芯片和软件生态。你别看现在全世界都在做大模型，但真正掌握高端AI芯片、底层工具链、云基础设施和顶级模型研发能力的，核心还是美国公司。美国真正可怕的地方，不只是能做出一个爆款产品，而是特别擅长做平台型科技公司。一旦它在某个方向跑出来，往往不是做一个单品，而是做出一个全行业都绕不开的底座。你可以不用某个App，但你很难绕开芯片生态、云生态、操作系统生态和开发者生态。",
+      "assets": {
+        "image": "material/us_china_tech/companies/nvidia_ai_chips.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/02_server.jpg",
+          "material/us_china_tech/companies/extra_cloud_security.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "美国强在哪"
+      },
+      "gap_after_sec": 0.12,
+      "hotwords": [
+        {
+          "text": "AI",
+          "subtitle_match": "AI",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "高端芯片",
+          "subtitle_match": "高端芯片",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "云基础设施",
+          "subtitle_match": "云基础设施",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "平台型公司",
+          "subtitle_match": "平台型科技公司",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "但是，中国这边千万别再简单理解成只是制造强。中国科技这几年最值得重估的一点，不是在某一个实验室里突然冒出一个全球第一，而是把很多技术从能做出来，变成能大规模商用、还能做得便宜、做得快、做得稳定。这件事其实非常难，而且往往比单点突破更有杀伤力。中国最强的一点，是把研发、试产、量产、配套、交付这一整条链路跑得特别顺。很多技术在美国可能先被发明，但在中国更容易被迅速做大、做深、做出规模效应。",
+      "assets": {
+        "image": "material/us_china_tech/07_robot.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/08_circuit.jpg",
+          "material/us_china_tech/03_ev.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "中国真正的强项"
+      },
+      "gap_after_sec": 0.14,
+      "hotwords": [
+        {
+          "text": "大规模商用",
+          "subtitle_match": "大规模商用",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "量产",
+          "subtitle_match": "量产",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "配套",
+          "subtitle_match": "配套",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "规模效应",
+          "subtitle_match": "规模效应",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "最典型的例子，就是新能源车和动力电池。现在全球新能源车这条产业链里，中国已经不是参与者了，而是非常重要的主导力量。比亚迪厉害的地方，不只是车卖得多，而是它把电池、电机、电控、整车和供应链几乎都打通了。宁德时代更不用说，它真正强的是电池技术迭代速度、量产能力、稳定性，还有全球供货能力。你会发现，中国在新能源车领域不是单家公司强，而是整个产业链一起强。这种强，不是一个参数领先，而是全链条协同领先。",
+      "assets": {
+        "image": "material/us_china_tech/companies/byd_ev_scene.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/companies/catl_battery_manufacturing.jpg",
+          "material/us_china_tech/04_battery.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "新能源车和电池，中国太强了"
+      },
+      "gap_after_sec": 0.22,
+      "hotwords": [
+        {
+          "text": "新能源车",
+          "subtitle_match": "新能源车",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "动力电池",
+          "subtitle_match": "动力电池",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "比亚迪",
+          "subtitle_match": "比亚迪",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "宁德时代",
+          "subtitle_match": "宁德时代",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "再往别的赛道看，你会更明显感受到中国科技的打法。光伏，中国已经把一个前沿产业做成了完整工业体系；无人机，大疆真正的护城河不是单个零件，而是飞控、软硬件协同、产品定义和供应链整合；工业机器人、储能、电网设备、高铁装备这些领域，可能没有互联网那么热闹，但它们才真正决定一个国家产业厚度。中国现在厉害的一点，就是不只是有几家明星公司，而是有大量配套企业在材料、零部件、设备、工艺这些环节一起补位，这种产业密度很难复制。",
+      "assets": {
+        "image": "material/us_china_tech/05_solar.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/companies/dji_drone_flight.jpg",
+          "material/us_china_tech/07_robot.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "中国还有哪些硬实力"
+      },
+      "gap_after_sec": 0.1,
+      "hotwords": [
+        {
+          "text": "光伏",
+          "subtitle_match": "光伏",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "无人机",
+          "subtitle_match": "无人机",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "工业机器人",
+          "subtitle_match": "工业机器人",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "产业密度",
+          "subtitle_match": "产业密度",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "再落到公司层面，大家就更好理解了。中国科技公司里，华为的强项是复杂系统能力、通信能力、硬件整合能力；比亚迪强在垂直整合和成本控制；宁德时代强在动力电池技术和全球量产；大疆强在无人机的整体产品力和系统能力；阿里、腾讯这些公司，强项更多在云、生态，还有把AI和具体场景结合起来的能力。你会发现，中国公司的共同点，不是每一家都站在最顶尖的科学天花板上，而是特别擅长把技术变成产品，把产品变成产业。",
+      "assets": {
+        "image": "material/us_china_tech/companies/huawei_telecom_network.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/companies/byd_ev_scene.jpg",
+          "material/us_china_tech/companies/catl_battery_manufacturing.jpg",
+          "material/us_china_tech/companies/dji_drone_flight.jpg",
+          "material/us_china_tech/companies/alibaba_supply_chain.jpg",
+          "material/us_china_tech/companies/tencent_digital_lifestyle.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "中国公司各自强在哪"
+      },
+      "gap_after_sec": 0.16,
+      "hotwords": [
+        {
+          "text": "华为",
+          "subtitle_match": "华为",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "垂直整合",
+          "subtitle_match": "垂直整合",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "全球量产",
+          "subtitle_match": "全球量产",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "系统能力",
+          "subtitle_match": "系统能力",
+          "duration_sec": 0.68,
+          "sfx_max_duration_sec": 0.26,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "美国公司这边，同样也很清楚。英伟达强在AI芯片和软件生态，微软强在企业软件和全球云平台，谷歌强在基础模型、搜索和AI基础设施，亚马逊强在云服务能力，苹果强在芯片设计、产品定义和软硬一体化。你把这些公司放在一起看，会发现一个很有意思的现象，美国公司的长板，很多都集中在定义下一代平台；中国公司的长板，很多都集中在把平台能力迅速转成产业能力。这不是谁高谁低，而是两种非常不同的科技打法。",
+      "assets": {
+        "image": "material/us_china_tech/companies/nvidia_ai_chips.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/companies/microsoft_cloud_laptop.jpg",
+          "material/us_china_tech/companies/google_data_analytics.jpg",
+          "material/us_china_tech/companies/amazon_logistics.jpg",
+          "material/us_china_tech/companies/apple_mobile_product.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "美国公司为什么还是强"
+      },
+      "gap_after_sec": 0.24,
+      "hotwords": [
+        {
+          "text": "英伟达",
+          "subtitle_match": "英伟达",
+          "enter_preset": "fade_up",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "微软",
+          "subtitle_match": "微软",
+          "enter_preset": "pop_in",
+          "offset_sec": 0.08,
+          "duration_sec": 0.74,
+          "sfx_gain_db": -15,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "谷歌",
+          "subtitle_match": "谷歌",
+          "enter_preset": "fade_up",
+          "offset_sec": 0.1,
+          "duration_sec": 0.76,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "下一代平台",
+          "subtitle_match": "下一代平台",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "所以如果你问，中美科技到底谁更强，最怕的就是一句话硬下结论。因为这根本不是一个统一赛道。在AI底层、高端芯片、全球软件生态、顶尖科研平台这些方向，美国依然很强。在新能源车、电池、光伏、无人机、智能制造、供应链整合这些方向，中国已经不仅是追赶者，很多地方已经进入全球第一梯队，甚至在商业化和规模化上具备明显优势。换句话说，美国强在发明未来，中国强在把未来快速铺到现实里。",
+      "assets": {
+        "image": "material/us_china_tech/09_earth.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/companies/extra_semiconductor_wafer.jpg",
+          "material/us_china_tech/05_solar.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "到底谁更强"
+      },
+      "gap_after_sec": 0.28,
+      "hotwords": [
+        {
+          "text": "高端芯片",
+          "subtitle_match": "高端芯片",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "新能源车",
+          "subtitle_match": "新能源车",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "全球第一梯队",
+          "subtitle_match": "全球第一梯队",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "发明未来",
+          "subtitle_match": "发明未来",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "最后说我的判断。未来十年，科技竞争最核心的，不只是看谁先做出来，而是三件事。第一，谁能掌握底层生态；第二，谁能把技术快速量产；第三，谁能把成本打下来，让全社会都用得起。在这三件事上，美国和中国，其实都握着非常重的牌。所以别再用老思路看今天的中美科技了。今天更接近现实的结论是，美国仍然是很多前沿科技的源头高地，中国已经成为很多关键产业的大规模落地高地。一个擅长把天花板抬高，一个擅长把门槛压低，而真正改变世界的，往往就是这两种能力持续碰撞。",
+      "assets": {
+        "image": "material/us_china_tech/10_network.jpg",
+        "mute_video": true,
+        "motion": "static",
+        "broll": [
+          "material/us_china_tech/01_ai.jpg",
+          "material/us_china_tech/02_server.jpg"
+        ]
+      },
+      "scene_title": {
+        "text": "结论：美国定义未来，中国制造未来",
+        "font_size": 44
+      },
+      "gap_after_sec": 0.34,
+      "hotwords": [
+        {
+          "text": "底层生态",
+          "subtitle_match": "底层生态",
+          "duration_sec": 0.74,
+          "sfx_max_duration_sec": 0.32,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "快速量产",
+          "subtitle_match": "快速量产",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.3,
+          "font_size": 46,
+          "border_w": 2
+        },
+        {
+          "text": "成本打下来",
+          "subtitle_match": "成本打下来",
+          "duration_sec": 0.78,
+          "sfx_max_duration_sec": 0.35,
+          "font_size": 42,
+          "border_w": 2
+        },
+        {
+          "text": "源头高地",
+          "subtitle_match": "源头高地",
+          "duration_sec": 0.7,
+          "sfx_max_duration_sec": 0.28,
+          "font_size": 46,
+          "border_w": 2
+        }
+      ],
+      "render_continue": true
+    },
+    {
+      "text": "感谢各位的观看与收听，我们下期再见。",
+      "assets": {
+        "image": "brand/liulang_poster.png",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "scene_title": {
+        "text": "感谢收看本期视频，我们下期再见"
+      },
+      "render_continue": true
+    }
+  ]
+}

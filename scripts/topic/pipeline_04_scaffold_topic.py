@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_SCRIPTS_DIR / "common"))
 
 from load_json_config import dump_json_config, load_json_config
+from pexels_search import pexels_search
 TEMPLATE_PATH = ROOT / "scene" / "pipeline_scene_template.json5"
 FFMPEG_FULL = Path("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg")
 DEFAULT_WIDTH = 1080
@@ -818,25 +819,18 @@ def maybe_fetch_public_image(
         return
 
     queries = extract_search_keywords(scene, topic_title)
-    for query in queries:
-        for language in ("zh", "en"):
-            result = wikipedia_image_result(query, language)
-            if not result:
-                continue
-            image_url, page_url = result
-            if download_binary(image_url, output_path):
-                scene.source_url = page_url
-                scene.license_note = "自动抓取自维基百科公开页面缩略图，需人工复核版权与适配性"
-                scene.source_kind = "wikimedia"
-                return
-        commons_result = commons_image_result(query)
-        if commons_result:
-            image_url, page_url = commons_result
-            if download_binary(image_url, output_path):
-                scene.source_url = page_url
-                scene.license_note = "自动抓取自 Wikimedia Commons 公开图片，需人工复核版权与适配性"
-                scene.source_kind = "wikimedia-commons"
-                return
+    try:
+        candidates = pexels_search(kind="image", keywords=queries, per_term_limit=5)
+    except Exception:
+        return
+    for candidate in candidates:
+        if download_binary(candidate["direct_url"], output_path):
+            scene.source_url = candidate["page_url"]
+            scene.license_note = (
+                "自动抓取自 Pexels 公开图片；检索词可能经过中译英转换，需人工复核版权与适配性"
+            )
+            scene.source_kind = "pexels-photo"
+            return
 
 
 def wrap_text(text: str, max_units: int) -> str:

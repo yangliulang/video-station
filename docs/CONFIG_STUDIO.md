@@ -132,3 +132,46 @@ python3 tools/config-studio/server.py
 | `tools/config-studio/static/app.js` | 前端逻辑 |
 | `tools/config-studio/static/styles.css` | 样式 |
 | `tools/config-studio/README.md` | 简短入口说明（与本篇互补） |
+
+
+---
+
+## 10. 更新日志
+
+### 2026-04-20: 用户体验与功能完整性提升
+
+#### 界面与交互优化
+- **标题汉化**: 主标题从英文 "Video Config Studio" 改为中文 "视频剪辑"
+- **卡片折叠状态持久化**: 面板折叠/展开状态保存到 `localStorage`, 支持记忆功能
+  - 使用键名前缀: `"configStudio.cardCollapsed:"`
+- **细节导航功能**: 点击分段链接(如 `① 素材路径`, `② 时长与铺满`, `③ 画幅 media_size`)自动展开对应模块并平滑滚动定位
+
+#### bridge_after 功能增强
+- **表单解析功能**: 添加 `BRIDGE_FORM_KEYS` 常量集合, 包含所有桥接相关的键名
+- **数字输入处理**: 实现 `parseOptionalNumberFromInput` 函数处理可选的数字输入
+- **配置对象构建**: 实现 `buildBridgeAfterFromRow` 函数从表单行构建桥接配置对象
+
+#### 输入框改进
+- **位置输入框说明**: 从抽象的 "ffmpeg 表达式" 改为直观的像素输入说明
+  - 水平位置: "如 120(左边距 120px) 或 (w-text_w)/2"
+  - 垂直位置: "如 240(上边距 240px) 或 (h-text_h)*0.62"
+- **支持直接像素输入**: 用户可以直接输入像素值, 而不仅仅是 FFmpeg 表达式
+
+#### 样式与视觉效果
+- **桥接面板样式优化**:
+  - 添加边框: `border: 1px solid #30363d`
+  - 增强背景: `background: rgba(13, 17, 23, 0.5)`
+  - 改进圆角: `border-radius: 10px`
+- **BGM 面板样式优化**: 与桥接面板保持一致的视觉风格
+
+#### 记忆功能
+- **模板路径记忆**: `CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath"`
+- **场景索引记忆**: `CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:"`
+- **面板状态记忆**: `CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:"`
+
+#### 代码结构与维护性
+- **常量定义优化**: 统一管理本地存储键名前缀
+- **函数组织改进**: 增强代码模块化和可复用性
+- **版本更新**:
+  - `styles.css`: 版本 `v80` → `v87`
+  - `app.js`: 版本 `v107` → `v115`

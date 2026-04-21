@@ -23,7 +23,7 @@ from typing import Any, Callable
 import json5
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -464,6 +464,112 @@ def _studio_debug_clip_dst(
     return dst
 
 
+_SCENE_DEBUG_MP4 = re.compile(r"^scene_(\d+)\.mp4$", re.IGNORECASE)
+
+
+def _studio_debug_dir(video_work: Path, output_name: str) -> Path | None:
+    rel = str(output_name or "").strip().replace("\\", "/")
+    if not rel or ".." in rel or rel.startswith("/"):
+        return None
+    parent = Path(rel).parent
+    dbg = (video_work / "output" / parent / "_studio_debug").resolve()
+    out_root = (video_work / "output").resolve()
+    if not _within_dir(dbg, out_root):
+        return None
+    return dbg
+
+
+def _ordered_studio_debug_clips(debug_dir: Path, n_scenes: int) -> list[Path]:
+    """须存在 scene_001 … scene_{n_scenes}，与模版分镜总数一致；按编号升序拼接。"""
+    if n_scenes < 1:
+        raise ValueError("分镜数为 0，无法拼接")
+    if not debug_dir.is_dir():
+        raise FileNotFoundError(
+            f"_studio_debug 目录不存在: {debug_dir.as_posix()}"
+        )
+    found: dict[int, Path] = {}
+    for p in debug_dir.iterdir():
+        if not p.is_file():
+            continue
+        m = _SCENE_DEBUG_MP4.match(p.name)
+        if not m:
+            continue
+        idx = int(m.group(1))
+        found[idx] = p
+    missing = [i for i in range(1, n_scenes + 1) if i not in found]
+    if missing:
+        raise ValueError(
+            "缺少调试分镜成片 scene_NNN.mp4，缺编号 "
+            + ", ".join(str(i) for i in missing)
+            + f"；共需 {n_scenes} 条（目录 {debug_dir.as_posix()}）"
+        )
+    stray = sorted(i for i in found if i < 1 or i > n_scenes)
+    if stray:
+        raise ValueError(
+            f"_studio_debug 中存在超出当前模版分镜数的编号: {stray}（模版共 {n_scenes} 镜）"
+        )
+    return [found[i] for i in range(1, n_scenes + 1)]
+
+
+def _prepare_studio_concat(
+    video_work: Path, template_path: Path, job_id: str
+) -> tuple[list[str], list[Path], Path]:
+    """返回 (ffmpeg argv, 任务结束后需删除的临时文件, 子进程 cwd 须为 _studio_debug)。"""
+    raw = template_path.read_text(encoding="utf-8")
+    cfg = json5.loads(raw)
+    if not isinstance(cfg, dict):
+        raise ValueError("模版根须为对象")
+    scenes = cfg.get("scenes")
+    if not isinstance(scenes, list) or len(scenes) < 1:
+        raise ValueError("scenes 须为非空数组")
+    n_scenes = len(scenes)
+    on = cfg.get("output_name")
+    if on is None or not str(on).strip():
+        raise ValueError("根级 output_name 为空，无法确定成片路径与 _studio_debug 目录")
+    out_rel = str(on).strip().replace("\\", "/")
+    if ".." in out_rel or out_rel.startswith("/"):
+        raise ValueError("output_name 非法")
+    dst = (video_work / "output" / out_rel).resolve()
+    out_root = (video_work / "output").resolve()
+    if not _within_dir(dst, out_root):
+        raise ValueError("output_name 路径须位于 output/ 下")
+    dbg = _studio_debug_dir(video_work, out_rel)
+    if dbg is None:
+        raise ValueError("无法解析 _studio_debug 目录")
+    clips = _ordered_studio_debug_clips(dbg, n_scenes)
+    for c in clips:
+        if c.parent.resolve() != dbg.resolve():
+            raise ValueError("调试片段须位于同一 _studio_debug 目录")
+    list_path = dbg / f"_studio_concat.{job_id}.txt"
+    lines = [f"file '{c.name}'" for c in clips]
+    list_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        list_path.unlink(missing_ok=True)
+        raise RuntimeError("未找到 ffmpeg，请安装并加入 PATH")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    # 必须显式 -map：MP4 常带「封面」第二路 Video（mjpeg）。若只用 -c copy，ffmpeg 可能把
+    # 封面流当作输出视频、丢掉主 H.264，结果只剩「有声的奇怪 MP4」。0:v:0 / 0:a:0 取首路视频与首路音频。
+    cmd = [
+        ff,
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(list_path),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c",
+        "copy",
+        str(dst),
+    ]
+    return cmd, [list_path], dbg
+
+
 def _capture_studio_debug_clip(
     video_work: Path,
     template_rel: str,
@@ -519,12 +625,13 @@ def _capture_studio_debug_clip(
         append(f"[config-studio] studio_debug: 复制失败: {e}")
 
 
-def _run_render_job(
+def _run_bg_cmd_job(
     job_id: str,
     cmd: list[str],
-    cwd: Path,
+    proc_cwd: Path,
     *,
     studio_debug: dict[str, Any] | None = None,
+    cleanup_paths: list[Path] | None = None,
 ) -> None:
     log: list[str] = []
     with _jobs_lock:
@@ -552,7 +659,7 @@ def _run_render_job(
 
         proc = subprocess.Popen(
             cmd,
-            cwd=str(cwd),
+            cwd=str(proc_cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -597,7 +704,7 @@ def _run_render_job(
             def append_unlocked(line: str) -> None:
                 extra_lines.append(line)
 
-            _capture_studio_debug_clip(cwd, tpl, si, append_unlocked)
+            _capture_studio_debug_clip(VIDEO_WORK, tpl, si, append_unlocked)
             if extra_lines:
                 with _jobs_lock:
                     if job_id in _jobs:
@@ -606,6 +713,37 @@ def _run_render_job(
                             log_ref.append(ln)
                             if len(log_ref) > 8000:
                                 del log_ref[:4000]
+        for cp in cleanup_paths or ():
+            try:
+                cp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+class StudioConcatBody(BaseModel):
+    template: str = Field(
+        ...,
+        description="scene 下模版路径，用于读取 output_name、分镜数及 _studio_debug 校验",
+    )
+
+
+@app.post("/api/studio-concat")
+def start_studio_concat(body: StudioConcatBody) -> dict[str, str]:
+    """将 output 下 `_studio_debug/scene_NNN.mp4` 按顺序无损拼接为根级 output_name 成片。"""
+    p = safe_scene_config_path(body.template)
+    job_id = str(uuid.uuid4())
+    try:
+        cmd, cleanup, proc_cwd = _prepare_studio_concat(VIDEO_WORK, p, job_id)
+    except (ValueError, FileNotFoundError, RuntimeError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    t = threading.Thread(
+        target=_run_bg_cmd_job,
+        args=(job_id, cmd, proc_cwd),
+        kwargs={"studio_debug": None, "cleanup_paths": cleanup},
+        daemon=True,
+    )
+    t.start()
+    return {"job_id": job_id}
 
 
 @app.post("/api/render")
@@ -653,9 +791,9 @@ def start_render(body: RenderBody) -> dict[str, str]:
             "scene_index": int(body.studio_debug_scene_index),
         }
     t = threading.Thread(
-        target=_run_render_job,
+        target=_run_bg_cmd_job,
         args=(job_id, cmd, VIDEO_WORK),
-        kwargs={"studio_debug": studio_debug},
+        kwargs={"studio_debug": studio_debug, "cleanup_paths": None},
         daemon=True,
     )
     t.start()
@@ -717,6 +855,14 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
 
 
 static_dir = HERE / "static"
+
+
+@app.get("/favicon.ico")
+def favicon_ico() -> RedirectResponse:
+    """浏览器默认请求 /favicon.ico；重定向到与页头一致的 SVG，避免 404。"""
+    return RedirectResponse(url="/favicon.svg", status_code=307)
+
+
 if static_dir.is_dir():
     app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
 

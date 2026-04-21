@@ -214,7 +214,7 @@ function applyConfigStudioButtonIcons() {
   setButtonIconContent(
     $("btnStripContinueRenderFull"),
     UI_ICONS.layers,
-    "全镜全流程渲染"
+    "全镜拼接成片"
   );
   setButtonIconContent($("hwf_media_browse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("hwf_material_base_browse"), UI_ICONS.folder, "目录…");
@@ -351,7 +351,7 @@ function collectRootTemplateFlagsIntoCfg() {
 }
 
 let renderPollTimer = null;
-/** 当前轮询中的渲染任务 id；用于「终止渲染」POST /api/jobs/:id/cancel */
+/** 当前轮询中的后台任务 id（渲染或拼接）；用于「终止」POST /api/jobs/:id/cancel */
 let renderActiveJobId = null;
 
 /**
@@ -446,12 +446,12 @@ async function pollRenderJob(jobId) {
         setRenderUiBusy(false);
         if (st) {
           if (j.status === "cancelled") {
-            st.textContent = "已终止渲染";
+            st.textContent = "已终止任务";
           } else {
             st.textContent =
               j.status === "done" && j.exit_code === 0
-                ? "渲染完成"
-                : "渲染结束（有错误或非零退出码）";
+                ? "任务完成"
+                : "任务结束（有错误或非零退出码）";
           }
         }
         if (j.status === "done" && j.exit_code === 0) {
@@ -482,7 +482,7 @@ async function requestCancelRender() {
   if (!id) return;
   if (
     !window.confirm(
-      "确定终止当前渲染任务吗？将向子进程发送 SIGTERM；未完成的步骤不会写入成片。"
+      "确定终止当前后台任务吗？将向子进程发送 SIGTERM；未完成的步骤不会写入成片。"
     )
   ) {
     return;
@@ -500,7 +500,7 @@ async function requestCancelRender() {
   setRenderUiBusy(false);
   const st = $("renderStatus");
   const box = $("renderLogBox");
-  if (st) st.textContent = "已终止渲染";
+  if (st) st.textContent = "已终止任务";
   try {
     const j = await api("/api/jobs/" + encodeURIComponent(id));
     if (box && Array.isArray(j.log)) {
@@ -605,36 +605,68 @@ async function runRenderTemplate() {
   );
 }
 
+/** 提交将 _studio_debug 下各镜调试成片按序拼接至根级 output_name 的后台任务（不弹确认）。 */
+async function executeStudioConcatJob() {
+  stopRenderPoll();
+  renderActiveJobId = null;
+  syncRenderCancelVisibility();
+  const box = $("renderLogBox");
+  const st = $("renderStatus");
+  if (box) {
+    box.hidden = false;
+    setRenderLogContent(box, "启动拼接…");
+  }
+  if (st) st.textContent = "提交拼接任务…";
+  setRenderUiBusy(true);
+  try {
+    const res = await api("/api/studio-concat", {
+      method: "POST",
+      body: JSON.stringify({ template: currentPath }),
+    });
+    const jobId = res && res.job_id ? res.job_id : null;
+    if (!jobId) throw new Error("未返回 job_id");
+    renderActiveJobId = jobId;
+    syncRenderCancelVisibility();
+    if (st) st.textContent = "拼接进行中…";
+    await pollRenderJob(jobId);
+  } catch (e) {
+    stopRenderPoll();
+    setRenderUiBusy(false);
+    if (st) st.textContent = "无法启动拼接";
+    if (box) {
+      box.hidden = false;
+      setRenderLogContent(box, e && e.message ? e.message : String(e));
+    }
+  }
+}
+
 /**
- * 去掉所有分镜的 render_continue 并写入模版，再全流程渲染（全镜参与管线）。
- * 与左侧「仅当前镜」保存逻辑不同：不会重新给其它镜写 render_continue。
+ * 将 output 下与模版 output_name 同目录的 _studio_debug/scene_NNN.mp4 无损拼接为根级 output_name（覆盖主成片）。
+ * 按磁盘模版解析路径；不修改 render_continue、不写回模版。
  */
-async function runStripContinueAndFullRender() {
+async function runStudioConcatFullVideo() {
   if (!currentPath || !String(currentPath).trim() || !cfg) {
     alert("请先加载模版");
     return;
   }
-  const pathLabel = String(currentPath).trim();
-  const msg =
-    "将在写入磁盘前删除所有分镜中的 render_continue（全镜参与管线，不再跳过任一分镜），\n" +
-    "并把当前编辑区内容一并保存，然后启动全流程渲染。\n\n" +
-    "模版：" +
-    pathLabel +
-    "\n\n耗时可能较长。确定继续？";
-  if (!window.confirm(msg)) return;
-  try {
-    collectCurrentSceneFromEditor();
-    stripRenderContinueFromAllScenes();
-    await persistTemplate({
-      silent: true,
-      applyRenderContinueSelection: false,
-    });
-    renderSingleSceneEditor();
-  } catch (e) {
-    alert(e.message || e);
+  if (!Array.isArray(cfg.scenes) || cfg.scenes.length === 0) {
+    alert("请先加载含分镜的模版");
     return;
   }
-  await executeFullPipelineRender();
+  const pathLabel = String(currentPath).trim();
+  const n = cfg.scenes.length;
+  const lastTag = String(n).padStart(3, "0");
+  const msg =
+    "将把与当前模版 output_name 同目录下 _studio_debug 中的 scene_001.mp4～scene_" +
+    lastTag +
+    ".mp4 按顺序无损拼接（ffmpeg -c copy）为根级成片，并覆盖已有主成片。\n\n" +
+    "须齐全共 " +
+    n +
+    " 条调试成片，与模版分镜数一致。成片路径以磁盘上已保存的模版为准（未点「应用分镜并编辑」的左侧修改不参与）。\n\n模版：" +
+    pathLabel +
+    "\n\n确定继续？";
+  if (!window.confirm(msg)) return;
+  await executeStudioConcatJob();
 }
 
 async function api(path, opt = {}) {
@@ -4944,19 +4976,29 @@ function init() {
   const sceneSel = $("sceneSelect");
   if (sceneSel) {
     sceneSel.addEventListener("change", () => {
-      try {
-        collectCurrentSceneFromEditor();
-      } catch (e) {
-        alert(e.message || e);
-        return;
-      }
-      selectedSceneIdx = parseInt(sceneSel.value, 10);
-      if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
-      rememberSceneIdx(currentPath, selectedSceneIdx);
-      if (cfgUsesSoloSceneRenderContinue()) {
-        applyRenderContinueForSelection();
-      }
-      renderSingleSceneEditor();
+      void (async () => {
+        try {
+          collectCurrentSceneFromEditor();
+        } catch (e) {
+          alert(e.message || e);
+          return;
+        }
+        const wasSoloMode = cfgUsesSoloSceneRenderContinue();
+        selectedSceneIdx = parseInt(sceneSel.value, 10);
+        if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
+        rememberSceneIdx(currentPath, selectedSceneIdx);
+        if (wasSoloMode) {
+          applyRenderContinueForSelection();
+        }
+        renderSingleSceneEditor();
+        if (wasSoloMode && currentPath) {
+          try {
+            await persistTemplate({ silent: true });
+          } catch (e) {
+            alert(e.message || e);
+          }
+        }
+      })();
     });
   }
   const hwDlg = $("hwDlg");
@@ -5009,7 +5051,7 @@ function init() {
   const btnStripR = $("btnStripContinueRenderFull");
   if (btnStripR) {
     btnStripR.addEventListener("click", () =>
-      runStripContinueAndFullRender().catch((e) => alert(e.message || e))
+      runStudioConcatFullVideo().catch((e) => alert(e.message || e))
     );
   }
   const btnCancelR = $("btnRenderCancel");

@@ -1112,7 +1112,8 @@ details.scene-bridge {
   overflow: hidden;
   transition: background 0.18s ease, box-shadow 0.18s ease;
 }
-details.scene-bridge summary {
+/* 仅顶层标题；勿用后代选择器 summary，否则会命中内层 scene-bgm-mod 的 summary 并盖住小字号 */
+details.scene-bridge > summary {
   cursor: pointer;
   color: #c9d1d9;
   font-size: 1.04rem;
@@ -1121,8 +1122,9 @@ details.scene-bridge summary {
   padding: 0.58rem 0.75rem;
   min-height: 2.4rem;
   user-select: none;
-  background: linear-gradient(180deg, rgba(22, 27, 34, 0.96), rgba(16, 22, 30, 0.9));
+  background: #161b22;
   border-bottom: 1px solid #2a3240;
+  border-radius: 9px 9px 0 0;
 }
 /* 顶层 bridge 面板内容留白：仅样式，不影响内部 details 开合状态 */
 details.scene-bridge > .scene-bgm-hint,
@@ -1144,7 +1146,7 @@ details.scene-bridge textarea {
   font-size: 0.74rem;
   line-height: 1.42;
   color: #b1bac4;
-  background: linear-gradient(165deg, #0f141c 0%, #0a0d12 100%);
+  background: #0d1117;
   resize: none;
   overflow-y: hidden;
   box-sizing: border-box;
@@ -1162,7 +1164,7 @@ details.scene-bgm {
   overflow: hidden;
   transition: background 0.18s ease, box-shadow 0.18s ease;
 }
-details.scene-bgm summary {
+details.scene-bgm > summary {
   cursor: pointer;
   color: #c9d1d9;
   font-size: 1.06rem;
@@ -1171,8 +1173,9 @@ details.scene-bgm summary {
   padding: 0.6rem 0.75rem;
   min-height: 2.45rem;
   user-select: none;
-  background: linear-gradient(180deg, rgba(22, 27, 34, 0.96), rgba(16, 22, 30, 0.9));
+  background: #161b22;
   border-bottom: 1px solid #2a3240;
+  border-radius: 9px 9px 0 0;
 }
 /* 顶层 BGM 面板内容留白：仅样式，不影响内部 details 开合状态 */
 details.scene-bgm > .scene-bgm-hint,
@@ -1206,7 +1209,7 @@ details.scene-bgm > .scene-bgm-fields.scene-bgm-stack {
   padding: 0.45rem 0.55rem;
   border-radius: 8px;
   border: 1px solid #30363d;
-  background: rgba(22, 27, 34, 0.72);
+  background: #1c2128;
   font-size: 0.8rem;
   line-height: 1.35;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
@@ -1237,9 +1240,24 @@ details.scene-bgm > .scene-bgm-fields.scene-bgm-stack {
   cursor: pointer;
   user-select: none;
   color: #8b949e;
-  font-size: 0.82rem;
-  line-height: 1.4;
-  padding: 0.5rem 0.65rem;
+  line-height: 1.35;
+  padding: 0.4rem 0.55rem;
+  background: #161b22;
+  border-bottom: 1px solid #2a3240;
+  border-radius: 7px 7px 0 0;
+}
+/*
+ * 分镜左栏：BGM / bridge 内层 ①②③（勿用 details.xxx summary 后代选择器，会误命中内层）。
+ * 用双重要类提高优先级；字号明显小于外层 0.82rem 与顶栏标题。
+ */
+details.scene-bgm .scene-bgm-mod > summary,
+details.scene-bridge .scene-bgm-mod > summary {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.hook-mgr-mod > summary {
+  font-size: 0.74rem;
+  font-weight: 600;
 }
 .scene-bgm-mod > .hw-fs.scene-bgm-fs,
 .hook-mgr-mod > .hw-fld,
@@ -1528,12 +1546,17 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
   align-items: center;
   gap: 0.45rem;
 }
-.hw-media-path-row input[type="text"] {
+/* 与全局 input 的 margin-top 解耦，否则同一行里输入框与按钮会上下错位 */
+.hw-media-path-row input[type="text"],
+.hw-media-path-row input[type="number"] {
   flex: 1 1 160px;
   min-width: 0;
+  margin-top: 0;
 }
 /* 单条 media：素材根 + 相对路径 + 浏览 同一行 */
 .hw-media-path-row--with-base .hw-mat-base-host {
+  display: flex;
+  align-items: center;
   flex: 1.1 1 38%;
   min-width: 7.5rem;
   max-width: 48%;
@@ -1543,6 +1566,7 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
   min-width: 0;
   width: auto;
   box-sizing: border-box;
+  margin-top: 0;
 }
 .hw-mat-base-inline {
   display: flex;

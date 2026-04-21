@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Config Studio · 分镜编辑</title>
-  <link rel="stylesheet" href="/styles.css?v=87" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css?v=91" />
 </head>
 <body>
   <header class="top">
@@ -179,15 +180,15 @@
               <button
                 type="button"
                 id="btnStripContinueRenderFull"
-                title="删除所有分镜的 render_continue 并保存模版，再启动全流程渲染（全镜参与管线，不再跳过任一分镜）"
+                title="须存在 scene_001…scene_NNN（NN 为模版分镜总数），按顺序 ffmpeg 拼接为根级 output_name（覆盖主成片）"
               >
-                全镜全流程渲染
+                全镜拼接成片
               </button>
             </div>
             <p id="renderSceneHint" class="render-scene-hint" aria-live="polite"></p>
           </div>
         </div>
-        <p class="hint"><strong>渲染第 N 镜</strong>：若模版里已有 <code>render_continue: true</code>（单镜试跑），会先静默保存并同步到当前镜再渲染；否则只保存当前镜编辑、<strong>全镜</strong>跑管线（换镜不改变成片范围，与此前行为一致）。<strong>全镜全流程渲染</strong>会去掉各分镜的 <code>render_continue</code> 再保存并渲染。</p>
+        <p class="hint"><strong>渲染第 N 镜</strong>：若模版里已有 <code>render_continue: true</code>（单镜试跑），会先静默保存并同步到当前镜再渲染；否则只保存当前镜编辑、<strong>全镜</strong>跑管线（换镜不改变成片范围，与此前行为一致）。<strong>全镜拼接成片</strong>要求 <code>_studio_debug</code> 内齐全 <code>scene_001.mp4</code> … <code>scene_NNN.mp4</code>（NN 与分镜总数一致），按编号升序无损拼到根级 <code>output_name</code>（覆盖主成片），不修改模版。</p>
         <div class="render-status-row" id="renderStatusRow" aria-live="polite">
           <span class="render-spinner" id="renderSpinner" aria-hidden="true" hidden></span>
           <p class="preview-render-status" id="renderStatus"></p>
@@ -644,6 +645,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=116"></script>
+  <script src="/app.js?v=120"></script>
 </body>
 </html>

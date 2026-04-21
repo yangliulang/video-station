@@ -1270,6 +1270,8 @@ details.scene-bridge .scene-bgm-mod > summary {
   border-top: 1px solid #30363d;
   border-radius: 0 0 8px 8px;
   background: transparent;
+  padding-top: 0.25rem;
+  padding-bottom: 0.8rem;
 }
 .hook-mgr-mod > .hw-fld,
 .hook-mgr-mod > .hook-hook-overlay-dur,
@@ -1286,14 +1288,14 @@ details.scene-bridge .scene-bgm-mod > summary {
 .scene-bridge-mod > .hw-fld-row,
 .scene-bridge-mod > .hint,
 .scene-bridge-mod > textarea {
-  padding: 0 0.65rem 0.6rem;
+  padding: 0.18rem 0.65rem 0.78rem;
 }
 .scene-bridge-mod > .scene-bgm-path-lbl:first-of-type,
 .scene-bridge-mod > .hw-fld:first-of-type,
 .scene-bridge-mod > .hw-fld-row:first-of-type,
 .scene-bridge-mod > .hint:first-of-type,
 .scene-bridge-mod > textarea:first-of-type {
-  padding-top: 0.2rem;
+  padding-top: 0.38rem;
 }
 .scene-bridge-path-row > input.scene-bridge-video {
   flex: 1 1 18rem;
@@ -1302,6 +1304,10 @@ details.scene-bridge .scene-bgm-mod > summary {
 }
 .scene-bridge-mod textarea.scene-bridge-extra-json {
   margin: 0 0.65rem 0.65rem;
+  display: block;
+  width: calc(100% - 1.3rem);
+  max-width: calc(100% - 1.3rem);
+  box-sizing: border-box;
 }
 .hook-mgr-kind-row {
   margin-bottom: 0.65rem;

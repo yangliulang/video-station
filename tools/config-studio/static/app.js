@@ -530,7 +530,7 @@ function cfgUsesSoloSceneRenderContinue() {
 }
 
 /** 提交当前磁盘模版的全流程渲染任务（不弹确认）。 */
-async function executeFullPipelineRender() {
+async function executeFullPipelineRender(opts = {}) {
   stopRenderPoll();
   renderActiveJobId = null;
   syncRenderCancelVisibility();
@@ -543,9 +543,14 @@ async function executeFullPipelineRender() {
   if (st) st.textContent = "提交渲染任务…";
   setRenderUiBusy(true);
   try {
+    const body = { template: currentPath, mode: "full" };
+    const dbg = opts.studioDebugSceneIndex;
+    if (dbg != null && Number.isInteger(dbg) && dbg >= 0) {
+      body.studio_debug_scene_index = dbg;
+    }
     const res = await api("/api/render", {
       method: "POST",
-      body: JSON.stringify({ template: currentPath, mode: "full" }),
+      body: JSON.stringify(body),
     });
     const jobId = res && res.job_id ? res.job_id : null;
     if (!jobId) throw new Error("未返回 job_id");
@@ -595,7 +600,9 @@ async function runRenderTemplate() {
     alert(e.message || e);
     return;
   }
-  await executeFullPipelineRender();
+  await executeFullPipelineRender(
+    solo ? { studioDebugSceneIndex: i } : {}
+  );
 }
 
 /**

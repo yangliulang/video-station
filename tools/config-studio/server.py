@@ -18,7 +18,7 @@ import subprocess
 import threading
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import json5
 from fastapi import FastAPI, HTTPException, Query
@@ -181,6 +181,13 @@ class RenderBody(BaseModel):
     template: str = Field(..., description="scene 下模版路径")
     mode: str = Field("full", description="full | pipeline07")
     extra_args: list[str] = Field(default_factory=list)
+    studio_debug_scene_index: int | None = Field(
+        default=None,
+        description=(
+            "仅 full 模式：渲染成功且为单镜试跑时，将 output/output_name 成片复制到 "
+            "同目录 _studio_debug/scene_NNN.mp4（NNN 为 1-based 分镜号），同镜反复渲染覆盖该文件"
+        ),
+    )
 
 
 class DuplicateBody(BaseModel):
@@ -437,7 +444,88 @@ def _pipeline07_intermediate_path(template_rel: str) -> str:
     return f"scene/.{stem}.minimax.pipeline.json"
 
 
-def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
+def _studio_debug_clip_dst(
+    video_work: Path, output_name: str, scene_index: int
+) -> Path | None:
+    """与 output/{output_name} 同父目录下的调试成片路径；须落在 output/ 内。"""
+    rel = str(output_name or "").strip().replace("\\", "/")
+    if not rel or ".." in rel or rel.startswith("/"):
+        return None
+    out_video = (video_work / "output" / rel).resolve()
+    out_root = (video_work / "output").resolve()
+    if not _within_dir(out_video, out_root):
+        return None
+    dbg_dir = (out_video.parent / "_studio_debug").resolve()
+    if not _within_dir(dbg_dir, out_root):
+        return None
+    dst = dbg_dir / f"scene_{scene_index + 1:03d}.mp4"
+    if not _within_dir(dst, out_root):
+        return None
+    return dst
+
+
+def _capture_studio_debug_clip(
+    video_work: Path,
+    template_rel: str,
+    scene_index: int,
+    append: Callable[[str], None],
+) -> None:
+    """渲染成功后：将主成片复制为按分镜索引命名的调试文件（同镜覆盖）。"""
+    cfg_path = video_work / template_rel.replace("\\", "/")
+    try:
+        cfg_path = cfg_path.resolve()
+    except OSError:
+        append(f"[config-studio] studio_debug: 无法解析模版路径 {template_rel!r}")
+        return
+    if not cfg_path.is_file():
+        append(f"[config-studio] studio_debug: 模版不存在，跳过落盘: {template_rel}")
+        return
+    try:
+        raw = cfg_path.read_text(encoding="utf-8")
+        cfg = json5.loads(raw)
+    except Exception as e:
+        append(f"[config-studio] studio_debug: 读模版失败，跳过: {e}")
+        return
+    if not isinstance(cfg, dict):
+        append("[config-studio] studio_debug: 模版根须为对象，跳过")
+        return
+    on = cfg.get("output_name")
+    if on is None or not str(on).strip():
+        append("[config-studio] studio_debug: output_name 为空，跳过调试成片落盘")
+        return
+    src = (video_work / "output" / str(on).strip().replace("\\", "/")).resolve()
+    out_root = (video_work / "output").resolve()
+    if not _within_dir(src, out_root):
+        append("[config-studio] studio_debug: output_name 路径非法，跳过")
+        return
+    if not src.is_file():
+        append(
+            f"[config-studio] studio_debug: 主成片不存在（可能渲染未写出），跳过: "
+            f"{src.relative_to(video_work)}"
+        )
+        return
+    dst = _studio_debug_clip_dst(video_work, str(on).strip(), scene_index)
+    if dst is None:
+        append("[config-studio] studio_debug: 无法计算调试成片路径，跳过")
+        return
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        append(
+            f"[config-studio] studio_debug: 已保存调试分镜成片 "
+            f"{dst.relative_to(video_work).as_posix()}"
+        )
+    except OSError as e:
+        append(f"[config-studio] studio_debug: 复制失败: {e}")
+
+
+def _run_render_job(
+    job_id: str,
+    cmd: list[str],
+    cwd: Path,
+    *,
+    studio_debug: dict[str, Any] | None = None,
+) -> None:
     log: list[str] = []
     with _jobs_lock:
         _jobs[job_id] = {
@@ -445,6 +533,7 @@ def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
             "log": log,
             "exit_code": None,
             "cmd": cmd,
+            "studio_debug": studio_debug,
         }
 
     def append(line: str) -> None:
@@ -480,6 +569,7 @@ def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
         append(f"[config-studio] 异常: {e}")
         code = -1
     finally:
+        studio_capture: tuple[str, int] | None = None
         with _jobs_lock:
             _job_procs.pop(job_id, None)
             if job_id in _jobs:
@@ -487,6 +577,35 @@ def _run_render_job(job_id: str, cmd: list[str], cwd: Path) -> None:
                 if j.get("status") != "cancelled":
                     j["exit_code"] = code if code is not None else -1
                     j["status"] = "done" if code == 0 else "error"
+                    sd = j.get("studio_debug")
+                    if (
+                        code == 0
+                        and isinstance(sd, dict)
+                        and sd.get("template")
+                        and sd.get("scene_index") is not None
+                    ):
+                        try:
+                            si = int(sd["scene_index"])
+                        except (TypeError, ValueError):
+                            si = -1
+                        if si >= 0:
+                            studio_capture = (str(sd["template"]), si)
+        if studio_capture is not None:
+            tpl, si = studio_capture
+            extra_lines: list[str] = []
+
+            def append_unlocked(line: str) -> None:
+                extra_lines.append(line)
+
+            _capture_studio_debug_clip(cwd, tpl, si, append_unlocked)
+            if extra_lines:
+                with _jobs_lock:
+                    if job_id in _jobs:
+                        log_ref = _jobs[job_id]["log"]
+                        for ln in extra_lines:
+                            log_ref.append(ln)
+                            if len(log_ref) > 8000:
+                                del log_ref[:4000]
 
 
 @app.post("/api/render")
@@ -495,6 +614,17 @@ def start_render(body: RenderBody) -> dict[str, str]:
     mode = body.mode.strip().lower()
     if mode not in ("full", "pipeline07"):
         raise HTTPException(status_code=400, detail="mode 须为 full 或 pipeline07")
+    if body.studio_debug_scene_index is not None:
+        if mode != "full":
+            raise HTTPException(
+                status_code=400,
+                detail="studio_debug_scene_index 仅支持 mode=full",
+            )
+        if body.studio_debug_scene_index < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="studio_debug_scene_index 须 >= 0",
+            )
 
     py = os.environ.get("PYTHON", "python3")
     if mode == "full":
@@ -516,9 +646,16 @@ def start_render(body: RenderBody) -> dict[str, str]:
         cmd = [py, "scripts/render/pipeline_07_render_video.py", mid, *body.extra_args]
 
     job_id = str(uuid.uuid4())
+    studio_debug: dict[str, Any] | None = None
+    if mode == "full" and body.studio_debug_scene_index is not None:
+        studio_debug = {
+            "template": body.template.strip().replace("\\", "/"),
+            "scene_index": int(body.studio_debug_scene_index),
+        }
     t = threading.Thread(
         target=_run_render_job,
         args=(job_id, cmd, VIDEO_WORK),
+        kwargs={"studio_debug": studio_debug},
         daemon=True,
     )
     t.start()
@@ -533,6 +670,7 @@ def get_job(job_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="任务不存在")
     out = dict(j)
     out.pop("cmd", None)
+    out.pop("studio_debug", None)
     return out
 
 

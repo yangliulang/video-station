@@ -10,6 +10,7 @@ Config Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 VIDEO_WORK = HERE.parent.parent
 PRESETS_DIR = HERE / "presets"
 MAX_DIFF_LINES = 4500
+DEV_RELOAD_EXTS = {".py", ".js", ".css", ".html", ".svg"}
 
 
 def _within_dir(path: Path, root: Path) -> bool:
@@ -172,6 +174,36 @@ _jobs_lock = threading.Lock()
 _job_procs: dict[str, subprocess.Popen] = {}
 
 
+def _iter_dev_reload_watch_files() -> list[Path]:
+    files: list[Path] = []
+    server_file = HERE / "server.py"
+    if server_file.is_file():
+        files.append(server_file)
+    if static_dir.is_dir():
+        for p in sorted(static_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in DEV_RELOAD_EXTS:
+                continue
+            files.append(p)
+    return files
+
+
+def _compute_dev_reload_token() -> str:
+    """返回基于 server.py 与 static 目录文件元数据的稳定摘要，用于前端热刷新。"""
+    h = hashlib.sha1()
+    for p in _iter_dev_reload_watch_files():
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        rel = p.relative_to(HERE).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(str(st.st_mtime_ns).encode("utf-8"))
+        h.update(str(st.st_size).encode("utf-8"))
+    return h.hexdigest()
+
+
 class SaveBody(BaseModel):
     path: str = Field(..., description="相对 video-work，如 scene/石油.json5")
     config: dict[str, Any]
@@ -213,6 +245,19 @@ class PresetPutBody(BaseModel):
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "video_work": str(VIDEO_WORK)}
+
+
+@app.get("/api/dev/reload-token")
+def dev_reload_token() -> JSONResponse:
+    """供前端轮询；当 token 变化时刷新页面。"""
+    return JSONResponse(
+        content={"token": _compute_dev_reload_token()},
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.get("/api/workspace/browse")
@@ -863,6 +908,18 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
 static_dir = HERE / "static"
 
 
+class NoCacheStaticFiles(StaticFiles):
+    """Config Studio 静态资源禁用缓存，避免开发态拿到旧 JS/CSS/HTML。"""
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        resp = await super().get_response(path, scope)
+        if getattr(resp, "status_code", 0) == 200:
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+        return resp
+
+
 @app.get("/favicon.ico")
 def favicon_ico() -> RedirectResponse:
     """浏览器默认请求 /favicon.ico；重定向到与页头一致的 SVG，避免 404。"""
@@ -870,7 +927,7 @@ def favicon_ico() -> RedirectResponse:
 
 
 if static_dir.is_dir():
-    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+    app.mount("/", NoCacheStaticFiles(directory=str(static_dir), html=True), name="static")
 
 
 def main() -> None:

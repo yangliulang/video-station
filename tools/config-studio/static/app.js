@@ -44,6 +44,10 @@ let selectedSceneIdx = 0;
 const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
 const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
+const DEV_RELOAD_POLL_MS = 1200;
+let devReloadTimer = null;
+let devReloadToken = "";
+let devReloadBusy = false;
 
 /** 按钮：内联 SVG（currentColor）+ 文案 */
 function setButtonIconContent(btn, pathsInner, label) {
@@ -681,6 +685,42 @@ async function api(path, opt = {}) {
   const ct = r.headers.get("content-type") || "";
   if (ct.includes("application/json")) return r.json();
   return r.text();
+}
+
+/**
+ * 开发态热刷新：轮询后端 token，tools/config-studio 下代码变更时自动刷新页面。
+ * 仅影响当前控制台，不改动业务配置文件。
+ */
+function installDevAutoReload() {
+  if (devReloadTimer) return;
+  const tick = async () => {
+    if (devReloadBusy) return;
+    devReloadBusy = true;
+    try {
+      const r = await api("/api/dev/reload-token");
+      const token = r && r.token != null ? String(r.token) : "";
+      if (!token) return;
+      if (!devReloadToken) {
+        devReloadToken = token;
+        return;
+      }
+      if (token !== devReloadToken) {
+        devReloadToken = token;
+        window.location.reload();
+      }
+    } catch (e) {
+      // 服务重启或短暂网络抖动时忽略，下次轮询会自动恢复
+    } finally {
+      devReloadBusy = false;
+    }
+  };
+  void tick();
+  devReloadTimer = window.setInterval(tick, DEV_RELOAD_POLL_MS);
+  window.addEventListener("beforeunload", () => {
+    if (!devReloadTimer) return;
+    clearInterval(devReloadTimer);
+    devReloadTimer = null;
+  });
 }
 
 /**
@@ -4949,6 +4989,7 @@ function init() {
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
   wireOpenDetailsLinks();
+  installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
   refreshTemplates()
     .then(() => {

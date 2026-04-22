@@ -17,6 +17,8 @@ python3 tools/config-studio/server.py
 
 浏览器打开：<http://127.0.0.1:8765>
 
+开发态已内置页面热刷新：当 `tools/config-studio/server.py` 或 `tools/config-studio/static/` 下代码文件发生变化时，浏览器页面会自动刷新。
+
 ## 注意
 
 - **保存**使用标准库 `json.dumps` 写出（**所有键均双引号**，含嵌套对象），并**去掉原文件中的注释**；请用 Git 管理或保留母版副本。修改 `server.py` 后需**重启** `python3 tools/config-studio/server.py`。

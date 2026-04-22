@@ -851,6 +851,12 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
         p,
         media_type="video/mp4",
         filename=p.name,
+        headers={
+            # 预览成片可能被同路径反复覆盖；强制禁用缓存，避免播放器拿到旧内容。
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
     )
 
 

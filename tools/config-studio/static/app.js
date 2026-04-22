@@ -5043,7 +5043,7 @@ function init() {
   if (btnPrev) {
     btnPrev.addEventListener("click", () => {
       const p = $("previewPath");
-      setPlayerSrc(p ? p.value : "");
+      setPlayerSrc(p ? p.value : "", true);
     });
   }
   const btnR = $("btnRenderTemplate");

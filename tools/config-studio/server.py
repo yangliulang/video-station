@@ -9,19 +9,23 @@ Config Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触
 """
 from __future__ import annotations
 
+import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 import json5
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +35,46 @@ HERE = Path(__file__).resolve().parent
 VIDEO_WORK = HERE.parent.parent
 PRESETS_DIR = HERE / "presets"
 MAX_DIFF_LINES = 4500
+DEV_RELOAD_EXTS = {".py", ".js", ".css", ".html", ".svg"}
+INF_INITETALK_UPLOAD_ROOT = HERE / ".runtime" / "infinitetalk_uploads"
+INF_RESULT_CACHE_ROOT = HERE / ".runtime" / "infinitetalk_results"
+INF_ECS_ENV_PATH = HERE / "ecs.env"
+INF_AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg"}
+# InfiniteTalk：参考素材可为图片（I2V）或视频（V2V）；统一保存为 face.<ext> 并在 input.json 里作为 cond_video。
+INF_FACE_EXTS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".bmp",
+    ".mp4",
+    ".mov",
+    ".webm",
+    ".mkv",
+    ".avi",
+}
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+DEBUG_MODE = _env_bool("CONFIG_STUDIO_DEBUG", False)
+
+
+def _inf_root() -> Path:
+    raw = os.environ.get("INFINITETALK_ROOT", "/root/InfiniteTalk").strip()
+    return Path(raw).expanduser().resolve()
+
+
+def _inf_python() -> str:
+    raw = os.environ.get("INFINITETALK_PYTHON", "").strip()
+    if raw:
+        return raw
+    return os.environ.get("PYTHON", "python3")
 
 
 def _within_dir(path: Path, root: Path) -> bool:
@@ -79,6 +123,18 @@ def safe_output_video_path(rel: str) -> Path:
     if p.suffix.lower() not in (".mp4", ".webm", ".mov", ".mkv"):
         raise HTTPException(status_code=400, detail="不支持的预览类型")
     return p
+
+
+def _safe_suffix(name: str) -> str:
+    s = Path(name or "").suffix.lower()
+    if len(s) > 10:
+        return ""
+    return s
+
+
+def _assert_inf_file_exists(path: Path, label: str) -> None:
+    if not path.is_file():
+        raise HTTPException(status_code=400, detail=f"缺少 {label}: {path}")
 
 
 def _ensure_presets_dir() -> None:
@@ -170,6 +226,38 @@ app.add_middleware(
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 _job_procs: dict[str, subprocess.Popen] = {}
+_inf_ecs_cfg: dict[str, Any] | None = None
+_inf_ecs_lock = threading.Lock()
+
+
+def _iter_dev_reload_watch_files() -> list[Path]:
+    files: list[Path] = []
+    server_file = HERE / "server.py"
+    if server_file.is_file():
+        files.append(server_file)
+    if static_dir.is_dir():
+        for p in sorted(static_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in DEV_RELOAD_EXTS:
+                continue
+            files.append(p)
+    return files
+
+
+def _compute_dev_reload_token() -> str:
+    """返回基于 server.py 与 static 目录文件元数据的稳定摘要，用于前端热刷新。"""
+    h = hashlib.sha1()
+    for p in _iter_dev_reload_watch_files():
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        rel = p.relative_to(HERE).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(str(st.st_mtime_ns).encode("utf-8"))
+        h.update(str(st.st_size).encode("utf-8"))
+    return h.hexdigest()
 
 
 class SaveBody(BaseModel):
@@ -188,6 +276,33 @@ class RenderBody(BaseModel):
             "同目录 _studio_debug/scene_NNN.mp4（NNN 为 1-based 分镜号），同镜反复渲染覆盖该文件"
         ),
     )
+
+
+class InfiniteTalkRenderBody(BaseModel):
+    upload_id: str = Field(..., description="上传会话 ID，来自 /api/infinitetalk/upload")
+    sample_steps: int = Field(20, ge=4, le=80)
+    max_frame_num: int = Field(300, ge=81, le=2400)
+    size: str = Field("infinitetalk-480", description="infinitetalk-480 | infinitetalk-720")
+    mode: str = Field("streaming", description="clip | streaming")
+    motion_frame: int = Field(9, ge=1, le=25)
+    num_persistent_param_in_dit: int = Field(0, ge=0, le=1000000)
+    prompt: str | None = None
+    sample_shift: float | None = None
+    sample_text_guide_scale: float | None = None
+    sample_audio_guide_scale: float | None = None
+    base_seed: int | None = None
+    offload_model: bool | None = None
+    use_teacache: bool = False
+    teacache_thresh: float | None = None
+    use_apg: bool = False
+    apg_momentum: float | None = None
+    apg_norm_threshold: float | None = None
+    color_correction_strength: float | None = None
+    scene_seg: bool = False
+    quant: str | None = None
+    quant_dir: str | None = None
+    lora_dir: str | None = None
+    lora_scale: float | None = None
 
 
 class DuplicateBody(BaseModel):
@@ -213,6 +328,28 @@ class PresetPutBody(BaseModel):
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "video_work": str(VIDEO_WORK)}
+
+
+@app.get("/api/dev/reload-token")
+def dev_reload_token() -> JSONResponse:
+    """供前端轮询；当 token 变化时刷新页面。"""
+    if not DEBUG_MODE:
+        return JSONResponse(
+            content={"enabled": False, "token": ""},
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
+    return JSONResponse(
+        content={"enabled": True, "token": _compute_dev_reload_token()},
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.get("/api/workspace/browse")
@@ -284,6 +421,187 @@ def list_templates() -> dict[str, list[dict[str, str]]]:
             seen.add(item["path"])
             uniq.append(item)
     return {"templates": uniq}
+
+
+@app.post("/api/infinitetalk/upload")
+async def infinitetalk_upload(
+    audio: UploadFile = File(..., description="音频文件"),
+    face: UploadFile = File(..., description="参考人脸：图片或短视频"),
+) -> dict[str, Any]:
+    audio_ext = _safe_suffix(audio.filename or "")
+    face_ext = _safe_suffix(face.filename or "")
+    if audio_ext not in INF_AUDIO_EXTS:
+        raise HTTPException(status_code=400, detail="音频格式不支持")
+    if face_ext not in INF_FACE_EXTS:
+        raise HTTPException(status_code=400, detail="参考人脸素材格式不支持（需常见图片或视频）")
+    INF_INITETALK_UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+    upload_id = str(uuid.uuid4())
+    d = INF_INITETALK_UPLOAD_ROOT / upload_id
+    d.mkdir(parents=True, exist_ok=True)
+    audio_path = d / f"audio{audio_ext}"
+    face_path = d / f"face{face_ext}"
+    try:
+        audio_bytes = await audio.read()
+        face_bytes = await face.read()
+    finally:
+        await audio.close()
+        await face.close()
+    if not audio_bytes or not face_bytes:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    audio_path.write_bytes(audio_bytes)
+    face_path.write_bytes(face_bytes)
+    audio_sha1 = hashlib.sha1(audio_bytes).hexdigest()
+    face_sha1 = hashlib.sha1(face_bytes).hexdigest()
+    with _inf_ecs_lock:
+        ecs_cfg = dict(_inf_ecs_cfg) if _inf_ecs_cfg else None
+    if not ecs_cfg and INF_ECS_ENV_PATH.is_file():
+        raw_map: dict[str, str] = {}
+        for raw in INF_ECS_ENV_PATH.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            raw_map[k.strip().upper()] = v.strip()
+        ecs_cfg = {
+            "remote_root": (raw_map.get("REMOTE_ROOT") or "/root/InfiniteTalk").rstrip("/"),
+            "connected": False,
+        }
+    remote_preview: dict[str, str] | None = None
+    remote_uploaded = False
+    remote_error: str | None = None
+    if ecs_cfg:
+        remote_root = str(ecs_cfg.get("remote_root") or "/root/InfiniteTalk").rstrip("/")
+        remote_job_dir = f"{remote_root}/outputs/config-studio/uploads/{upload_id}"
+        remote_preview = {
+            "remote_job_dir": remote_job_dir,
+            "remote_audio_path": f"{remote_job_dir}/audio_input.wav",
+            "remote_face_path": f"{remote_job_dir}/face{face_ext}",
+            "remote_input_json": f"{remote_job_dir}/input.upload.json",
+            "connected": "true" if ecs_cfg.get("connected", True) else "false",
+        }
+        try:
+            normalized_audio = d / "audio_input.wav"
+            ff = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    str(audio_path),
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    str(normalized_audio),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            if ff.returncode != 0 or not normalized_audio.is_file():
+                raise RuntimeError("音频预处理失败")
+            payload = {
+                "prompt": "A person is talking naturally.",
+                "cond_video": f"face{face_ext}",
+                "cond_audio": {"person1": "audio_input.wav"},
+            }
+            input_json = d / "input.upload.json"
+            input_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            c = _open_inf_ecs_client(ecs_cfg)
+            sftp = c.open_sftp()
+            try:
+                _sftp_mkdir_p(sftp, remote_job_dir)
+                sftp.put(str(face_path), remote_preview["remote_face_path"])
+                sftp.put(str(normalized_audio), remote_preview["remote_audio_path"])
+                sftp.put(str(input_json), remote_preview["remote_input_json"])
+            finally:
+                try:
+                    sftp.close()
+                except Exception:
+                    pass
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            remote_uploaded = True
+        except Exception as e:
+            remote_error = str(e)
+    return {
+        "upload_id": upload_id,
+        "audio_name": audio.filename,
+        "face_name": face.filename,
+        "audio_bytes": len(audio_bytes),
+        "face_bytes": len(face_bytes),
+        "stored_files": [audio_path.name, face_path.name],
+        "upload_dir": d.relative_to(HERE).as_posix(),
+        "audio_sha1": audio_sha1,
+        "face_sha1": face_sha1,
+        "remote_preview": remote_preview,
+        "remote_uploaded": remote_uploaded,
+        "remote_error": remote_error,
+    }
+
+
+@app.post("/api/infinitetalk/ecs-login")
+def infinitetalk_ecs_login() -> dict[str, Any]:
+    cfg = _load_inf_ecs_env_cfg()
+    c = None
+    try:
+        c = _open_inf_ecs_client(cfg)
+        cmd = "cd " + shlex.quote(cfg["remote_root"]) + " && pwd && test -f generate_infinitetalk.py && echo __OK__"
+        _, stdout, stderr = c.exec_command(cmd)
+        out = stdout.read().decode("utf-8", errors="replace")
+        err = stderr.read().decode("utf-8", errors="replace")
+        if "__OK__" not in out:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "ECS 登录成功，但 remote_root 校验失败；请确认该目录存在且含 generate_infinitetalk.py。\n"
+                    + (out + "\n" + err).strip()
+                ),
+            )
+    finally:
+        try:
+            if c:
+                c.close()
+        except Exception:
+            pass
+    with _inf_ecs_lock:
+        global _inf_ecs_cfg
+        _inf_ecs_cfg = cfg
+    return {
+        "ok": True,
+        "host": cfg["host"],
+        "port": cfg["port"],
+        "username": cfg["username"],
+        "remote_root": cfg["remote_root"],
+        "remote_python": cfg["remote_python"],
+        "auth": "key_path" if cfg.get("key_path") else "password",
+    }
+
+
+@app.get("/api/infinitetalk/ecs-login")
+def infinitetalk_ecs_login_state() -> dict[str, Any]:
+    with _inf_ecs_lock:
+        cfg = dict(_inf_ecs_cfg) if _inf_ecs_cfg else None
+    if not cfg:
+        return {"connected": False}
+    return {
+        "connected": True,
+        "host": cfg["host"],
+        "port": cfg["port"],
+        "username": cfg["username"],
+        "remote_root": cfg["remote_root"],
+        "remote_python": cfg["remote_python"],
+        "auth": "key_path" if cfg.get("key_path") else "password",
+    }
+
+
+@app.delete("/api/infinitetalk/ecs-login")
+def infinitetalk_ecs_logout() -> dict[str, Any]:
+    with _inf_ecs_lock:
+        global _inf_ecs_cfg
+        _inf_ecs_cfg = None
+    return {"ok": True, "connected": False}
 
 
 @app.get("/api/config")
@@ -632,8 +950,11 @@ def _run_bg_cmd_job(
     *,
     studio_debug: dict[str, Any] | None = None,
     cleanup_paths: list[Path] | None = None,
+    job_meta: dict[str, Any] | None = None,
 ) -> None:
     log: list[str] = []
+    meta = dict(job_meta or {})
+    started_at = time.time()
     with _jobs_lock:
         _jobs[job_id] = {
             "status": "running",
@@ -641,11 +962,17 @@ def _run_bg_cmd_job(
             "exit_code": None,
             "cmd": cmd,
             "studio_debug": studio_debug,
+            "started_at": started_at,
+            "updated_at": started_at,
+            **meta,
         }
 
     def append(line: str) -> None:
         with _jobs_lock:
             log.append(line)
+            now = time.time()
+            if job_id in _jobs:
+                _jobs[job_id]["updated_at"] = now
             if len(log) > 8000:
                 del log[:4000]
 
@@ -684,6 +1011,12 @@ def _run_bg_cmd_job(
                 if j.get("status") != "cancelled":
                     j["exit_code"] = code if code is not None else -1
                     j["status"] = "done" if code == 0 else "error"
+                finished_at = time.time()
+                j["finished_at"] = finished_at
+                j["updated_at"] = finished_at
+                st = j.get("started_at")
+                if isinstance(st, (int, float)):
+                    j["duration_sec"] = max(0.0, round(finished_at - float(st), 3))
                     sd = j.get("studio_debug")
                     if (
                         code == 0
@@ -718,6 +1051,471 @@ def _run_bg_cmd_job(
                 cp.unlink(missing_ok=True)
             except OSError:
                 pass
+
+
+def _resolve_inf_upload(upload_id: str) -> Path:
+    uid = upload_id.strip()
+    if not re.match(r"^[a-f0-9-]{8,64}$", uid):
+        raise HTTPException(status_code=400, detail="upload_id 非法")
+    d = (INF_INITETALK_UPLOAD_ROOT / uid).resolve()
+    if not _within_dir(d, INF_INITETALK_UPLOAD_ROOT):
+        raise HTTPException(status_code=400, detail="upload_id 非法")
+    if not d.is_dir():
+        raise HTTPException(status_code=404, detail="上传会话不存在")
+    return d
+
+
+def _load_inf_ecs_env_cfg() -> dict[str, Any]:
+    if not INF_ECS_ENV_PATH.is_file():
+        raise HTTPException(
+            status_code=400,
+            detail=f"未找到 ECS 配置文件：{INF_ECS_ENV_PATH}",
+        )
+    data: dict[str, str] = {}
+    for raw in INF_ECS_ENV_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        data[k.strip().upper()] = v.strip()
+    host = data.get("IP", "").strip()
+    password = data.get("PSW", "").strip()
+    if not host or not password:
+        raise HTTPException(
+            status_code=400,
+            detail="ecs.env 缺少必填项：IP 与 PSW",
+        )
+    port = int(data.get("PORT", "22") or "22")
+    username = data.get("USER", "root").strip() or "root"
+    remote_root = data.get("REMOTE_ROOT", "/root/InfiniteTalk").strip() or "/root/InfiniteTalk"
+    remote_python = (
+        data.get("REMOTE_PYTHON", "/root/miniconda3/envs/multitalk/bin/python").strip()
+        or "/root/miniconda3/envs/multitalk/bin/python"
+    )
+    key_path = data.get("KEY_PATH", "").strip() or None
+    return {
+        "host": host,
+        "port": port,
+        "username": username,
+        "password": password,
+        "key_path": key_path,
+        "remote_root": remote_root.rstrip("/"),
+        "remote_python": remote_python,
+    }
+
+
+def _require_paramiko():
+    try:
+        import paramiko  # type: ignore
+    except Exception as e:  # pragma: no cover
+        raise HTTPException(
+            status_code=500,
+            detail="缺少 paramiko 依赖，请先在 config-studio 环境执行: pip install paramiko",
+        ) from e
+    return paramiko
+
+
+def _build_inf_args_extra(body: InfiniteTalkRenderBody) -> list[str]:
+    extra: list[str] = []
+    if body.sample_shift is not None:
+        extra.extend(["--sample_shift", str(body.sample_shift)])
+    if body.sample_text_guide_scale is not None:
+        extra.extend(["--sample_text_guide_scale", str(body.sample_text_guide_scale)])
+    if body.sample_audio_guide_scale is not None:
+        extra.extend(["--sample_audio_guide_scale", str(body.sample_audio_guide_scale)])
+    if body.base_seed is not None:
+        extra.extend(["--base_seed", str(body.base_seed)])
+    if body.offload_model is not None:
+        extra.extend(["--offload_model", "true" if body.offload_model else "false"])
+    if body.use_teacache:
+        extra.append("--use_teacache")
+    if body.teacache_thresh is not None:
+        extra.extend(["--teacache_thresh", str(body.teacache_thresh)])
+    if body.use_apg:
+        extra.append("--use_apg")
+    if body.apg_momentum is not None:
+        extra.extend(["--apg_momentum", str(body.apg_momentum)])
+    if body.apg_norm_threshold is not None:
+        extra.extend(["--apg_norm_threshold", str(body.apg_norm_threshold)])
+    if body.color_correction_strength is not None:
+        extra.extend(["--color_correction_strength", str(body.color_correction_strength)])
+    if body.scene_seg:
+        extra.append("--scene_seg")
+    if body.quant:
+        extra.extend(["--quant", body.quant.strip()])
+        if body.quant_dir:
+            extra.extend(["--quant_dir", body.quant_dir.strip()])
+    if body.lora_dir:
+        extra.extend(["--lora_dir", body.lora_dir.strip()])
+    if body.lora_scale is not None:
+        extra.extend(["--lora_scale", str(body.lora_scale)])
+    return extra
+
+
+def _open_inf_ecs_client(cfg: dict[str, Any]):
+    paramiko = _require_paramiko()
+    c = paramiko.SSHClient()
+    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    kwargs: dict[str, Any] = {
+        "hostname": cfg["host"],
+        "port": int(cfg["port"]),
+        "username": cfg["username"],
+        "timeout": 15,
+        "banner_timeout": 15,
+        "auth_timeout": 15,
+    }
+    if cfg.get("key_path"):
+        kwargs["key_filename"] = cfg["key_path"]
+    if cfg.get("password"):
+        kwargs["password"] = cfg["password"]
+    c.connect(**kwargs)
+    return c
+
+
+def _sftp_mkdir_p(sftp, remote_dir: str) -> None:
+    parts = [p for p in remote_dir.split("/") if p]
+    cur = "/"
+    for p in parts:
+        cur = cur.rstrip("/") + "/" + p
+        try:
+            sftp.stat(cur)
+        except Exception:
+            sftp.mkdir(cur)
+
+
+def _run_infinitetalk_remote_job(
+    job_id: str,
+    body: InfiniteTalkRenderBody,
+    upload_dir: Path,
+    ecs_cfg: dict[str, Any],
+) -> None:
+    log: list[str] = []
+    result_local = INF_RESULT_CACHE_ROOT / f"infinitetalk_{job_id}.mp4"
+    INF_RESULT_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    started_at = time.time()
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "status": "running",
+            "log": log,
+            "exit_code": None,
+            "kind": "infinitetalk",
+            "remote": True,
+            "result_path": str(result_local),
+            "result_name": result_local.name,
+            "started_at": started_at,
+            "updated_at": started_at,
+        }
+
+    def append(line: str) -> None:
+        with _jobs_lock:
+            log.append(line)
+            now = time.time()
+            if job_id in _jobs:
+                _jobs[job_id]["updated_at"] = now
+            if len(log) > 8000:
+                del log[:4000]
+
+    client = None
+    sftp = None
+    code = -1
+    try:
+        face_files = list(upload_dir.glob("face.*"))
+        audio_files = list(upload_dir.glob("audio.*"))
+        if not face_files or not audio_files:
+            raise RuntimeError("上传素材不完整（需音频 + 参考人脸图片或视频）")
+        face = face_files[0]
+        audio = audio_files[0]
+        normalized_audio = upload_dir / "audio_input.wav"
+        ff = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(audio),
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                str(normalized_audio),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if ff.returncode != 0 or not normalized_audio.is_file():
+            raise RuntimeError("音频预处理失败")
+        payload = {
+            "prompt": (body.prompt or "A person is talking naturally.").strip()
+            or "A person is talking naturally.",
+            "cond_video": "face" + face.suffix.lower(),
+            "cond_audio": {"person1": "audio_input.wav"},
+        }
+        input_json = upload_dir / "input.remote.json"
+        input_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        append("[infinitetalk] 连接 ECS …")
+        client = _open_inf_ecs_client(ecs_cfg)
+        sftp = client.open_sftp()
+        remote_root = str(ecs_cfg["remote_root"]).rstrip("/")
+        remote_job_dir = f"{remote_root}/outputs/config-studio/uploads/{job_id}"
+        _sftp_mkdir_p(sftp, remote_job_dir)
+        append("[infinitetalk] 上传素材到 ECS …")
+        remote_face = f"{remote_job_dir}/{payload['cond_video']}"
+        remote_audio = f"{remote_job_dir}/audio_input.wav"
+        remote_input_json = f"{remote_job_dir}/input.json"
+        sftp.put(str(face), remote_face)
+        sftp.put(str(normalized_audio), remote_audio)
+        sftp.put(str(input_json), remote_input_json)
+
+        remote_output_stem = f"{remote_root}/outputs/config-studio/infinitetalk_{job_id}"
+        cmd = [
+            str(ecs_cfg["remote_python"]),
+            "generate_infinitetalk.py",
+            "--ckpt_dir",
+            f"{remote_root}/weights/Wan2.1-I2V-14B-480P",
+            "--wav2vec_dir",
+            f"{remote_root}/weights/chinese-wav2vec2-base",
+            "--infinitetalk_dir",
+            f"{remote_root}/weights/InfiniteTalk/single/infinitetalk.safetensors",
+            "--input_json",
+            remote_input_json,
+            "--size",
+            body.size.strip(),
+            "--sample_steps",
+            str(body.sample_steps),
+            "--mode",
+            body.mode.strip(),
+            "--motion_frame",
+            str(body.motion_frame),
+            "--max_frame_num",
+            str(body.max_frame_num),
+            "--num_persistent_param_in_dit",
+            str(body.num_persistent_param_in_dit),
+            "--save_file",
+            remote_output_stem,
+            *_build_inf_args_extra(body),
+        ]
+        shell_cmd = "cd " + shlex.quote(remote_root) + " && " + " ".join(shlex.quote(x) for x in cmd)
+        append("[infinitetalk] ECS 开始渲染 …")
+        _, stdout, stderr = client.exec_command(shell_cmd, get_pty=True)
+        chan = stdout.channel
+        last_heartbeat = time.time()
+        while True:
+            had_output = False
+            if chan.recv_ready():
+                chunk = chan.recv(4096).decode("utf-8", errors="replace")
+                for ln in chunk.splitlines():
+                    append(ln)
+                had_output = True
+            if chan.recv_stderr_ready():
+                chunk = chan.recv_stderr(4096).decode("utf-8", errors="replace")
+                for ln in chunk.splitlines():
+                    append(ln)
+                had_output = True
+            if chan.exit_status_ready():
+                if chan.recv_ready():
+                    chunk = chan.recv(4096).decode("utf-8", errors="replace")
+                    for ln in chunk.splitlines():
+                        append(ln)
+                if chan.recv_stderr_ready():
+                    chunk = chan.recv_stderr(4096).decode("utf-8", errors="replace")
+                    for ln in chunk.splitlines():
+                        append(ln)
+                break
+            now = time.time()
+            if had_output:
+                last_heartbeat = now
+            elif now - last_heartbeat >= 15:
+                append("[infinitetalk] 渲染进行中（暂无新日志，等待远端输出）…")
+                last_heartbeat = now
+            time.sleep(0.1)
+        code = chan.recv_exit_status()
+        if code == 0:
+            remote_result = remote_output_stem + ".mp4"
+            append("[infinitetalk] 下载成片到本地缓存 …")
+            sftp.get(remote_result, str(result_local))
+            if result_local.is_file():
+                append(f"[infinitetalk] 成片已就绪：{result_local.name}")
+            else:
+                append("[infinitetalk] 远端返回成功，但本地成片未找到")
+    except Exception as e:
+        append(f"[infinitetalk] 异常: {e}")
+    finally:
+        try:
+            if sftp:
+                sftp.close()
+        except Exception:
+            pass
+        try:
+            if client:
+                client.close()
+        except Exception:
+            pass
+        with _jobs_lock:
+            if job_id in _jobs and _jobs[job_id].get("status") != "cancelled":
+                _jobs[job_id]["exit_code"] = code
+                _jobs[job_id]["status"] = "done" if code == 0 else "error"
+            if job_id in _jobs:
+                finished_at = time.time()
+                _jobs[job_id]["finished_at"] = finished_at
+                _jobs[job_id]["updated_at"] = finished_at
+                st = _jobs[job_id].get("started_at")
+                if isinstance(st, (int, float)):
+                    _jobs[job_id]["duration_sec"] = max(
+                        0.0, round(finished_at - float(st), 3)
+                    )
+
+
+def _prepare_infinitetalk_command(
+    body: InfiniteTalkRenderBody,
+    upload_dir: Path,
+    job_id: str,
+) -> tuple[list[str], Path, Path]:
+    root = _inf_root()
+    if not root.is_dir():
+        raise HTTPException(
+            status_code=400,
+            detail=f"INFINITETALK_ROOT 不存在：{root}",
+        )
+    script = root / "generate_infinitetalk.py"
+    _assert_inf_file_exists(script, "generate_infinitetalk.py")
+
+    ckpt_dir = Path(
+        os.environ.get(
+            "INFINITETALK_CKPT_DIR",
+            str(root / "weights" / "Wan2.1-I2V-14B-480P"),
+        )
+    ).expanduser()
+    wav2vec_dir = Path(
+        os.environ.get(
+            "INFINITETALK_WAV2VEC_DIR",
+            str(root / "weights" / "chinese-wav2vec2-base"),
+        )
+    ).expanduser()
+    infinitetalk_dir = Path(
+        os.environ.get(
+            "INFINITETALK_WEIGHT_FILE",
+            str(root / "weights" / "InfiniteTalk" / "single" / "infinitetalk.safetensors"),
+        )
+    ).expanduser()
+    _assert_inf_file_exists(ckpt_dir / "models_t5_umt5-xxl-enc-bf16.pth", "T5 权重")
+    if not wav2vec_dir.is_dir():
+        raise HTTPException(status_code=400, detail=f"缺少 wav2vec 目录: {wav2vec_dir}")
+    _assert_inf_file_exists(infinitetalk_dir, "InfiniteTalk 条件权重")
+
+    face_files = list(upload_dir.glob("face.*"))
+    audio_files = list(upload_dir.glob("audio.*"))
+    if not face_files or not audio_files:
+        raise HTTPException(status_code=400, detail="上传素材不完整（需音频+face 图）")
+    face = face_files[0]
+    audio = audio_files[0]
+    normalized_audio = upload_dir / "audio_input.wav"
+    ffmpeg_cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(audio),
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        str(normalized_audio),
+    ]
+    ff = subprocess.run(
+        ffmpeg_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    if ff.returncode != 0 or not normalized_audio.is_file():
+        tail = (ff.stdout or "").strip().splitlines()[-12:]
+        msg = "\n".join(tail) if tail else "ffmpeg 音频转换失败"
+        raise HTTPException(status_code=400, detail=f"音频预处理失败：\n{msg}")
+
+    inf_outputs = root / "outputs" / "config-studio"
+    inf_outputs.mkdir(parents=True, exist_ok=True)
+    output_stem = f"infinitetalk_{job_id}"
+    output_abs_stem = inf_outputs / output_stem
+    result_path = inf_outputs / f"{output_stem}.mp4"
+
+    input_json_path = upload_dir / "input.json"
+    payload = {
+        "prompt": (body.prompt or "A person is talking naturally.").strip()
+        or "A person is talking naturally.",
+        "cond_video": str(face.resolve()),
+        "cond_audio": {"person1": str(normalized_audio.resolve())},
+    }
+    input_json_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    size = body.size.strip()
+    if size not in {"infinitetalk-480", "infinitetalk-720"}:
+        raise HTTPException(status_code=400, detail="size 仅支持 infinitetalk-480/720")
+    mode = body.mode.strip()
+    if mode not in {"clip", "streaming"}:
+        raise HTTPException(status_code=400, detail="mode 仅支持 clip/streaming")
+
+    cmd = [
+        _inf_python(),
+        str(script),
+        "--ckpt_dir",
+        str(ckpt_dir),
+        "--wav2vec_dir",
+        str(wav2vec_dir),
+        "--infinitetalk_dir",
+        str(infinitetalk_dir),
+        "--input_json",
+        str(input_json_path),
+        "--size",
+        size,
+        "--sample_steps",
+        str(body.sample_steps),
+        "--mode",
+        mode,
+        "--motion_frame",
+        str(body.motion_frame),
+        "--max_frame_num",
+        str(body.max_frame_num),
+        "--num_persistent_param_in_dit",
+        str(body.num_persistent_param_in_dit),
+        "--save_file",
+        str(output_abs_stem),
+    ]
+    if body.sample_shift is not None:
+        cmd.extend(["--sample_shift", str(body.sample_shift)])
+    if body.sample_text_guide_scale is not None:
+        cmd.extend(["--sample_text_guide_scale", str(body.sample_text_guide_scale)])
+    if body.sample_audio_guide_scale is not None:
+        cmd.extend(["--sample_audio_guide_scale", str(body.sample_audio_guide_scale)])
+    if body.base_seed is not None:
+        cmd.extend(["--base_seed", str(body.base_seed)])
+    if body.offload_model is not None:
+        cmd.extend(["--offload_model", "true" if body.offload_model else "false"])
+    if body.use_teacache:
+        cmd.append("--use_teacache")
+    if body.teacache_thresh is not None:
+        cmd.extend(["--teacache_thresh", str(body.teacache_thresh)])
+    if body.use_apg:
+        cmd.append("--use_apg")
+    if body.apg_momentum is not None:
+        cmd.extend(["--apg_momentum", str(body.apg_momentum)])
+    if body.apg_norm_threshold is not None:
+        cmd.extend(["--apg_norm_threshold", str(body.apg_norm_threshold)])
+    if body.color_correction_strength is not None:
+        cmd.extend(["--color_correction_strength", str(body.color_correction_strength)])
+    if body.scene_seg:
+        cmd.append("--scene_seg")
+    if body.quant:
+        cmd.extend(["--quant", body.quant.strip()])
+        if body.quant_dir:
+            cmd.extend(["--quant_dir", body.quant_dir.strip()])
+    if body.lora_dir:
+        cmd.extend(["--lora_dir", body.lora_dir.strip()])
+    if body.lora_scale is not None:
+        cmd.extend(["--lora_scale", str(body.lora_scale)])
+    return cmd, root, result_path
 
 
 class StudioConcatBody(BaseModel):
@@ -800,6 +1598,23 @@ def start_render(body: RenderBody) -> dict[str, str]:
     return {"job_id": job_id}
 
 
+@app.post("/api/infinitetalk/render")
+def start_infinitetalk_render(body: InfiniteTalkRenderBody) -> dict[str, str]:
+    upload_dir = _resolve_inf_upload(body.upload_id)
+    job_id = str(uuid.uuid4())
+    with _inf_ecs_lock:
+        ecs_cfg = dict(_inf_ecs_cfg) if _inf_ecs_cfg else None
+    if not ecs_cfg:
+        raise HTTPException(status_code=400, detail="请先点击“连接ECS”并连接成功")
+    t = threading.Thread(
+        target=_run_infinitetalk_remote_job,
+        args=(job_id, body, upload_dir, ecs_cfg),
+        daemon=True,
+    )
+    t.start()
+    return {"job_id": job_id}
+
+
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict[str, Any]:
     with _jobs_lock:
@@ -809,6 +1624,20 @@ def get_job(job_id: str) -> dict[str, Any]:
     out = dict(j)
     out.pop("cmd", None)
     out.pop("studio_debug", None)
+    lg = out.get("log")
+    if isinstance(lg, list):
+        out["log_lines"] = len(lg)
+    st = out.get("started_at")
+    if isinstance(st, (int, float)):
+        end = out.get("finished_at")
+        if not isinstance(end, (int, float)):
+            end = time.time()
+        out["elapsed_sec"] = max(0.0, round(float(end) - float(st), 3))
+    rp = out.get("result_path")
+    if isinstance(rp, str) and rp.strip():
+        out["result_ready"] = Path(rp).is_file()
+    else:
+        out["result_ready"] = False
     return out
 
 
@@ -825,6 +1654,12 @@ def _cancel_render_job_impl(job_id: str) -> dict[str, Any]:
         log.append("[config-studio] 用户已终止渲染（向子进程发送 SIGTERM）")
         j["status"] = "cancelled"
         j["exit_code"] = -1
+        now = time.time()
+        j["updated_at"] = now
+        j["finished_at"] = now
+        st = j.get("started_at")
+        if isinstance(st, (int, float)):
+            j["duration_sec"] = max(0.0, round(now - float(st), 3))
     if proc:
         try:
             proc.terminate()
@@ -844,6 +1679,30 @@ def cancel_render_job_post_alias(job_id: str) -> dict[str, Any]:
     return _cancel_render_job_impl(job_id)
 
 
+@app.get("/api/infinitetalk/result/{job_id}")
+def infinitetalk_result(job_id: str):
+    with _jobs_lock:
+        j = _jobs.get(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    rp = j.get("result_path")
+    if not isinstance(rp, str) or not rp.strip():
+        raise HTTPException(status_code=404, detail="该任务无导出文件")
+    p = Path(rp).resolve()
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="结果文件尚未生成")
+    return FileResponse(
+        p,
+        media_type="video/mp4",
+        filename=j.get("result_name") or p.name,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
 @app.get("/api/preview")
 def preview_video(path: str = Query(..., description="相对 output/，如 2026-04-17/石油/video.mp4")):
     p = safe_output_video_path(path)
@@ -851,10 +1710,28 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
         p,
         media_type="video/mp4",
         filename=p.name,
+        headers={
+            # 预览成片可能被同路径反复覆盖；强制禁用缓存，避免播放器拿到旧内容。
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
     )
 
 
 static_dir = HERE / "static"
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """Config Studio 静态资源禁用缓存，避免开发态拿到旧 JS/CSS/HTML。"""
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        resp = await super().get_response(path, scope)
+        if getattr(resp, "status_code", 0) == 200:
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+        return resp
 
 
 @app.get("/favicon.ico")
@@ -864,13 +1741,31 @@ def favicon_ico() -> RedirectResponse:
 
 
 if static_dir.is_dir():
-    app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+    app.mount("/", NoCacheStaticFiles(directory=str(static_dir), html=True), name="static")
 
 
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8765, reload=False)
+    parser = argparse.ArgumentParser(description="Config Studio server")
+    parser.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765, help="监听端口，默认 8765")
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="开启开发调试模式（启用前端热刷新 token 轮询）",
+    )
+    args = parser.parse_args()
+
+    global DEBUG_MODE
+    DEBUG_MODE = bool(args.debug or _env_bool("CONFIG_STUDIO_DEBUG", False))
+
+    uvicorn.run(
+        app,
+        host=str(args.host),
+        port=int(args.port),
+        reload=False,
+    )
 
 
 if __name__ == "__main__":

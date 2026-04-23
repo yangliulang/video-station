@@ -44,6 +44,11 @@ let selectedSceneIdx = 0;
 const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
 const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
+const DEV_RELOAD_POLL_MS = 1200;
+let devReloadTimer = null;
+let devReloadToken = "";
+let devReloadBusy = false;
+let devReloadEnabled = null;
 
 /** 按钮：内联 SVG（currentColor）+ 文案 */
 function setButtonIconContent(btn, pathsInner, label) {
@@ -76,6 +81,9 @@ const UI_ICONS = {
     '<circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>',
   load:
     '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  /** 上传到远端（向上进入托盘） */
+  upload:
+    '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 14 12 9 7 14"/><line x1="12" x2="12" y1="9" y2="21"/>',
   save:
     '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
   refresh:
@@ -216,6 +224,13 @@ function applyConfigStudioButtonIcons() {
     UI_ICONS.layers,
     "全镜拼接成片"
   );
+  setButtonIconContent($("infAudioBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("infFaceBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("btnInfiniteTalkUploadOnly"), UI_ICONS.upload, "上传到 ECS");
+  setButtonIconContent($("btnInfiniteTalkRun"), UI_ICONS.play, "开始渲染（InfiniteTalk）");
+  setButtonIconContent($("btnInfiniteTalkDownload"), UI_ICONS.load, "下载 InfiniteTalk 成片");
+  setButtonIconContent($("btnInfiniteTalkEcsLogin"), UI_ICONS.cog, "连接 ECS");
+  setButtonIconContent($("btnInfiniteTalkEcsLogout"), UI_ICONS.x, "断开 ECS");
   setButtonIconContent($("hwf_media_browse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("hwf_material_base_browse"), UI_ICONS.folder, "目录…");
   setButtonIconContent($("hwGroupAdd"), UI_ICONS.plusCircle, "+ 添加素材格");
@@ -353,6 +368,67 @@ function collectRootTemplateFlagsIntoCfg() {
 let renderPollTimer = null;
 /** 当前轮询中的后台任务 id（渲染或拼接）；用于「终止」POST /api/jobs/:id/cancel */
 let renderActiveJobId = null;
+let infLastResultJobId = null;
+/** 最近一次 InfiniteTalk 渲染任务 id（用于下载按钮的就绪态/点击校验） */
+let infLastRenderJobId = null;
+let infLastUploadId = null;
+let infEcsConnected = false;
+let infUploadBusy = false;
+let infDownloadBusy = false;
+
+function infInfiniteTalkFlowActivated() {
+  return !!(infEcsConnected && infLastUploadId);
+}
+
+function syncInfiniteTalkDownloadUi() {
+  const btn = $("btnInfiniteTalkDownload");
+  if (!btn) return;
+
+  const activated = infInfiniteTalkFlowActivated();
+  const jobId = infLastRenderJobId ? String(infLastRenderJobId).trim() : "";
+  if (!activated) {
+    // 与「开始渲染」一致：流程未激活时保持可见，但使用同一套 inactive 灰化样式（无 title / 无弹窗）。
+    btn.hidden = false;
+    btn.classList.remove("inf-run--blocked");
+    btn.classList.add("inf-act--inactive");
+    btn.removeAttribute("title");
+    btn.disabled = true;
+    return;
+  }
+
+  if (!jobId) {
+    btn.hidden = true;
+    btn.classList.remove("inf-run--blocked", "inf-act--inactive");
+    btn.removeAttribute("title");
+    btn.disabled = true;
+    return;
+  }
+
+  btn.hidden = false;
+  btn.classList.remove("inf-act--inactive");
+  // 未就绪：可见但不可点（无 title / 无弹窗），避免用户误以为“坏了”。
+  btn.disabled = !!infDownloadBusy || !infLastResultJobId || String(infLastResultJobId) !== jobId;
+  const blocked =
+    !infDownloadBusy && (!infLastResultJobId || String(infLastResultJobId) !== jobId);
+  btn.classList.toggle("inf-run--blocked", !!blocked);
+  btn.removeAttribute("title");
+}
+
+function syncInfiniteTalkRunEnabled() {
+  const row = $("renderStatusRow");
+  const busy = !!(row && row.classList.contains("is-busy"));
+  const runBtn = $("btnInfiniteTalkRun");
+  if (runBtn) {
+    const activated = infInfiniteTalkFlowActivated();
+    runBtn.disabled = !!busy || !activated;
+    runBtn.classList.toggle("inf-act--inactive", !busy && !activated);
+    runBtn.classList.remove("inf-run--blocked");
+    runBtn.removeAttribute("title");
+  }
+  const uploadBtn = $("btnInfiniteTalkUploadOnly");
+  if (uploadBtn) uploadBtn.disabled = busy || infUploadBusy;
+  syncInfiniteTalkDownloadUi();
+}
 
 /**
  * 写入右侧渲染日志框。轮询若每帧强制 scrollTop=scrollHeight，用户无法向上翻看；
@@ -398,7 +474,7 @@ function syncRenderCancelVisibility() {
 }
 
 function setRenderUiBusy(busy) {
-  const ids = ["btnRenderTemplate", "btnStripContinueRenderFull"];
+  const ids = ["btnRenderTemplate", "btnStripContinueRenderFull", "btnInfiniteTalkRun"];
   for (const id of ids) {
     const b = $(id);
     if (b) b.disabled = !!busy;
@@ -416,46 +492,72 @@ function setRenderUiBusy(busy) {
   if (sp) sp.hidden = !busy;
   if (box) box.classList.toggle("render-log--busy", !!busy);
   syncRenderCancelVisibility();
+  syncInfiniteTalkRunEnabled();
 }
 
-async function pollRenderJob(jobId) {
+async function pollRenderJob(jobId, opts = {}) {
   const box = $("renderLogBox");
   const st = $("renderStatus");
   let pollBusy = false;
+  let lastLogLen = -1;
+  let lastLogTail = "";
+  const onDone = typeof opts.onDone === "function" ? opts.onDone : null;
   const tick = async () => {
     if (pollBusy) return;
     pollBusy = true;
     try {
       const j = await api("/api/jobs/" + encodeURIComponent(jobId));
       const lines = Array.isArray(j.log) ? j.log : [];
+      const tail = lines.length > 0 ? String(lines[lines.length - 1] || "") : "";
+      const terminal =
+        j.status === "done" || j.status === "error" || j.status === "cancelled";
       if (box) {
         box.hidden = false;
-        let logText = lines.join("\n");
-        if (
-          j.status === "done" ||
-          j.status === "error" ||
-          j.status === "cancelled"
-        ) {
-          const code = j.exit_code != null ? j.exit_code : "?";
-          logText += "\n---\n退出码: " + code;
+        if (lines.length !== lastLogLen || tail !== lastLogTail || terminal) {
+          let logText = lines.join("\n");
+          if (terminal) {
+            const code = j.exit_code != null ? j.exit_code : "?";
+            logText += "\n---\n退出码: " + code;
+          }
+          setRenderLogContent(box, logText);
+          lastLogLen = lines.length;
+          lastLogTail = tail;
         }
-        setRenderLogContent(box, logText);
       }
-      if (j.status === "done" || j.status === "error" || j.status === "cancelled") {
+      if (!terminal && st) {
+        const elapsed =
+          j && Number.isFinite(Number(j.elapsed_sec)) ? Number(j.elapsed_sec) : null;
+        const updatedAt =
+          j && Number.isFinite(Number(j.updated_at)) ? Number(j.updated_at) : null;
+        const quietSec =
+          updatedAt == null ? null : Math.max(0, Math.floor(Date.now() / 1000 - updatedAt));
+        const base = elapsed == null ? "渲染进行中…" : `渲染进行中…（已 ${Math.floor(elapsed)}s）`;
+        st.textContent =
+          quietSec != null && quietSec >= 12
+            ? `${base}，最近日志 ${quietSec}s 前`
+            : base;
+      }
+      if (terminal) {
         stopRenderPoll();
         setRenderUiBusy(false);
         if (st) {
           if (j.status === "cancelled") {
             st.textContent = "已终止任务";
+          } else if (j.status === "done" && j.exit_code === 0) {
+            st.textContent = j.result_ready ? "任务完成" : "任务完成（结果文件待就绪）";
           } else {
-            st.textContent =
-              j.status === "done" && j.exit_code === 0
-                ? "任务完成"
-                : "任务结束（有错误或非零退出码）";
+            st.textContent = "任务结束（有错误或非零退出码）";
           }
         }
         if (j.status === "done" && j.exit_code === 0) {
           syncPreviewFromCfg(true);
+        }
+        if (onDone) {
+          try {
+            onDone(j);
+          } catch (_) {
+            /* ignore callback errors */
+          }
         }
       }
     } catch (e) {
@@ -669,6 +771,528 @@ async function runStudioConcatFullVideo() {
   await executeStudioConcatJob();
 }
 
+function setInfiniteTalkStatus(msg, type = "pending") {
+  const el = $("infStatusHint");
+  if (!el) return;
+  const text = String(msg || "").trim();
+  el.classList.remove(
+    "inf-status--pending",
+    "inf-status--success",
+    "inf-status--warn",
+    "inf-status--error"
+  );
+  if (!text) {
+    el.textContent = "";
+    el.hidden = true;
+    return;
+  }
+  el.textContent = text;
+  el.hidden = false;
+  const map = new Set(["pending", "success", "warn", "error"]);
+  const finalType = map.has(type) ? type : "pending";
+  el.classList.add("inf-status--" + finalType);
+}
+
+function setInfiniteTalkUploadStatus(msg, type = "pending") {
+  const el = $("infUploadStatus");
+  if (!el) return;
+  el.classList.remove(
+    "inf-upload-status--pending",
+    "inf-upload-status--success",
+    "inf-upload-status--error"
+  );
+  const text = String(msg || "").trim();
+  if (!text) {
+    el.textContent = "";
+    el.hidden = true;
+    return;
+  }
+  el.textContent = text;
+  el.hidden = false;
+  const finalType = type === "success" || type === "error" ? type : "pending";
+  el.classList.add("inf-upload-status--" + finalType);
+}
+
+function setInfiniteTalkUploadDetails(detailObj) {
+  const box = $("infUploadDetails");
+  if (!box) return;
+  if (!detailObj) {
+    box.textContent = "";
+    box.hidden = true;
+    return;
+  }
+  box.textContent = JSON.stringify(detailObj, null, 2);
+  box.hidden = false;
+}
+
+function setInfiniteTalkUploadBusy(busy) {
+  infUploadBusy = !!busy;
+  const btn = $("btnInfiniteTalkUploadOnly");
+  if (btn) {
+    btn.classList.toggle("inf-btn-loading", !!busy);
+    setButtonIconContent(btn, UI_ICONS.upload, busy ? "上传中…" : "上传到 ECS");
+  }
+  syncInfiniteTalkRunEnabled();
+}
+
+function setInfiniteTalkDownloadBusy(busy) {
+  infDownloadBusy = !!busy;
+  const btn = $("btnInfiniteTalkDownload");
+  if (btn) {
+    btn.classList.toggle("inf-btn-loading", !!busy);
+    setButtonIconContent(btn, UI_ICONS.load, busy ? "下载中…" : "下载 InfiniteTalk 成片");
+  }
+  syncInfiniteTalkDownloadUi();
+}
+
+function _parseFilenameFromContentDisposition(cd) {
+  const raw = String(cd || "").trim();
+  if (!raw) return "";
+  const mStar = /filename\*\s*=\s*([^']*)''([^;]+)/i.exec(raw);
+  if (mStar && mStar[2]) {
+    try {
+      return decodeURIComponent(mStar[2].trim().replaceAll('"', ""));
+    } catch (_) {
+      return mStar[2].trim().replaceAll('"', "");
+    }
+  }
+  const m = /filename\s*=\s*("?)([^";]+)\1/i.exec(raw);
+  if (m && m[2]) return m[2].trim();
+  return "";
+}
+
+function setInfiniteTalkEcsStatus(msg, type = "pending") {
+  const el = $("infEcsStatus");
+  if (!el) return;
+  el.classList.remove(
+    "inf-ecs-status--pending",
+    "inf-ecs-status--success",
+    "inf-ecs-status--warn",
+    "inf-ecs-status--error"
+  );
+  const text = String(msg || "").trim();
+  el.textContent = text || "未连接 ECS（当前为本机执行模式）";
+  const map = new Set(["pending", "success", "warn", "error"]);
+  const finalType = map.has(type) ? type : "pending";
+  el.classList.add("inf-ecs-status--" + finalType);
+  infEcsConnected = finalType === "success";
+  syncInfiniteTalkRunEnabled();
+}
+
+async function refreshInfiniteTalkEcsState() {
+  try {
+    const st = await api("/api/infinitetalk/ecs-login");
+    if (!st || !st.connected) {
+      setInfiniteTalkEcsStatus("未连接 ECS（请先点击“连接 ECS”）", "warn");
+      return;
+    }
+    setInfiniteTalkEcsStatus(
+      "已连接 ECS：" + st.username + "@" + st.host + ":" + st.port + " · " + st.remote_root,
+      "success"
+    );
+  } catch (e) {
+    setInfiniteTalkEcsStatus("读取 ECS 状态失败：" + (e && e.message ? e.message : e), "error");
+  }
+}
+
+async function connectInfiniteTalkEcs() {
+  setInfiniteTalkEcsStatus("连接 ECS 中…", "pending");
+  try {
+    const res = await api("/api/infinitetalk/ecs-login", {
+      method: "POST",
+      body: "{}",
+    });
+    setInfiniteTalkEcsStatus(
+      "连接成功：" + res.username + "@" + res.host + ":" + res.port + " · " + res.remote_root,
+      "success"
+    );
+  } catch (e) {
+    setInfiniteTalkEcsStatus("连接失败：" + (e && e.message ? e.message : e), "error");
+  }
+}
+
+async function disconnectInfiniteTalkEcs() {
+  setInfiniteTalkEcsStatus("断开 ECS 中…", "pending");
+  try {
+    await api("/api/infinitetalk/ecs-login", {
+      method: "DELETE",
+      body: "{}",
+    });
+    setInfiniteTalkEcsStatus("已断开 ECS（请先点击“连接 ECS”）", "warn");
+    setInfiniteTalkStatus("", "pending");
+    infLastUploadId = null;
+    infLastRenderJobId = null;
+    infLastResultJobId = null;
+    setInfiniteTalkDownloadButton(null);
+    syncInfiniteTalkRunEnabled();
+  } catch (e) {
+    setInfiniteTalkEcsStatus("断开失败：" + (e && e.message ? e.message : e), "error");
+  }
+}
+
+function wireInfiniteTalkPickers() {
+  const pairs = [
+    { browseId: "infAudioBrowse", fileId: "infAudioFile", nameId: "infAudioName" },
+    { browseId: "infFaceBrowse", fileId: "infFaceFile", nameId: "infFaceName" },
+  ];
+  pairs.forEach(({ browseId, fileId, nameId }) => {
+    const btn = $(browseId);
+    const inp = $(fileId);
+    const nameEl = $(nameId);
+    if (!btn || !inp || !nameEl) return;
+    btn.addEventListener("click", () => inp.click());
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files.length > 0 ? inp.files[0] : null;
+      nameEl.textContent = f ? f.name : "未选择任何文件";
+      if (f) nameEl.title = f.name;
+      else nameEl.removeAttribute("title");
+      // 素材变更后需重新「上传到 ECS」，避免渲染仍指向旧 upload_id。
+      infLastUploadId = null;
+      infLastRenderJobId = null;
+      infLastResultJobId = null;
+      setInfiniteTalkDownloadButton(null);
+      syncInfiniteTalkRunEnabled();
+    });
+  });
+}
+
+function setInfiniteTalkDownloadButton(jobId) {
+  const btn = $("btnInfiniteTalkDownload");
+  if (!btn) return;
+  if (!jobId) {
+    setInfiniteTalkDownloadBusy(false);
+    infLastRenderJobId = null;
+    syncInfiniteTalkDownloadUi();
+    return;
+  }
+  infLastRenderJobId = String(jobId);
+  if (!infDownloadBusy) {
+    btn.classList.remove("inf-btn-loading");
+    setButtonIconContent(btn, UI_ICONS.load, "下载 InfiniteTalk 成片");
+  }
+  syncInfiniteTalkDownloadUi();
+}
+
+function setInfiniteTalkPreview(jobId) {
+  if (!jobId) return;
+  const v = $("player");
+  if (!v) return;
+  v.src = "/api/infinitetalk/result/" + encodeURIComponent(jobId) + "?_=" + Date.now();
+  updatePreviewPlaceholder();
+}
+
+async function uploadInfiniteTalkAssetsOnly() {
+  if (!infEcsConnected) {
+    alert("请先连接 ECS（连接成功后才可上传到远程）");
+    return;
+  }
+  const audioInput = $("infAudioFile");
+  const faceInput = $("infFaceFile");
+  const audioFile = audioInput && audioInput.files ? audioInput.files[0] : null;
+  const faceFile = faceInput && faceInput.files ? faceInput.files[0] : null;
+  if (!audioFile || !faceFile) {
+    alert("请先选择音频与参考人脸（图片或视频）");
+    return;
+  }
+  setInfiniteTalkUploadBusy(true);
+  setInfiniteTalkUploadStatus("上传处理中…", "pending");
+  setInfiniteTalkUploadDetails(null);
+  try {
+    const fd = new FormData();
+    fd.append("audio", audioFile);
+    fd.append("face", faceFile);
+    const up = await apiForm("/api/infinitetalk/upload", fd);
+    const uploadId = up && up.upload_id ? String(up.upload_id) : "";
+    if (!uploadId) throw new Error("上传成功但未返回 upload_id");
+    const audioKb =
+      up && Number.isFinite(Number(up.audio_bytes))
+        ? (Number(up.audio_bytes) / 1024).toFixed(1) + "KB"
+        : "未知";
+    const faceKb =
+      up && Number.isFinite(Number(up.face_bytes))
+        ? (Number(up.face_bytes) / 1024).toFixed(1) + "KB"
+        : "未知";
+    const remoteOk = !!(up && up.remote_uploaded);
+    if (remoteOk) {
+      infLastUploadId = uploadId;
+      // 新一轮素材上传成功后，清理旧的渲染/下载会话，避免误用旧 job_id。
+      infLastRenderJobId = null;
+      infLastResultJobId = null;
+      setInfiniteTalkDownloadButton(null);
+      setInfiniteTalkUploadStatus(
+        "上传成功并已同步到 ECS：upload_id=" +
+          uploadId +
+          "（音频 " +
+          audioKb +
+          "，参考素材 " +
+          faceKb +
+          "）",
+        "success"
+      );
+    } else {
+      infLastUploadId = null;
+      setInfiniteTalkUploadStatus(
+        "本地上传成功，但 ECS 同步失败：" +
+          (up && up.remote_error ? up.remote_error : "未知错误"),
+        "error"
+      );
+    }
+    setInfiniteTalkUploadDetails({
+      upload_id: uploadId,
+      upload_dir: up.upload_dir || "",
+      audio_name: up.audio_name || "",
+      audio_bytes: up.audio_bytes || 0,
+      audio_sha1: up.audio_sha1 || "",
+      face_name: up.face_name || "",
+      face_bytes: up.face_bytes || 0,
+      face_sha1: up.face_sha1 || "",
+      stored_files: Array.isArray(up.stored_files) ? up.stored_files : [],
+      remote_preview: up.remote_preview || null,
+      remote_uploaded: !!(up && up.remote_uploaded),
+      remote_error: up && up.remote_error ? up.remote_error : null,
+    });
+    syncInfiniteTalkRunEnabled();
+  } catch (e) {
+    setInfiniteTalkUploadStatus("上传失败：" + (e && e.message ? e.message : e), "error");
+    setInfiniteTalkUploadDetails({
+      error: e && e.message ? e.message : String(e),
+    });
+  } finally {
+    setInfiniteTalkUploadBusy(false);
+  }
+}
+
+async function runInfiniteTalkRenderJob() {
+  if (!infInfiniteTalkFlowActivated()) return;
+  const uploadId = infLastUploadId ? String(infLastUploadId).trim() : "";
+  if (!uploadId) return;
+  const size = String($("infSize")?.value || "infinitetalk-480").trim();
+  const mode = String($("infMode")?.value || "streaming").trim();
+  const sampleSteps = parseInt(String($("infSampleSteps")?.value || "20"), 10);
+  const maxFrameNum = parseInt(String($("infMaxFrames")?.value || "300"), 10);
+  const motionFrame = parseInt(String($("infMotionFrame")?.value || "9"), 10);
+  const numPersistent = parseInt(String($("infNumPersistent")?.value || "0"), 10);
+  const prompt = String($("infPrompt")?.value || "").trim();
+  const sampleShiftRaw = String($("infSampleShift")?.value || "").trim();
+  const textGuideRaw = String($("infTextGuide")?.value || "").trim();
+  const audioGuideRaw = String($("infAudioGuide")?.value || "").trim();
+  const baseSeedRaw = String($("infBaseSeed")?.value || "").trim();
+  const teacacheThreshRaw = String($("infTeacacheThresh")?.value || "").trim();
+  const apgMomentumRaw = String($("infApgMomentum")?.value || "").trim();
+  const apgNormRaw = String($("infApgNormThreshold")?.value || "").trim();
+  const colorRaw = String($("infColorCorrection")?.value || "").trim();
+  const quant = String($("infQuant")?.value || "").trim();
+  const quantDir = String($("infQuantDir")?.value || "").trim();
+  const loraDir = String($("infLoraDir")?.value || "").trim();
+  const loraScaleRaw = String($("infLoraScale")?.value || "").trim();
+  const offloadModel = $("infOffloadModel")?.checked !== false;
+  const useTeacache = !!$("infUseTeacache")?.checked;
+  const useApg = !!$("infUseApg")?.checked;
+  const sceneSeg = !!$("infSceneSeg")?.checked;
+  if (!Number.isFinite(sampleSteps) || sampleSteps < 4 || sampleSteps > 80) {
+    alert("sample_steps 需在 4~80 之间");
+    return;
+  }
+  if (!Number.isFinite(maxFrameNum) || maxFrameNum < 81 || maxFrameNum > 2400) {
+    alert("max_frame_num 需在 81~2400 之间");
+    return;
+  }
+  if (size !== "infinitetalk-480" && size !== "infinitetalk-720") {
+    alert("分辨率仅支持 infinitetalk-480 或 infinitetalk-720");
+    return;
+  }
+  if (mode !== "streaming" && mode !== "clip") {
+    alert("mode 仅支持 streaming 或 clip");
+    return;
+  }
+  if (!Number.isFinite(motionFrame) || motionFrame < 1 || motionFrame > 25) {
+    alert("motion_frame 需在 1~25 之间");
+    return;
+  }
+  if (!Number.isFinite(numPersistent) || numPersistent < 0) {
+    alert("num_persistent_param_in_dit 需为 >= 0 的整数");
+    return;
+  }
+  const toNumOrNull = (raw) => {
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const toIntOrNull = (raw) => {
+    if (!raw) return null;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const sampleShift = toNumOrNull(sampleShiftRaw);
+  const sampleTextGuide = toNumOrNull(textGuideRaw);
+  const sampleAudioGuide = toNumOrNull(audioGuideRaw);
+  const baseSeed = toIntOrNull(baseSeedRaw);
+  const teacacheThresh = toNumOrNull(teacacheThreshRaw);
+  const apgMomentum = toNumOrNull(apgMomentumRaw);
+  const apgNormThreshold = toNumOrNull(apgNormRaw);
+  const colorCorrection = toNumOrNull(colorRaw);
+  const loraScale = toNumOrNull(loraScaleRaw);
+  const numberPairs = [
+    ["sample_shift", sampleShift],
+    ["sample_text_guide_scale", sampleTextGuide],
+    ["sample_audio_guide_scale", sampleAudioGuide],
+    ["base_seed", baseSeed],
+    ["teacache_thresh", teacacheThresh],
+    ["apg_momentum", apgMomentum],
+    ["apg_norm_threshold", apgNormThreshold],
+    ["color_correction_strength", colorCorrection],
+    ["lora_scale", loraScale],
+  ];
+  for (const [name, v] of numberPairs) {
+    if (v !== null && Number.isNaN(v)) {
+      alert(name + " 不是有效数字");
+      return;
+    }
+  }
+  if (!infInfiniteTalkFlowActivated()) return;
+  setInfiniteTalkDownloadButton(null);
+  setInfiniteTalkStatus("提交 InfiniteTalk 渲染任务…", "pending");
+  stopRenderPoll();
+  renderActiveJobId = null;
+  syncRenderCancelVisibility();
+  const box = $("renderLogBox");
+  const st = $("renderStatus");
+  if (box) {
+    box.hidden = false;
+    setRenderLogContent(box, "提交 InfiniteTalk 渲染任务…\nupload_id=" + uploadId);
+  }
+  if (st) st.textContent = "提交 InfiniteTalk 渲染任务…";
+  setRenderUiBusy(true);
+  try {
+    const res = await api("/api/infinitetalk/render", {
+      method: "POST",
+      body: JSON.stringify({
+        upload_id: uploadId,
+        sample_steps: sampleSteps,
+        max_frame_num: maxFrameNum,
+        size,
+        mode,
+        motion_frame: motionFrame,
+        num_persistent_param_in_dit: numPersistent,
+        prompt: prompt || null,
+        sample_shift: sampleShift,
+        sample_text_guide_scale: sampleTextGuide,
+        sample_audio_guide_scale: sampleAudioGuide,
+        base_seed: baseSeed,
+        offload_model: offloadModel,
+        use_teacache: useTeacache,
+        teacache_thresh: teacacheThresh,
+        use_apg: useApg,
+        apg_momentum: apgMomentum,
+        apg_norm_threshold: apgNormThreshold,
+        color_correction_strength: colorCorrection,
+        scene_seg: sceneSeg,
+        quant: quant || null,
+        quant_dir: quantDir || null,
+        lora_dir: loraDir || null,
+        lora_scale: loraScale,
+      }),
+    });
+    const jobId = res && res.job_id ? String(res.job_id) : "";
+    if (!jobId) throw new Error("未返回 job_id");
+    // 渲染一开始就让「下载」按钮可见：此时点击会提示“尚未就绪”，避免用户误以为没反应。
+    infLastResultJobId = null;
+    setInfiniteTalkDownloadButton(jobId);
+    renderActiveJobId = jobId;
+    syncRenderCancelVisibility();
+    setInfiniteTalkStatus("InfiniteTalk 渲染中…", "pending");
+    if (st) st.textContent = "InfiniteTalk 渲染进行中…";
+    await pollRenderJob(jobId, {
+      onDone: (j) => {
+        const ok = j && j.status === "done" && j.exit_code === 0;
+        if (!ok) {
+          setInfiniteTalkStatus("渲染失败，请查看日志", "error");
+          setInfiniteTalkDownloadButton(null);
+          return;
+        }
+        const ready = !!(j && j.result_ready);
+        if (ready) {
+          infLastResultJobId = jobId;
+          setInfiniteTalkPreview(jobId);
+          setInfiniteTalkDownloadButton(jobId);
+          setInfiniteTalkStatus("渲染完成，可直接下载", "success");
+        } else {
+          setInfiniteTalkStatus("任务完成，但结果文件未就绪", "warn");
+          setInfiniteTalkDownloadButton(null);
+        }
+      },
+    });
+  } catch (e) {
+    stopRenderPoll();
+    setRenderUiBusy(false);
+    if (st) st.textContent = "InfiniteTalk 渲染任务提交失败";
+    if (box) {
+      box.hidden = false;
+      setRenderLogContent(box, e && e.message ? e.message : String(e));
+    }
+    setInfiniteTalkStatus("渲染任务提交失败", "error");
+  }
+}
+
+async function downloadInfiniteTalkResult() {
+  if (infDownloadBusy) return;
+  if (!infInfiniteTalkFlowActivated()) return;
+  const jobId = String(infLastResultJobId || "").trim();
+  if (!jobId) return;
+  setInfiniteTalkDownloadBusy(true);
+  try {
+    const j = await api("/api/jobs/" + encodeURIComponent(jobId));
+    const ok = j && j.status === "done" && j.exit_code === 0;
+    const ready = !!(j && j.result_ready);
+    if (!ok || !ready) {
+      alert(
+        "成片尚未就绪：请等待渲染成功后再下载。\n" +
+          "状态：" +
+          String(j && j.status ? j.status : "unknown") +
+          "，退出码：" +
+          String(j && j.exit_code != null ? j.exit_code : "?") +
+          "，result_ready=" +
+          String(!!ready)
+      );
+      return;
+    }
+
+    const url =
+      "/api/infinitetalk/result/" + encodeURIComponent(jobId) + "?_=" + Date.now();
+    const r = await fetch(url, { method: "GET", credentials: "same-origin" });
+    if (!r.ok) {
+      const t = await r.text().catch(() => "");
+      throw new Error(t || r.statusText || String(r.status));
+    }
+    const blob = await r.blob();
+    if (!blob || !blob.size) {
+      throw new Error("下载到的文件为空");
+    }
+    const cd = r.headers.get("content-disposition") || "";
+    let name = _parseFilenameFromContentDisposition(cd);
+    if (!name) name = "infinitetalk_" + jobId + ".mp4";
+
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(a.href);
+      } catch (_) {
+        /* ignore */
+      }
+    }, 2500);
+  } catch (e) {
+    alert("下载失败：" + (e && e.message ? e.message : e));
+  } finally {
+    setInfiniteTalkDownloadBusy(false);
+  }
+}
+
 async function api(path, opt = {}) {
   const r = await fetch(path, {
     headers: { "Content-Type": "application/json", ...opt.headers },
@@ -681,6 +1305,68 @@ async function api(path, opt = {}) {
   const ct = r.headers.get("content-type") || "";
   if (ct.includes("application/json")) return r.json();
   return r.text();
+}
+
+async function apiForm(path, formData, opt = {}) {
+  const r = await fetch(path, {
+    method: opt.method || "POST",
+    body: formData,
+    ...opt,
+  });
+  if (!r.ok) {
+    const t = await r.text();
+    throw new Error(t || r.statusText);
+  }
+  const ct = r.headers.get("content-type") || "";
+  if (ct.includes("application/json")) return r.json();
+  return r.text();
+}
+
+/**
+ * 开发态热刷新：轮询后端 token，tools/config-studio 下代码变更时自动刷新页面。
+ * 仅影响当前控制台，不改动业务配置文件。
+ */
+function installDevAutoReload() {
+  if (devReloadTimer) return;
+  const tick = async () => {
+    if (devReloadBusy) return;
+    devReloadBusy = true;
+    try {
+      const r = await api("/api/dev/reload-token");
+      const enabled = !!(r && r.enabled);
+      if (devReloadEnabled === null) {
+        devReloadEnabled = enabled;
+      }
+      if (!enabled) {
+        if (devReloadTimer) {
+          clearInterval(devReloadTimer);
+          devReloadTimer = null;
+        }
+        return;
+      }
+      const token = r && r.token != null ? String(r.token) : "";
+      if (!token) return;
+      if (!devReloadToken) {
+        devReloadToken = token;
+        return;
+      }
+      if (token !== devReloadToken) {
+        devReloadToken = token;
+        window.location.reload();
+      }
+    } catch (e) {
+      // 服务重启或短暂网络抖动时忽略，下次轮询会自动恢复
+    } finally {
+      devReloadBusy = false;
+    }
+  };
+  void tick();
+  devReloadTimer = window.setInterval(tick, DEV_RELOAD_POLL_MS);
+  window.addEventListener("beforeunload", () => {
+    if (!devReloadTimer) return;
+    clearInterval(devReloadTimer);
+    devReloadTimer = null;
+  });
 }
 
 /**
@@ -4949,6 +5635,7 @@ function init() {
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
   wireOpenDetailsLinks();
+  installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
   refreshTemplates()
     .then(() => {
@@ -5043,7 +5730,7 @@ function init() {
   if (btnPrev) {
     btnPrev.addEventListener("click", () => {
       const p = $("previewPath");
-      setPlayerSrc(p ? p.value : "");
+      setPlayerSrc(p ? p.value : "", true);
     });
   }
   const btnR = $("btnRenderTemplate");
@@ -5060,6 +5747,39 @@ function init() {
       requestCancelRender().catch((e) => alert(e.message || e))
     );
   }
+  const btnInfRun = $("btnInfiniteTalkRun");
+  if (btnInfRun) {
+    btnInfRun.addEventListener("click", () =>
+      runInfiniteTalkRenderJob().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnInfUploadOnly = $("btnInfiniteTalkUploadOnly");
+  if (btnInfUploadOnly) {
+    btnInfUploadOnly.addEventListener("click", () =>
+      uploadInfiniteTalkAssetsOnly().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnInfDownload = $("btnInfiniteTalkDownload");
+  if (btnInfDownload) {
+    btnInfDownload.addEventListener("click", () =>
+      downloadInfiniteTalkResult().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnInfEcsLogin = $("btnInfiniteTalkEcsLogin");
+  if (btnInfEcsLogin) {
+    btnInfEcsLogin.addEventListener("click", () =>
+      connectInfiniteTalkEcs().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnInfEcsLogout = $("btnInfiniteTalkEcsLogout");
+  if (btnInfEcsLogout) {
+    btnInfEcsLogout.addEventListener("click", () =>
+      disconnectInfiniteTalkEcs().catch((e) => alert(e.message || e))
+    );
+  }
+  syncInfiniteTalkRunEnabled();
+  void refreshInfiniteTalkEcsState();
+  wireInfiniteTalkPickers();
   installWorkspaceBrowseDialog();
   wireMaterialBasePickButtons();
   wireHotwordMediaFilePicker();

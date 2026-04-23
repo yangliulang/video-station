@@ -3,11 +3,11 @@
 删除 video-work 内与管线相关的缓存与可选生成物：
 
 默认删除（存在则整目录移除）：
-  - minimax/voice/.minimax_cache   — MiniMax 复刻指纹缓存、整段 T2A、mixin_t2a 等
+  - voice/_cache                   — MiniMax 复刻指纹缓存、整段 T2A、mixin_t2a 等
   - .render_cache                  — pipeline_07 增量渲染缓存
 
 可选：
-  --voice-artifacts  删除 minimax/voice 下常见生成物（*.mp3、*.m4a、旁路 meta 等），
+  --voice-artifacts  删除 voice/ 下常见生成物（*.mp3、*.m4a、旁路 meta 等），
                      不碰 account/ 与其它目录
 
 建议在 video-work 根目录执行：
@@ -108,7 +108,7 @@ def _is_voice_artifact(path: Path, voice_dir: Path) -> bool:
         rel = path.relative_to(voice_dir)
     except ValueError:
         return False
-    if rel.parts and rel.parts[0] == ".minimax_cache":
+    if rel.parts and rel.parts[0] == "_cache":
         return False
     name = path.name
     if name.startswith("minimax_clone_") and name.endswith(".mp3"):
@@ -152,7 +152,7 @@ def main() -> None:
     ap.add_argument(
         "--voice-artifacts",
         action="store_true",
-        help="额外删除 minimax/voice 下生成的 mp3/m4a 与旁路 meta",
+        help="额外删除 voice 下生成的 mp3/m4a 与旁路 meta",
     )
     ns = ap.parse_args()
 

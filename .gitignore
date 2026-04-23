@@ -3,11 +3,11 @@ account/minimax.env
 # 可选：企业 HTTPS 根证书 PEM（见 pipeline_05_minimax_voice 模块说明）
 account/minimax-ca.pem
 
-# MiniMax 编排生成的中间 JSON（由 scripts/minimax/pipeline_06_minimax_tts_render.py 写出）
-*.minimax.pipeline.json
+# 编排生成的中间 JSON（由 scripts/minimax/pipeline_06_minimax_tts_render.py 写出）
+.*.pipeline.json
 
-# MiniMax 复刻/T2A 缓存（minimax/voice/.minimax_cache 与各 MP3 旁路 meta）
-minimax/
+# 口播/T2A 产物与缓存（voice/_cache 与各 MP3 旁路 meta）
+voice/
 draft/
 audio/
 material/

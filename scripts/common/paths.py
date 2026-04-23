@@ -11,10 +11,10 @@ __all__ = [
     "DEFAULT_MINIMAX_CACHE_DIR_REL",
 ]
 
-# 相对 video-work：MiniMax T2A MP3、静音拼接、复刻试听等产物目录
-MINIMAX_VOICE_DIR = Path("minimax/voice")
+# 相对 video-work：T2A MP3、静音拼接、试听等产物目录
+MINIMAX_VOICE_DIR = Path("voice")
 # 默认复刻/T2A 增量缓存根（可在配置 minimax.cache.dir 覆盖）
-DEFAULT_MINIMAX_CACHE_DIR_REL = Path("minimax/voice/.minimax_cache")
+DEFAULT_MINIMAX_CACHE_DIR_REL = Path("voice/_cache")
 
 
 def video_work_root() -> Path:

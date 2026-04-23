@@ -3,8 +3,8 @@
 从口播模版一键跑完全流程（与 pipeline_06 相同逻辑）：
 
   1. 各镜 MiniMax T2A（需 account/minimax.env 中 MINIMAX_TTS_VOICE_ID 或场景 minimax.voice_id / --voice-id）
-  2. 输出 minimax/voice/<stem>_sNNN.mp3，并写入 scenes[].audio
-  3. 写出 scene/.<stem>.minimax.pipeline.json
+  2. 输出 voice/<stem>_sNNN.mp3，并写入 scenes[].audio
+  3. 写出 scene/.<stem>.pipeline.json
   4. 调用 pipeline_07_render_video 成片（字幕 / 角标 / BGM 等按模版）
 
 用法（建议在 video-work 根目录执行）：
@@ -536,7 +536,7 @@ def main() -> None:
     ap.add_argument(
         "--skip-render",
         action="store_true",
-        help="只生成旁白 MP3 与 .minimax.pipeline.json，不调用 pipeline_07",
+        help="只生成旁白 MP3 与 .pipeline.json，不调用 pipeline_07",
     )
     ap.add_argument(
         "--voice-id",

@@ -58,6 +58,10 @@
     "cache": {
       "enabled": true,
       "dir": ".render_cache"
+    },
+    "audio_tracks": {
+      "enabled": true,
+      "sidecar_format": "wav"
     }
   },
   "preview": {
@@ -170,40 +174,18 @@
   "scenes": [
     {
       "gap_after_sec": 0.16,
-      "text": "十分钟<hook id='hook_1'>十分钟，齐活！</hook>带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
+      "text": "十分钟带你全面了解石油霸权。<hook id='hook_1'>我的talk</hook>我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
       "hooks": {
         "hook_1": {
-          "text": "这么牛逼",
-          "duration_sec": 5,
-          "font_size": 100,
-          "box": false
+          "media_fill_canvas": true,
+          "video": "brand/poster_video.mp4",
+          "is_clear_before_hotwords": true,
+          "is_mixin_timeline": true
         }
       },
       "scene_title": {
         "text": "顶顶顶顶"
-      },
-      "hotwords": [
-        {
-          "duration_sec": 0.78,
-          "subtitle_match": "了解石油霸",
-          "timing_mode": "spoken_text",
-          "text": "了解石油霸",
-          "layout": "bottom_stack_center",
-          "enter_preset": "paste",
-          "enter_duration_sec": 0.26,
-          "font_size": 46,
-          "uniform_font_size": 46,
-          "ink_color": "#FFFFFF",
-          "paper_slip": true,
-          "randomize_visual": true,
-          "paper_fill_alpha": 0.2,
-          "paper_rotation_deg_max": 11,
-          "sfx": "click/mixkit-classic-click-1117.wav",
-          "sfx_gain_db": -14,
-          "sfx_max_duration_sec": 0.32
-        }
-      ],
-      "render_continue": true
+      }
     },
     {
       "text": "先把结论亮出来，省得大家听到最后还云里雾里。我的判断就一句话，美国最强的是源头创新、底层架构和全球生态；中国最强的是工程化、产业化、供应链整合，还有超大规模落地。这个差别非常关键。因为科技竞争，早就不只是比谁先把东西做出来，还要比谁能把它做成标准、做成市场、做成大家都离不开的基础设施。美国的长板是把天花板抬高，中国的长板是把门槛压低，这就是现在最值得重估的地方。",
@@ -250,7 +232,8 @@
           "font_size": 42,
           "border_w": 2
         }
-      ]
+      ],
+      "render_continue": true
     },
     {
       "text": "先说美国。美国现在最硬的几张牌，第一张就是AI，第二张就是高端芯片和软件生态。你别看现在全世界都在做大模型，但真正掌握高端AI芯片、底层工具链、云基础设施和顶级模型研发能力的，核心还是美国公司。美国真正可怕的地方，不只是能做出一个爆款产品，而是特别擅长做平台型科技公司。一旦它在某个方向跑出来，往往不是做一个单品，而是做出一个全行业都绕不开的底座。你可以不用某个App，但你很难绕开芯片生态、云生态、操作系统生态和开发者生态。",

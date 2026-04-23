@@ -1,7 +1,7 @@
 // 中美科技实力对比口播全部分镜（围绕中国科技发展、美国优势、关键突破、公司强项）
 // 各镜已配置 assets（主轨 + 部分镜 broll）；根级 default_assets 作兜底；全局 bgm；分镜 scene_title 仅写 text（样式见根级 scene_title_defaults）与 hotwords。
 // 热词：根级 hotwords_defaults 与 scene/test_hotwords_video.json5 定型一致（left_stack_center + paper_slip + paste）；可改 spider_web 等见 docs/pipeline_scene_template.usage.md §13。
-// 仅渲染（各镜已有 scenes[].audio）：python3 scripts/render/pipeline_07_render_video.py scene/.<stem>.minimax.pipeline.json
+// 仅渲染（各镜已有 scenes[].audio）：python3 scripts/render/pipeline_07_render_video.py scene/.<stem>.pipeline.json
 // 全流程（MiniMax 分镜 T2A + 渲染；voice_id 见 account/minimax.env 的 MINIMAX_TTS_VOICE_ID）：python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
 // （同义）python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_scene_template.json5
 {
@@ -14,7 +14,7 @@
     "fps": 30
   },
   // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax T2A
-  // 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 minimax/voice/*.mp3 与 .minimax.pipeline.json；只跑 pipeline_07 仍用旧旁白文件
+// 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 voice/*.mp3 与 .pipeline.json；只跑 pipeline_07 仍用旧旁白文件
   // 若曾用本机 TTS 生成过 m4a，改回 MiniMax 后建议加 --no-minimax-cache 或暂时 minimax.cache.enabled:false，避免 T2A 缓存仍命中旧逻辑误以为「只有标题换了」
   // "local_tts_debug": true,
   "minimax": {
@@ -36,7 +36,7 @@
     "emotion": "happy",
     "cache": {
       "enabled": true,
-      "dir": "minimax/voice/.minimax_cache"
+      "dir": "voice/_cache"
     }
   },
   // 字幕配置项
@@ -86,6 +86,19 @@
     "cache": {
       "enabled": true,
       "dir": ".render_cache"
+    },
+    // 分轨导出（可选）：默认只导出口播 sidecar（*_spoken.*）
+    "audio_tracks": {
+      // true：启用口播分轨导出（默认导出 *_spoken.*）
+      "enabled": true,
+      // sidecar 格式：m4a / wav
+      "sidecar_format": "wav",
+      // narration_only（默认）：仅 *_spoken.*；all：再导出 *_full_mix.* / *_other.*
+      "sidecar_scope": "narration_only",
+      // 是否把 full_mix/spoken/other 三条音轨写入同一个 mp4（默认 false）
+      "mux_multi_track": false,
+      // 是否导出 sidecar 音频文件（默认 true）
+      "export_sidecars": true
     }
   },
   // 预览配置

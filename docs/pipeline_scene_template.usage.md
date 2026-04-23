@@ -10,7 +10,7 @@
 |------|------|
 | 全流程（MiniMax 复刻 + 分镜 T2A + 渲染） | `python3 scripts/render_from_template.py scene/pipeline_scene_template.json5` |
 | 同义入口 | `python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_scene_template.json5` |
-| 仅渲染（各镜已有 `scenes[].audio`） | `python3 scripts/render/pipeline_07_render_video.py scene/<stem>.minimax.pipeline.json` |
+| 仅渲染（各镜已有 `scenes[].audio`） | `python3 scripts/render/pipeline_07_render_video.py scene/<stem>.pipeline.json` |
 
 路径类字段一般为相对 **`video-work/` 根目录** 的相对路径（绝对路径也可用）。
 
@@ -65,7 +65,7 @@
 | `model` | string | 语音模型 id，如 `speech-2.8-hd`。 |
 | `voice_id` | string | 可选。MiniMax 音色 ID；亦可设环境变量 `MINIMAX_TTS_VOICE_ID` 或写入 `account/minimax.env`（`--voice-id` 优先级最高）。 |
 | `cache.enabled` | boolean | 是否启用 MiniMax 相关缓存。 |
-| `cache.dir` | string | 缓存目录，如 `minimax/voice/.minimax_cache`。 |
+| `cache.dir` | string | 缓存目录，如 `voice/_cache`。 |
 
 ---
 

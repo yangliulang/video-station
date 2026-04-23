@@ -38,7 +38,7 @@ python3 scripts/minimax/pipeline_05_minimax_voice.py clone --from-json /path/to/
 
 若遇 `SSL: CERTIFICATE_VERIFY_FAILED`，可临时：`MINIMAX_SSL_INSECURE=1 python3 scripts/minimax/pipeline_05_minimax_voice.py clone '…'`。
 
-成功时打印完整 JSON（含 `demo_audio`），`base_resp.status_code != 0` 时退出码为 1。有 `demo_audio` 时默认下载到 **`minimax/voice/minimax_clone_<voice_id>.mp3`**；自定义：`-o path.mp3`；不下载：`--no-save`。
+成功时打印完整 JSON（含 `demo_audio`），`base_resp.status_code != 0` 时退出码为 1。有 `demo_audio` 时默认下载到 **`voice/minimax_clone_<voice_id>.mp3`**；自定义：`-o path.mp3`；不下载：`--no-save`。
 
 ## 在 Python 中 import
 
@@ -77,8 +77,8 @@ out = voice_clone(voice_clone_body_for_demo("你好，我是杨六郎"))
 
 脚本 **`scripts/minimax/pipeline_06_minimax_tts_render.py`** **不调用** `voice_clone`；须先在 MiniMax 侧创建音色，再提供 `voice_id`（`account/minimax.env` 的 **`MINIMAX_TTS_VOICE_ID`**，或场景 `minimax.voice_id`，或 `--voice-id`，优先级依次降低）。随后：
 
-1. 对每一镜用 `tts_text` 或 `text` 调 **`t2a_v2`**，将 MP3 存到 `minimax/voice/<配置名>_s000.mp3`…；  
-2. 把各镜 `audio` 指向上述文件，写出中间配置 `scene/.<stem>.minimax.pipeline.json`；  
+1. 对每一镜用 `tts_text` 或 `text` 调 **`t2a_v2`**，将 MP3 存到 `voice/<配置名>_s000.mp3`…；  
+2. 把各镜 `audio` 指向上述文件，写出中间配置 `scene/.<stem>.pipeline.json`；  
 3. 调用 **`pipeline_07_render_video.py`** 出成片。
 
 ```bash
@@ -97,13 +97,13 @@ python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_yangyon
 
 - **T2A**：每镜旁白 + `voice_id` + `model` 未变，且对应 MP3 与旁路 `*.mp3.minimax.meta.json` 一致时，**不调用** `t2a_v2`。
 
-（若仍用 `pipeline_05_minimax_voice.py clone` 做本地快速复刻，复刻参数与 `minimax/voice/.minimax_cache/clone/` 逻辑仍由 `pipeline_05` / `minimax_voice_cache` 维护，与 `pipeline_06` 无关。）
+（若仍用 `pipeline_05_minimax_voice.py clone` 做本地快速复刻，复刻参数与 `voice/_cache/clone/` 逻辑仍由 `pipeline_05` / `minimax_voice_cache` 维护，与 `pipeline_06` 无关。）
 
 关闭缓存：`--no-minimax-cache` 或环境变量 **`MINIMAX_VOICE_CACHE=0`**。根配置可选：
 
 ```json
 "minimax": {
-  "cache": { "enabled": true, "dir": "minimax/voice/.minimax_cache" }
+  "cache": { "enabled": true, "dir": "voice/_cache" }
 }
 ```
 

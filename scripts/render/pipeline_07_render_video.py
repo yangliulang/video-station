@@ -32,6 +32,7 @@
     - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；热词 **media 为视频**时可写 `media_playback_speed`（同义 `playback_speed`，默认 `1.0`，与 `background.media_playback_speed` 语义一致；静图忽略）；**单格**视频还可写 `mute_video`（默认 true，与 `assets.mute_video` 一致；false 且素材含音轨时按热词时间窗把原声 amix 进口播时间线；`media_group` 多格另论）；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
+  - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
   - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，默认带半透明 `box` 底；写 `box: false` 可只保留描边字、去掉背景块（可选 `boxcolor` / `boxborderw` 在 `box` 为真时覆盖默认）
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
@@ -5458,6 +5459,72 @@ def mix_audio_with_bgm(
     run(cmd)
 
 
+def subtract_narration_from_mix(
+    mixed_path: Path,
+    narration_path: Path,
+    out_path: Path,
+) -> None:
+    """从最终混音中减去口播，得到「其他声音」轨（BGM/SFX/素材原声等）。"""
+    fc = (
+        "[0:a]aresample=48000,aformat=channel_layouts=stereo[mx];"
+        "[1:a]aresample=48000,aformat=channel_layouts=stereo[nr];"
+        "[mx][nr]amix=inputs=2:weights='1 -1':duration=first:normalize=0:dropout_transition=0[outa]"
+    )
+    run(
+        [
+            ffmpeg_bin(),
+            "-y",
+            "-i",
+            str(mixed_path),
+            "-i",
+            str(narration_path),
+            "-filter_complex",
+            fc,
+            "-map",
+            "[outa]",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            str(out_path),
+        ]
+    )
+
+
+def export_audio_sidecar(src_path: Path, out_path: Path, fmt: str) -> None:
+    """导出音频 sidecar：m4a 直接复制；wav 转 PCM。"""
+    f = str(fmt or "m4a").strip().lower() or "m4a"
+    if f == "m4a":
+        shutil.copy2(src_path, out_path)
+        return
+    if f == "wav":
+        run(
+            [
+                ffmpeg_bin(),
+                "-y",
+                "-i",
+                str(src_path),
+                "-vn",
+                "-c:a",
+                "pcm_s16le",
+                str(out_path),
+            ]
+        )
+        return
+    raise SystemExit(f"render.audio_tracks.sidecar_format 仅支持 m4a/wav，当前为: {fmt}")
+
+
+def cleanup_non_narration_sidecars(out_dir: Path, stem: str) -> None:
+    """删除历史遗留 sidecar，避免 narration_only 模式下误判为新导出。"""
+    for ext in ("m4a", "wav"):
+        for suffix in ("full_mix", "other", "narration"):
+            p = out_dir / f"{stem}_{suffix}.{ext}"
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def parse_scene_bgm_segment(scene: dict, root: Path) -> dict | None:
     """
     分镜级 BGM：bgm_segment.path 有效时，该镜时间轴内使用此文件替代全局 bed。
@@ -9625,8 +9692,11 @@ def append_hotwords_vf(
     输入序从 ``1+len(upstream_vf_aux)`` 起（与钩子附加轨一致）。
     """
     uv_pre = list(upstream_vf_aux or [])
+    use_u = _hotwords_use_upstream_fc(upstream_fc)
     raw = scene.get("hotwords")
     if not isinstance(raw, list):
+        if use_u:
+            return "", str(upstream_fc).strip().rstrip(";"), [], uv_pre
         return base_vf, None, [], uv_pre
     eff_hw = scene.get("_hotword_resolve_duration_sec")
     precompute_hotword_array_order_windows(
@@ -9878,9 +9948,9 @@ def append_hotwords_vf(
         else:
             ops.append({"rounded": False, "pieces": pieces})
 
-    use_u = _hotwords_use_upstream_fc(upstream_fc)
-
     if not ops:
+        if use_u:
+            return "", str(upstream_fc).strip().rstrip(";"), [], uv_pre
         return base_vf, None, [], uv_pre
 
     if not any(o.get("rounded") for o in ops):
@@ -10080,6 +10150,13 @@ def build_scene_visual_vf(
         upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
         canvas_fps=canvas_fps,
     )
+    out_label = "outfc"
+    if fc_hot is not None:
+        m = re.search(r"\[([A-Za-z0-9_]+)\]\s*$", str(fc_hot).strip())
+        if m:
+            out_label = str(m.group(1))
+        else:
+            out_label = str(hook_bun.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     # left_stack_center 在第四项返回与 filter 输入顺序一致的完整列表（含 PNG+media 交错）；含上游钩子附加轨
     if vf_aux_extra:
         vf_aux_inputs = list(vf_aux_extra)
@@ -10092,7 +10169,7 @@ def build_scene_visual_vf(
         "filter_complex": fc_hot,
         "paper_pngs": paper_pngs or [],
         "vf_aux_inputs": vf_aux_inputs,
-        "filter_complex_out_label": "outfc",
+        "filter_complex_out_label": out_label,
     }
 
 
@@ -10760,7 +10837,10 @@ def apply_scene_visual_pass(
         )
         run(cmd)
         return
-    vf_main = str(bundle.get("vf") or "")
+    vf_main = str(bundle.get("vf") or "").strip()
+    if not vf_main:
+        # 无任何画面滤镜时，显式给一个 no-op，避免传入空 `-vf` 导致 ffmpeg 失败。
+        vf_main = "null"
     run(
         [
             ffmpeg_bin(),
@@ -11281,6 +11361,27 @@ def main() -> None:
         bridge_sub_italic = bool(subtitle_cfg.get("bridge_italic", False))
         bridge_sub_underline = bool(subtitle_cfg.get("bridge_underline", False))
         render_cfg = cfg.get("render", {})
+        audio_tracks_cfg = render_cfg.get("audio_tracks", {})
+        if not isinstance(audio_tracks_cfg, dict):
+            audio_tracks_cfg = {}
+        audio_tracks_enabled = bool(audio_tracks_cfg.get("enabled", False))
+        audio_tracks_mux_multi = bool(audio_tracks_cfg.get("mux_multi_track", False))
+        audio_tracks_export_sidecars = bool(audio_tracks_cfg.get("export_sidecars", True))
+        audio_tracks_sidecar_scope = (
+            str(audio_tracks_cfg.get("sidecar_scope", "narration_only")).strip().lower()
+            or "narration_only"
+        )
+        if audio_tracks_sidecar_scope not in {"narration_only", "all"}:
+            raise SystemExit(
+                "render.audio_tracks.sidecar_scope 仅支持 narration_only 或 all"
+            )
+        audio_tracks_sidecar_format = (
+            str(audio_tracks_cfg.get("sidecar_format", "m4a")).strip().lower() or "m4a"
+        )
+        if audio_tracks_sidecar_format not in {"m4a", "wav"}:
+            raise SystemExit(
+                "render.audio_tracks.sidecar_format 仅支持 m4a 或 wav"
+            )
         render_workers = int(
             render_cfg.get(
                 "workers",
@@ -11324,6 +11425,12 @@ def main() -> None:
         )
 
         cache_on = cache_enabled_flag(cfg, sys.argv[1:])
+        audio_cache_on = cache_on and not audio_tracks_enabled
+        if cache_on and not audio_cache_on:
+            print(
+                "提示: render.audio_tracks.enabled=true，已禁用音频缓存以确保分轨一致",
+                file=sys.stderr,
+            )
         cache_base = cache_root_dir(cfg, root)
         if cache_on:
             cache_base.mkdir(parents=True, exist_ok=True)
@@ -11361,6 +11468,11 @@ def main() -> None:
         tts_raw = sc.get("tts_text")
         tts_override = isinstance(tts_raw, str) and tts_raw.strip() != ""
         scene_tts = merge_tts_for_scene(tts, sc)
+        apath_timeline: Path | None = None
+        apath_narration_timeline: Path | None = None
+        visual_plan: list[dict[str, Any]] | None = None
+        speech_dur = 0.0
+        dur_total = 0.0
         audio_key = sc.get("audio")
         if audio_key:
             apath_pre = (root / audio_key).resolve()
@@ -11401,7 +11513,7 @@ def main() -> None:
 
         skip_audio_pipeline = False
         audio_cache_key = ""
-        if cache_on:
+        if audio_cache_on:
             fsig: list[str] = []
             for _p in collect_scene_media_paths_for_cache(sc, root):
                 fsig.append(file_sig(_p))
@@ -11524,6 +11636,7 @@ def main() -> None:
                 _d_probe = ffprobe_duration(_dest_tl)
                 if abs(_d_probe - float(_meta.get("dur_total", 0.0))) <= 0.12:
                     apath_timeline = _dest_tl
+                    apath_narration_timeline = _dest_tl
                     dur_total = _d_probe
                     sc["_hotword_resolve_duration_sec"] = float(dur_total)
                     speech_dur = float(_meta["speech_dur"])
@@ -11585,7 +11698,7 @@ def main() -> None:
                         pass
 
         if not skip_audio_pipeline:
-            if cache_on:
+            if audio_cache_on:
                 n_audio_miss += 1
             mixin_spec = build_hook_mixin_timeline_spec(sc, root, cfg)
             stripped_sub = str(sc.get("_text_stripped_hooks") or "")
@@ -11853,6 +11966,11 @@ def main() -> None:
                 extend_audio_tail_silence(apath_narr, gap_after, apath_timeline)
             else:
                 apath_timeline = apath_narr
+            if gap_after > 0:
+                apath_narration_timeline = work / f"scene_{i:03d}_narration_padded.m4a"
+                extend_audio_tail_silence(apath, gap_after, apath_narration_timeline)
+            else:
+                apath_narration_timeline = apath
 
             dur_for_visual = ffprobe_duration(apath_timeline)
             sc["_hotword_resolve_duration_sec"] = float(dur_for_visual)
@@ -11890,7 +12008,7 @@ def main() -> None:
             )
 
             dur_total = ffprobe_duration(apath_timeline)
-            if cache_on and audio_cache_key:
+            if audio_cache_on and audio_cache_key:
                 save_audio_cache(
                     cache_base,
                     audio_cache_key,
@@ -11926,6 +12044,10 @@ def main() -> None:
                 background_cfg.get("foreground_scale", 1.0) if background_cfg else 1.0,
             )
         )
+        if apath_timeline is None or apath_narration_timeline is None:
+            raise SystemExit(f"场景 {i + 1}: 音轨生成失败")
+        if visual_plan is None:
+            raise SystemExit(f"场景 {i + 1}: 画面计划生成失败")
         v_payload = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,
@@ -11959,6 +12081,7 @@ def main() -> None:
                 "duration": dur_total,
                 "out": vp,
                 "audio": apath_timeline,
+                "narration_audio": apath_narration_timeline,
                 "visual_plan": visual_plan,
                 "video_cache_key": video_cache_key,
             }
@@ -12044,6 +12167,7 @@ def main() -> None:
                 save_video_cache(cache_base, vk, job["out"], float(job["duration"]))
 
     bridge_by_scene: dict[int, tuple[Path, Path, float]] = {}
+    bridge_narration_by_scene: dict[int, Path] = {}
     for i, sc in enumerate(scenes):
         if i >= n_scenes - 1:
             break
@@ -12111,9 +12235,30 @@ def main() -> None:
         except RuntimeError as exc:
             raise SystemExit(f"场景 {i + 1} bridge_after 尾段拼接失败: {exc}") from exc
         bridge_by_scene[i] = (bv_fin, ba_fin, bdur_total)
+        bridge_tts_rel = str(br.get("_pipeline_bridge_tts_mp3", "")).strip()
+        bridge_tts_path = (root / bridge_tts_rel).resolve() if bridge_tts_rel else None
+        bridge_narr = work / f"bridge_after_{i:03d}_narration.m4a"
+        if bridge_tts_path is not None and bridge_tts_path.is_file():
+            _normalize_bridge_tts_to_m4a(bridge_tts_path, bd_core, bridge_narr)
+        else:
+            make_silence_m4a(bd_core, 44100, bridge_narr)
+        pause_after = bridge_pause_after_sec(br)
+        if pause_after > 1e-6:
+            bridge_narr_pad = work / f"bridge_after_{i:03d}_narration_padded.m4a"
+            make_silence_m4a(pause_after, 44100, work / f"bridge_after_{i:03d}_narration_pause.m4a")
+            concat_m4a_parts_unified_rate(
+                [
+                    bridge_narr,
+                    work / f"bridge_after_{i:03d}_narration_pause.m4a",
+                ],
+                bridge_narr_pad,
+            )
+            bridge_narr = bridge_narr_pad
+        bridge_narration_by_scene[i] = bridge_narr
 
     concat_video_parts: list[Path] = []
     concat_audio_parts: list[Path] = []
+    concat_narration_parts: list[Path] = []
     bgm_segment_scenes: list[dict] = []
     bgm_segment_durs: list[float] = []
     jobs_ordered = sorted(render_jobs, key=lambda j: int(j["scene_idx"]))
@@ -12122,12 +12267,22 @@ def main() -> None:
         sc_seg = scenes[idx]
         concat_video_parts.append(job["out"])
         concat_audio_parts.append(job["audio"])
+        if audio_tracks_enabled:
+            narr_job = job.get("narration_audio")
+            if not narr_job:
+                raise SystemExit(f"场景 {idx + 1}: 分轨开启但缺少口播轨")
+            concat_narration_parts.append(Path(narr_job))
         bgm_segment_durs.append(float(job["duration"]))
         bgm_segment_scenes.append(sc_seg)
         if idx in bridge_by_scene:
             bv, ba, bd = bridge_by_scene[idx]
             concat_video_parts.append(bv)
             concat_audio_parts.append(ba)
+            if audio_tracks_enabled:
+                bn = bridge_narration_by_scene.get(idx)
+                if bn is None:
+                    raise SystemExit(f"场景 {idx + 1}: 分轨开启但缺少过渡口播轨")
+                concat_narration_parts.append(bn)
             bgm_segment_durs.append(float(bd))
             bgm_segment_scenes.append(sc_seg)
 
@@ -12136,8 +12291,11 @@ def main() -> None:
 
     merged_v = work / "_merged_video.mp4"
     merged_a = work / "_merged_audio.m4a"
+    merged_narration_a = work / "_merged_narration.m4a"
     concat_videos(concat_video_parts, merged_v)
     concat_audios(concat_audio_parts, merged_a)
+    if audio_tracks_enabled:
+        concat_audios(concat_narration_parts, merged_narration_a)
     final_a = merged_a
     if bgm_parsed is not None:
         mixed_bgm_a = work / "_merged_audio_bgm.m4a"
@@ -12184,28 +12342,96 @@ def main() -> None:
             )
         final_a = mixed_bgm_a
 
+    other_a: Path | None = None
+    if audio_tracks_enabled:
+        other_a = work / "_merged_other.m4a"
+        subtract_narration_from_mix(final_a, merged_narration_a, other_a)
+        if audio_tracks_export_sidecars:
+            ext = audio_tracks_sidecar_format
+            export_audio_sidecar(
+                merged_narration_a,
+                out_path.parent / f"{out_path.stem}_spoken.{ext}",
+                audio_tracks_sidecar_format,
+            )
+            if audio_tracks_sidecar_scope == "all":
+                export_audio_sidecar(
+                    final_a,
+                    out_path.parent / f"{out_path.stem}_full_mix.{ext}",
+                    audio_tracks_sidecar_format,
+                )
+                export_audio_sidecar(
+                    other_a,
+                    out_path.parent / f"{out_path.stem}_other.{ext}",
+                    audio_tracks_sidecar_format,
+                )
+            else:
+                cleanup_non_narration_sidecars(out_path.parent, out_path.stem)
+
     muxed = work / "_mux.mp4"
-    run(
-        [
-            ffmpeg_bin(),
-            "-y",
-            "-i",
-            str(merged_v),
-            "-i",
-            str(final_a),
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            str(muxed),
-        ]
-    )
+    if audio_tracks_enabled and audio_tracks_mux_multi and other_a is not None:
+        run(
+            [
+                ffmpeg_bin(),
+                "-y",
+                "-i",
+                str(merged_v),
+                "-i",
+                str(final_a),
+                "-i",
+                str(merged_narration_a),
+                "-i",
+                str(other_a),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                "-map",
+                "2:a:0",
+                "-map",
+                "3:a:0",
+                "-disposition:a:0",
+                "default",
+                "-disposition:a:1",
+                "0",
+                "-disposition:a:2",
+                "0",
+                "-metadata:s:a:0",
+                "title=full_mix",
+                "-metadata:s:a:1",
+                "title=spoken",
+                "-metadata:s:a:2",
+                "title=other",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                str(muxed),
+            ]
+        )
+    else:
+        run(
+            [
+                ffmpeg_bin(),
+                "-y",
+                "-i",
+                str(merged_v),
+                "-i",
+                str(final_a),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                str(muxed),
+            ]
+        )
 
     subs_path = work / "_burnin.srt"
     ass_path = work / "_burnin.ass"

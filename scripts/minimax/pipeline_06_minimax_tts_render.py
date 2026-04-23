@@ -20,7 +20,7 @@ MiniMax + 成片编排：按分镜 T2A 生成 MP3 → 写入 scenes[].audio → 
 
 根配置可选 minimax.cache：
   enabled   默认 true；为 false 时不复用 T2A 结果
-  dir       缓存根目录，默认 minimax/voice/.minimax_cache（相对 video-work）
+  dir       缓存根目录，默认 voice/_cache（相对 video-work）
 
 整段 T2A 缓存键只看 ``hook_markers.minimax_voice_cache_text``（去钩口播稿），**不看**
 ``hooks.*.is_mixin_timeline``（该字段仅 pipeline_07 使用）。插入仅叠层用的非 mixin 钩时，只要
@@ -40,7 +40,7 @@ T2A 缓存：**读路径**在 ``minimax.cache`` 开启且侧车指纹命中时�
 分镜标题先读（scene_title 中 speak_before_body；旧稿 overlay_text 仍兼容）：与 pipeline_07 一致，对标题与正文分别调用
 pipeline_05 的 t2a_v2_to_mp3，中间插入静音后拼接为单条 scenes[].audio，并写入 _scene_speech_intro_sec 等元数据供成片对齐字幕。
 远程 T2A 时 stderr 会先打印 ``POST <t2a_v2 完整 URL>``（与 ``MINIMAX_API_BASE`` 一致），并在交互式终端显示等待动画直至响应返回。
-`scenes[i].bridge_after` 含上述口播时：在本分镜 T2A 完成后另生成 `minimax/voice/{stem}_bridge_{i:03d}.mp3`，并写入 `bridge_after._pipeline_bridge_tts_mp3`；pipeline_07 优先用该音轨替代素材抽轨。
+`scenes[i].bridge_after` 含上述口播时：在本分镜 T2A 完成后另生成 `voice/{stem}_bridge_{i:03d}.mp3`，并写入 `bridge_after._pipeline_bridge_tts_mp3`；pipeline_07 优先用该音轨替代素材抽轨。
 
 依赖：json5（与 pipeline 一致）、account/minimax.env 中的 API Key；拼接需本机 ffmpeg/ffprobe。
 """
@@ -502,7 +502,7 @@ def _run_local_tts_debug(
             tone="dim",
         )
 
-    work_cfg = cfg_path.parent / f".{stem}.minimax.pipeline.json"
+    work_cfg = cfg_path.parent / f".{stem}.pipeline.json"
     dump_json_config(work_cfg, cfg)
     _log_stderr_heading("写出中间配置")
     _log_stderr_line(_pvw(vw, work_cfg), tone="path")
@@ -834,7 +834,7 @@ def run(
                     save_t2a_sidecar(abs_br, tid_br)
                 br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
 
-    work_cfg = cfg_path.parent / f".{stem}.minimax.pipeline.json"
+    work_cfg = cfg_path.parent / f".{stem}.pipeline.json"
     dump_json_config(work_cfg, cfg)
     _log_stderr_heading("写出中间配置")
     _log_stderr_line(_pvw(vw, work_cfg), tone="path")

@@ -188,6 +188,175 @@
             <p id="renderSceneHint" class="render-scene-hint" aria-live="polite"></p>
           </div>
         </div>
+        <div class="row preview-render-row" id="infinitetalkPanel">
+          <div class="preview-render-primary">
+            <details class="hw-fs inf-group-fs inf-group-details">
+              <summary class="inf-group-summary">
+                <span class="inf-group-caret" aria-hidden="true"></span>
+                <span class="inf-group-summary-text">根据口播音频，生成口播视频（InfiniteTalk）</span>
+              </summary>
+              <div class="inf-group-body">
+              <fieldset class="hw-fs inf-fs">
+                <legend>ECS 登录与连接</legend>
+                <p class="hint">连接参数读取自 <code>tools/config-studio/ecs.env</code>（至少需 <code>IP</code> 与 <code>PSW</code>）。</p>
+                <div class="preview-render-btns inf-ecs-actions">
+                  <button type="button" id="btnInfiniteTalkEcsLogin" class="btn-mini">连接 ECS</button>
+                  <button type="button" id="btnInfiniteTalkEcsLogout" class="btn-mini btn-danger">断开 ECS</button>
+                </div>
+                <p id="infEcsStatus" class="hint inf-ecs-status" aria-live="polite">未连接 ECS（请先点击“连接 ECS”）</p>
+              </fieldset>
+              <fieldset class="hw-fs inf-fs">
+                <legend>素材上传 · media</legend>
+                <div class="row inf-upload-row">
+                  <label class="grow inf-upload-field">音频文件
+                    <div class="inf-upload-picker">
+                      <button type="button" class="btn-mini" id="infAudioBrowse">浏览…</button>
+                      <span id="infAudioName" class="hint inf-upload-name">未选择任何文件</span>
+                      <input type="file" id="infAudioFile" class="hw-media-file-input" accept="audio/*" tabindex="-1" />
+                    </div>
+                  </label>
+                  <label class="grow inf-upload-field">参考人脸（图/视频）
+                    <div class="inf-upload-picker">
+                      <button type="button" class="btn-mini" id="infFaceBrowse">浏览…</button>
+                      <span id="infFaceName" class="hint inf-upload-name">未选择任何文件</span>
+                      <input
+                        type="file"
+                        id="infFaceFile"
+                        class="hw-media-file-input"
+                        accept="image/*,video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-msvideo"
+                        tabindex="-1"
+                      />
+                    </div>
+                  </label>
+                </div>
+                <div class="preview-render-btns inf-upload-actions">
+                  <button type="button" id="btnInfiniteTalkUploadOnly" class="btn-mini">上传到 ECS</button>
+                </div>
+                <p id="infUploadStatus" class="hint inf-upload-status" aria-live="polite" hidden></p>
+                <pre id="infUploadDetails" class="log inf-upload-details" hidden></pre>
+              </fieldset>
+              <fieldset class="hw-fs inf-fs">
+                <legend>渲染参数 · runtime</legend>
+                <div class="row">
+                  <label class="grow"><span class="inf-label-title">模式（生成方式）<span class="inf-help" title="streaming 适合长视频连续生成；clip 只生成单段。">?</span></span>
+                    <select id="infMode">
+                      <option value="streaming" selected>streaming（长视频）</option>
+                      <option value="clip">clip（单段）</option>
+                    </select>
+                  </label>
+                  <label class="grow"><span class="inf-label-title">分辨率（输出清晰度）<span class="inf-help" title="480 更省显存更快；720 清晰度更高但更慢、占显存更多。">?</span></span>
+                    <select id="infSize">
+                      <option value="infinitetalk-480" selected>infinitetalk-480</option>
+                      <option value="infinitetalk-720">infinitetalk-720</option>
+                    </select>
+                  </label>
+                  <label class="grow"><span class="inf-label-title">采样步数（质量/速度）<span class="inf-help" title="步数越高质量通常更稳，但耗时更长。常用 12~30。">?</span></span>
+                    <input type="number" id="infSampleSteps" min="4" max="80" step="1" value="20" />
+                  </label>
+                  <label class="grow"><span class="inf-label-title">最大帧数（最长时长）<span class="inf-help" title="16fps 下时长约为 max_frame_num / 16 秒。300 帧约 18.75 秒。">?</span></span>
+                    <input type="number" id="infMaxFrames" min="81" max="2400" step="1" value="300" />
+                  </label>
+                </div>
+                <div class="row">
+                  <label class="grow"><span class="inf-label-title">运动参考窗口<span class="inf-help" title="控制运动驱动窗口，通常保持 9。偏离太大可能影响稳定性。">?</span></span>
+                    <input type="number" id="infMotionFrame" min="1" max="25" step="1" value="9" />
+                  </label>
+                  <label class="grow"><span class="inf-label-title">显存占用控制<span class="inf-help" title="0 表示尽量省显存；值越大通常显存占用越高。显存不足优先用 0。">?</span></span>
+                    <input type="number" id="infNumPersistent" min="0" step="1" value="0" />
+                  </label>
+                  <label class="grow"><span class="inf-label-title">文本描述（可选）<span class="inf-help" title="用于提供场景语义提示；留空使用默认描述即可。">?</span></span>
+                    <input type="text" id="infPrompt" placeholder="A person is talking naturally." />
+                  </label>
+                </div>
+                <p class="hint">
+                  <strong>基础参数说明：</strong>
+                  <code>mode</code> 选 <code>streaming</code> 更适合长视频；
+                  <code>sample_steps</code> 越大越慢但通常更稳；
+                  <code>max_frame_num</code> 控制本次最多生成帧数（16fps 下约 <code>帧数/16</code> 秒）；
+                  <code>motion_frame</code> 建议保持 9 附近；
+                  <code>num_persistent_param_in_dit=0</code> 更省显存。
+                </p>
+                <details class="hook-mgr-mod inf-adv-details">
+                  <summary>高级参数（可选）</summary>
+                  <div class="row">
+                    <label class="grow"><span class="inf-label-title">采样偏移<span class="inf-help" title="高级采样参数；通常留空使用模型默认值。">?</span></span>
+                      <input type="number" id="infSampleShift" step="0.1" placeholder="留空用默认" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">文本引导强度<span class="inf-help" title="值越大越受文本提示影响；过高可能不稳定。">?</span></span>
+                      <input type="number" id="infTextGuide" step="0.1" placeholder="默认 5" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">音频引导强度<span class="inf-help" title="值越大越强调口型/音频对齐；常用 3~5。">?</span></span>
+                      <input type="number" id="infAudioGuide" step="0.1" placeholder="默认 4" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">随机种子<span class="inf-help" title="固定后可复现同参数结果；不同种子会产生不同细节。">?</span></span>
+                      <input type="number" id="infBaseSeed" step="1" placeholder="默认 42" />
+                    </label>
+                  </div>
+                  <div class="row">
+                    <label class="grow"><span class="inf-label-title">TeaCache 阈值<span class="inf-help" title="TeaCache 加速阈值，通常默认即可。">?</span></span>
+                      <input type="number" id="infTeacacheThresh" step="0.01" placeholder="默认 0.2" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">APG 动量<span class="inf-help" title="APG 高级参数，留空用默认更稳。">?</span></span>
+                      <input type="number" id="infApgMomentum" step="0.01" placeholder="默认 -0.75" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">APG 阈值<span class="inf-help" title="APG 高级阈值，通常保持默认。">?</span></span>
+                      <input type="number" id="infApgNormThreshold" step="0.1" placeholder="默认 55" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">色彩校正强度<span class="inf-help" title="0~1 常用，越大色彩校正越强。">?</span></span>
+                      <input type="number" id="infColorCorrection" step="0.1" placeholder="默认 1.0" />
+                    </label>
+                  </div>
+                  <div class="row">
+                    <label class="grow"><span class="inf-label-title">量化类型（可选）<span class="inf-help" title="例如 fp8；用于降低显存占用，需搭配 quant_dir。">?</span></span>
+                      <input type="text" id="infQuant" placeholder="如 fp8" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">量化权重路径（可选）<span class="inf-help" title="量化模型文件绝对路径；只有启用 quant 时需要。">?</span></span>
+                      <input type="text" id="infQuantDir" placeholder="量化权重路径（绝对路径）" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">LoRA 路径（可选）<span class="inf-help" title="LoRA 权重文件绝对路径，启用后可改变风格/速度。">?</span></span>
+                      <input type="text" id="infLoraDir" placeholder="LoRA 权重路径（绝对路径）" />
+                    </label>
+                    <label class="grow"><span class="inf-label-title">LoRA 强度（可选）<span class="inf-help" title="LoRA 生效强度，常用 0.8~1.2。">?</span></span>
+                      <input type="number" id="infLoraScale" step="0.1" placeholder="默认 1.2" />
+                    </label>
+                  </div>
+                  <div class="row">
+                    <label class="root-flag-label"><input type="checkbox" id="infOffloadModel" checked /> <span>模型分段卸载（省显存） <span class="inf-help" title="开启后通常更省显存，但速度可能略慢。">?</span></span></label>
+                    <label class="root-flag-label"><input type="checkbox" id="infUseTeacache" /> <span>推理加速 <span class="inf-help" title="开启后推理更快，质量可能轻微变化。">?</span></span></label>
+                    <label class="root-flag-label"><input type="checkbox" id="infUseApg" /> <span>引导增强 <span class="inf-help" title="开启 APG 引导增强，建议配合默认参数。">?</span></span></label>
+                    <label class="root-flag-label"><input type="checkbox" id="infSceneSeg" /> <span>视频场景切分 <span class="inf-help" title="输入为视频时可按场景切分处理；图生视频一般可关闭。">?</span></span></label>
+                  </div>
+                  <p class="hint">
+                    <strong>高级参数说明：</strong>
+                    不确定时建议留空使用默认值。
+                    <code>sample_*_guide_scale</code> 控制文本/音频引导强度；
+                    <code>use_teacache</code> 可提速（可能轻微影响细节）；
+                    <code>use_apg</code> 为引导增强；
+                    <code>quant</code>/<code>quant_dir</code> 用于低显存量化权重；
+                    <code>lora_dir</code>/<code>lora_scale</code> 用于 LoRA 风格增强。
+                  </p>
+                </details>
+              </fieldset>
+              <p
+                id="infStatusHint"
+                class="render-scene-hint inf-status-banner"
+                aria-live="polite"
+                hidden
+              ></p>
+              <div class="preview-render-btns inf-main-actions">
+                <button type="button" id="btnInfiniteTalkRun" class="btn-mini">开始渲染（InfiniteTalk）</button>
+                <button
+                  type="button"
+                  id="btnInfiniteTalkDownload"
+                  class="btn-mini"
+                  hidden
+                  disabled
+                >下载 InfiniteTalk 成片</button>
+              </div>
+              </div>
+            </details>
+          </div>
+        </div>
         <p class="hint"><strong>渲染第 N 镜</strong>：若模版里已有 <code>render_continue: true</code>（单镜试跑），会先静默保存并同步到当前镜再渲染；否则只保存当前镜编辑、<strong>全镜</strong>跑管线（换镜不改变成片范围，与此前行为一致）。<strong>全镜拼接成片</strong>要求 <code>_studio_debug</code> 内齐全 <code>scene_001.mp4</code> … <code>scene_NNN.mp4</code>（NN 与分镜总数一致），按编号升序无损拼到根级 <code>output_name</code>（覆盖主成片），不修改模版。</p>
         <div class="render-status-row" id="renderStatusRow" aria-live="polite">
           <span class="render-spinner" id="renderSpinner" aria-hidden="true" hidden></span>

@@ -1177,6 +1177,18 @@ details.scene-bgm > summary {
   border-bottom: 1px solid #2a3240;
   border-radius: 9px 9px 0 0;
 }
+/* 折叠态：外层整圈 border 与 summary 底边叠成双线，收起时描边只留在 summary */
+details.scene-bgm:not([open]),
+details.scene-bridge:not([open]) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+details.scene-bgm:not([open]) > summary,
+details.scene-bridge:not([open]) > summary {
+  border: 1px solid #30363d;
+  border-radius: 10px;
+}
 /* 顶层 BGM 面板内容留白：仅样式，不影响内部 details 开合状态 */
 details.scene-bgm > .scene-bgm-hint,
 details.scene-bgm > .scene-bgm-kind-row,
@@ -1245,6 +1257,18 @@ details.scene-bgm > .scene-bgm-fields.scene-bgm-stack {
   background: #161b22;
   border-bottom: 1px solid #2a3240;
   border-radius: 7px 7px 0 0;
+}
+/* 内层 ①②③ / 钩子弹窗分段：折叠时外层 border 与 summary 底边叠成双描边 */
+details.scene-bgm-mod:not([open]),
+details.hook-mgr-mod:not([open]) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+details.scene-bgm-mod:not([open]) > summary,
+details.hook-mgr-mod:not([open]) > summary {
+  border: 1px solid #30363d;
+  border-radius: 8px;
 }
 /*
  * 分镜左栏：BGM / bridge 内层 ①②③（勿用 details.xxx summary 后代选择器，会误命中内层）。
@@ -1720,6 +1744,287 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
   opacity: 0;
   overflow: hidden;
   z-index: -1;
+}
+.inf-upload-row {
+  gap: 0.65rem 0.9rem;
+}
+.inf-fs {
+  margin: 0.5rem 0 0.65rem;
+}
+.inf-fs legend {
+  letter-spacing: 0.01em;
+}
+.inf-group-fs {
+  margin: 0.55rem 0 0.65rem;
+  padding: 0.65rem 0.75rem 0.7rem;
+  border-color: #3a4451;
+}
+.inf-group-details.inf-group-fs {
+  padding: 0;
+}
+/* 折叠态：外层 .hw-fs 与 summary 底边叠成双描边；外层去框，由 summary 画完整一圈（勿再去掉底边）。 */
+details.inf-group-details.inf-group-fs:not([open]) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.inf-group-body {
+  padding: 0.65rem 0.75rem 0.7rem;
+}
+.inf-group-summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem 0.55rem;
+  margin: 0;
+  border-radius: 8px 8px 0 0;
+  border: none;
+  border-bottom: 1px solid #2f3742;
+  background: rgba(22, 27, 34, 0.55);
+}
+details.inf-group-details:not([open]) > .inf-group-summary {
+  border: 1px solid #3a4451;
+  border-radius: 8px;
+}
+.inf-group-summary::-webkit-details-marker {
+  display: none;
+}
+.inf-group-summary::marker {
+  content: "";
+}
+.inf-group-summary-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #8b949e;
+  line-height: 1.35;
+  min-width: 0;
+}
+.inf-group-caret {
+  width: 0;
+  height: 0;
+  border-top: 0.32rem solid #c9d1d9;
+  border-left: 0.26rem solid transparent;
+  border-right: 0.26rem solid transparent;
+  transform-origin: 50% 45%;
+  transition: transform 0.16s ease;
+  flex: 0 0 auto;
+}
+details.inf-group-details:not([open]) .inf-group-caret {
+  transform: rotate(-90deg);
+}
+.inf-group-body > .inf-fs:first-child {
+  margin-top: 0;
+}
+.inf-group-body > .preview-render-btns {
+  margin-top: 0.1rem;
+}
+.inf-adv-details > div,
+.inf-adv-details > p {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.inf-adv-details > div:first-of-type {
+  padding-top: 0.4rem;
+}
+.inf-adv-details > p:last-child {
+  padding-bottom: 0.4rem;
+}
+.inf-upload-field {
+  min-width: 0;
+}
+.inf-upload-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+  min-height: var(--ctrl-min-height, 2.25rem);
+}
+.inf-upload-name {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inf-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-left: 0.08rem;
+  border: 1px solid #30363d;
+  border-radius: 999px;
+  color: #8b949e;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  vertical-align: baseline;
+  position: relative;
+  top: -1px;
+  user-select: none;
+}
+.inf-label-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.08rem;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.inf-help:hover {
+  color: #79c0ff;
+  border-color: #79c0ff66;
+}
+.inf-status-banner {
+  margin: 0.15rem 0 0.55rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: rgba(17, 24, 34, 0.55);
+  color: #c9d1d9;
+}
+.inf-status-banner[hidden] {
+  display: none !important;
+}
+.inf-status-banner.inf-status--pending {
+  border-color: #1f6feb66;
+  background: rgba(31, 111, 235, 0.12);
+  color: #8cc3ff;
+}
+.inf-status-banner.inf-status--success {
+  border-color: #2ea04366;
+  background: rgba(46, 160, 67, 0.12);
+  color: #7ee787;
+}
+.inf-status-banner.inf-status--warn {
+  border-color: #9e6a0366;
+  background: rgba(158, 106, 3, 0.14);
+  color: #e3b341;
+}
+.inf-status-banner.inf-status--error {
+  border-color: #f8514966;
+  background: rgba(248, 81, 73, 0.12);
+  color: #ff938a;
+}
+.inf-ecs-status {
+  margin: 0.25rem 0 0.1rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: rgba(17, 24, 34, 0.45);
+}
+.inf-ecs-status.inf-ecs-status--pending {
+  border-color: #1f6feb66;
+  color: #8cc3ff;
+}
+.inf-ecs-status.inf-ecs-status--success {
+  border-color: #2ea04366;
+  color: #7ee787;
+}
+.inf-ecs-status.inf-ecs-status--warn {
+  border-color: #9e6a0366;
+  color: #e3b341;
+}
+.inf-ecs-status.inf-ecs-status--error {
+  border-color: #f8514966;
+  color: #ff938a;
+}
+.inf-ecs-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+.inf-ecs-actions > button {
+  flex: 1 1 0;
+  width: 0;
+  justify-content: center;
+}
+.inf-main-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+.inf-main-actions > button {
+  flex: 1 1 0;
+  width: 0;
+  justify-content: center;
+}
+.inf-upload-status {
+  margin: 0.35rem 0 0.05rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: rgba(17, 24, 34, 0.45);
+}
+.inf-upload-status[hidden] {
+  display: none !important;
+}
+.inf-upload-status.inf-upload-status--pending {
+  border-color: #1f6feb66;
+  color: #8cc3ff;
+}
+.inf-upload-status.inf-upload-status--success {
+  border-color: #2ea04366;
+  color: #7ee787;
+}
+.inf-upload-status.inf-upload-status--error {
+  border-color: #f8514966;
+  color: #ff938a;
+}
+.inf-upload-actions #btnInfiniteTalkUploadOnly {
+  width: 100%;
+  justify-content: center;
+}
+#btnInfiniteTalkUploadOnly.inf-btn-loading,
+#btnInfiniteTalkDownload.inf-btn-loading {
+  position: relative;
+  pointer-events: none;
+}
+#btnInfiniteTalkUploadOnly.inf-btn-loading .btn-ico,
+#btnInfiniteTalkDownload.inf-btn-loading .btn-ico {
+  display: none;
+}
+#btnInfiniteTalkUploadOnly.inf-btn-loading::before,
+#btnInfiniteTalkDownload.inf-btn-loading::before {
+  content: "";
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.45rem;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  animation: inf-btn-spin 0.75s linear infinite;
+}
+#btnInfiniteTalkRun.inf-run--blocked:not(:disabled),
+#btnInfiniteTalkDownload.inf-run--blocked:not(:disabled) {
+  opacity: 0.55;
+  filter: grayscale(0.25);
+  cursor: not-allowed;
+}
+
+/* InfiniteTalk：未满足「已连接 ECS + 已成功上传」前的主操作按钮样式（无 tooltip/无弹窗） */
+#btnInfiniteTalkRun.inf-act--inactive:disabled,
+#btnInfiniteTalkDownload.inf-act--inactive:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.35);
+  cursor: not-allowed;
+}
+@keyframes inf-btn-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.inf-upload-details {
+  margin-top: 0.35rem;
+  max-height: 9.5rem;
+  overflow: auto;
+  font-size: 0.74rem;
+  line-height: 1.45;
 }
 .hw-lbl-sub {
   display: block;

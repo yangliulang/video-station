@@ -17,3 +17,7 @@ output/
 
 .DS_Store
 __pycache__/
+
+# config-studio 本地运行态与凭据
+tools/config-studio/.runtime/
+tools/config-studio/ecs.env

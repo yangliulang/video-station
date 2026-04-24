@@ -231,6 +231,19 @@
                 </div>
                 <div class="preview-render-btns inf-upload-actions">
                   <button type="button" id="btnInfiniteTalkUploadOnly" class="btn-mini">上传到 ECS</button>
+                  <button type="button" id="btnInfiniteTalkDeleteUpload" class="btn-mini btn-danger">删除已上传素材</button>
+                </div>
+                <p class="hint">
+                  选择口播音频后，会根据<strong>媒体时长</strong>自动填写「最大帧数」（16fps，并向上对齐为 multitalk 要求的 <strong>4n+1</strong>）；「目标帧数」会随之上限收紧，你可再改短做试跑。
+                  上传前会在<strong>本机</strong>把音频规范为 16k 单声道，并按「最大帧数」裁到与网格一致后再同步 ECS；不在远端做 ffmpeg 裁切。
+                </p>
+                <div class="row inf-upload-row">
+                  <label class="grow inf-upload-field"><span class="inf-label-title">复用 ECS 已上传目录（手填）<span class="inf-help" title="填写 uploads 下已存在的目录名，直接用于渲染，无需重新上传。">?</span></span>
+                    <div class="inf-upload-picker">
+                      <input type="text" id="infRemoteUploadId" placeholder="如 2026-04-24_10-26-59-410" class="grow" />
+                      <button type="button" class="btn-mini" id="btnInfUseRemoteUpload">使用该目录</button>
+                    </div>
+                  </label>
                 </div>
                 <p id="infUploadStatus" class="hint inf-upload-status" aria-live="polite" hidden></p>
                 <pre id="infUploadDetails" class="log inf-upload-details" hidden></pre>
@@ -240,8 +253,8 @@
                 <div class="row">
                   <label class="grow"><span class="inf-label-title">模式（生成方式）<span class="inf-help" title="streaming 适合长视频连续生成；clip 只生成单段。">?</span></span>
                     <select id="infMode">
-                      <option value="streaming" selected>streaming（长视频）</option>
-                      <option value="clip">clip（单段）</option>
+                      <option value="streaming">streaming（长视频）</option>
+                      <option value="clip" selected>clip（单段）</option>
                     </select>
                   </label>
                   <label class="grow"><span class="inf-label-title">分辨率（输出清晰度）<span class="inf-help" title="480 更省显存更快；720 清晰度更高但更慢、占显存更多。">?</span></span>
@@ -251,10 +264,13 @@
                     </select>
                   </label>
                   <label class="grow"><span class="inf-label-title">采样步数（质量/速度）<span class="inf-help" title="步数越高质量通常更稳，但耗时更长。常用 12~30。">?</span></span>
-                    <input type="number" id="infSampleSteps" min="4" max="80" step="1" value="20" />
+                    <input type="number" id="infSampleSteps" min="4" max="80" step="1" value="8" />
                   </label>
-                  <label class="grow"><span class="inf-label-title">最大帧数（最长时长）<span class="inf-help" title="16fps 下时长约为 max_frame_num / 16 秒。300 帧约 18.75 秒。">?</span></span>
-                    <input type="number" id="infMaxFrames" min="81" max="2400" step="1" value="300" />
+                  <label class="grow"><span class="inf-label-title">目标帧数（本次生成）<span class="inf-help" title="对应 frame_num。Wan multitalk 要求帧数为 4n+1（如 17、81、101），与内部掩码时间维对齐；须 <= 最大帧数。16fps 下约 帧数/16 秒。">?</span></span>
+                    <input type="number" id="infFrameNum" min="17" max="2397" step="1" value="81" />
+                  </label>
+                  <label class="grow"><span class="inf-label-title">最大帧数（硬上限）<span class="inf-help" title="对应 max_frame_num，须为 4n+1 且 >= 目标帧数。上传到 ECS 时也会用该值在本机裁切音频长度。">?</span></span>
+                    <input type="number" id="infMaxFrames" min="17" max="2397" step="1" value="81" />
                   </label>
                 </div>
                 <div class="row">
@@ -270,9 +286,9 @@
                 </div>
                 <p class="hint">
                   <strong>基础参数说明：</strong>
-                  <code>mode</code> 选 <code>streaming</code> 更适合长视频；
+                  <code>mode</code> 选 <code>streaming</code> 更适合长视频；<code>clip</code> 下提交时会自动把 <code>frame_num</code> 同步为 <code>max_frame_num</code>（避免输出明显短于音频）；
                   <code>sample_steps</code> 越大越慢但通常更稳；
-                  <code>max_frame_num</code> 控制本次最多生成帧数（16fps 下约 <code>帧数/16</code> 秒）；
+                  <code>frame_num</code> / <code>max_frame_num</code> 须为 <strong>4n+1</strong>（与 multitalk 掩码一致）；<code>max_frame_num</code> 为硬上限（需 <code>frame_num <= max_frame_num</code>，16fps 下约 <code>帧数/16</code> 秒）；
                   <code>motion_frame</code> 建议保持 9 附近；
                   <code>num_persistent_param_in_dit=0</code> 更省显存。
                 </p>

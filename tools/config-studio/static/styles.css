@@ -1976,20 +1976,24 @@ details.inf-group-details:not([open]) .inf-group-caret {
   border-color: #f8514966;
   color: #ff938a;
 }
-.inf-upload-actions #btnInfiniteTalkUploadOnly {
-  width: 100%;
+.inf-upload-actions > button {
+  flex: 1 1 0;
+  width: 0;
   justify-content: center;
 }
 #btnInfiniteTalkUploadOnly.inf-btn-loading,
+#btnInfiniteTalkDeleteUpload.inf-btn-loading,
 #btnInfiniteTalkDownload.inf-btn-loading {
   position: relative;
   pointer-events: none;
 }
 #btnInfiniteTalkUploadOnly.inf-btn-loading .btn-ico,
+#btnInfiniteTalkDeleteUpload.inf-btn-loading .btn-ico,
 #btnInfiniteTalkDownload.inf-btn-loading .btn-ico {
   display: none;
 }
 #btnInfiniteTalkUploadOnly.inf-btn-loading::before,
+#btnInfiniteTalkDeleteUpload.inf-btn-loading::before,
 #btnInfiniteTalkDownload.inf-btn-loading::before {
   content: "";
   width: 0.9rem;
@@ -2496,4 +2500,78 @@ button.btn-danger:hover {
 .hook-mgr-json-hint {
   font-size: 0.78rem;
   margin-top: 0.25rem;
+}
+
+/* 站点风格 alert/confirm 弹窗（替代原生控件） */
+.cs-modal-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  border: none;
+  background: transparent;
+  z-index: 1800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+.cs-modal-root::backdrop {
+  background: transparent;
+}
+.cs-modal-root.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+.cs-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 10, 16, 0.58);
+  backdrop-filter: blur(1.5px);
+}
+.cs-modal-panel {
+  position: relative;
+  z-index: 1;
+  width: min(560px, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
+  overflow: auto;
+  background: #161b22;
+  color: #e6edf3;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(1, 4, 9, 0.5);
+  padding: 1rem 1rem 0.9rem;
+  transform: translateY(10px) scale(0.985);
+  transition: transform 0.22s cubic-bezier(.2, .8, .2, 1);
+}
+.cs-modal-root.is-open .cs-modal-panel {
+  transform: translateY(0) scale(1);
+}
+.cs-modal-title {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+  color: #58a6ff;
+}
+.cs-modal-message {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.52;
+  color: #c9d1d9;
+}
+.cs-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #30363d;
 }

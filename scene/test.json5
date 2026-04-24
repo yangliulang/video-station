@@ -6,7 +6,6 @@
     "height": 720,
     "fps": 30
   },
-  "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
     "speed": 1.08,
@@ -301,40 +300,6 @@
         "text": "中国真正的强项"
       },
       "gap_after_sec": 0.14,
-      "hotwords": [
-        {
-          "text": "大规模商用",
-          "subtitle_match": "大规模商用",
-          "duration_sec": 0.72,
-          "sfx_max_duration_sec": 0.3,
-          "font_size": 46,
-          "border_w": 2
-        },
-        {
-          "text": "量产",
-          "subtitle_match": "量产",
-          "duration_sec": 0.72,
-          "sfx_max_duration_sec": 0.3,
-          "font_size": 46,
-          "border_w": 2
-        },
-        {
-          "text": "配套",
-          "subtitle_match": "配套",
-          "duration_sec": 0.7,
-          "sfx_max_duration_sec": 0.28,
-          "font_size": 46,
-          "border_w": 2
-        },
-        {
-          "text": "规模效应",
-          "subtitle_match": "规模效应",
-          "duration_sec": 0.72,
-          "sfx_max_duration_sec": 0.3,
-          "font_size": 46,
-          "border_w": 2
-        }
-      ],
       "render_continue": true
     },
     {

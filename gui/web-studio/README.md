@@ -11,17 +11,17 @@
 在 **`video-work` 根目录**：
 
 ```bash
-pip install -r tools/web-studio/requirements.txt
-python3 tools/web-studio/server.py
+pip install -r gui/web-studio/requirements.txt
+python3 gui/web-studio/server.py
 ```
 
 浏览器打开：<http://127.0.0.1:8765>
 
-开发态已内置页面热刷新：当 `tools/web-studio/server.py` 或 `tools/web-studio/static/` 下代码文件发生变化时，浏览器页面会自动刷新。
+开发态已内置页面热刷新：当 `gui/web-studio/server.py` 或 `gui/web-studio/static/` 下代码文件发生变化时，浏览器页面会自动刷新。
 
 ## 注意
 
-- **保存**使用标准库 `json.dumps` 写出（**所有键均双引号**，含嵌套对象），并**去掉原文件中的注释**；请用 Git 管理或保留母版副本。修改 `server.py` 后需**重启** `python3 tools/web-studio/server.py`。
+- **保存**使用标准库 `json.dumps` 写出（**所有键均双引号**，含嵌套对象），并**去掉原文件中的注释**；请用 Git 管理或保留母版副本。修改 `server.py` 后需**重启** `python3 gui/web-studio/server.py`。
 - 服务端仍提供 `GET/PUT /api/config` 等接口；前端仅使用模版列表、读取与保存。
 
 Git 分支见仓库 `video-work` 当前分支。

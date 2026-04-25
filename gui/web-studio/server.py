@@ -3,8 +3,8 @@
 Web Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触发渲染、预览成片。
 
 在 video-work 根目录执行：
-  pip install -r tools/web-studio/requirements.txt
-  python3 tools/web-studio/server.py
+  pip install -r gui/web-studio/requirements.txt
+  python3 gui/web-studio/server.py
 浏览器打开 http://127.0.0.1:8765
 """
 from __future__ import annotations
@@ -670,7 +670,7 @@ def infinitetalk_delete_upload(upload_id: str) -> dict[str, Any]:
             status_code=400,
             detail=(
                 "无法建立 ECS SSH：请先点击「连接 ECS」，"
-                "或配置 tools/web-studio/ecs.env（含 IP、PSW 等）后再删除。"
+                "或配置 gui/web-studio/ecs.env（含 IP、PSW 等）后再删除。"
             ),
         )
     remote_root = str(ecs_cfg.get("remote_root") or "/root/InfiniteTalk").rstrip("/")
@@ -1725,7 +1725,7 @@ def infinitetalk_ecs_power_stop(
 
 
 def _inf_remote_base_dir(remote_root: str) -> str:
-    """ECS 上 Web Studio 同步目录（与本地 tools/web-studio 对应；在 InfiniteTalk 根下单独一层）。"""
+    """ECS 上 Web Studio 同步目录（与本地 gui/web-studio 对应；在 InfiniteTalk 根下单独一层）。"""
     return remote_root.rstrip("/") + "/web-studio"
 
 
@@ -1843,7 +1843,7 @@ def _require_paramiko():
     except Exception as e:  # pragma: no cover
         raise HTTPException(
             status_code=500,
-            detail="缺少 paramiko 依赖，请在 tools/web-studio 所用 Python 环境执行: pip install paramiko",
+            detail="缺少 paramiko 依赖，请在 gui/web-studio 所用 Python 环境执行: pip install paramiko",
         ) from e
     return paramiko
 

@@ -1,8 +1,8 @@
 # Web Studio 操作说明
 
-**Web Studio**（目录名 `tools/web-studio`，原 Config Studio）是 `video-work` 自带的**本地 Web 控制台**，用于在浏览器里打开 `scene/` 下的 JSON5 **模版**、编辑**当前分镜**的口播与部分字段，并把结果**写回磁盘**；右侧可填**成片预览路径**并触发**全流程渲染**任务（由本机已配置的管线执行）。
+**Web Studio**（目录名 `gui/web-studio`，原 Config Studio）是 `video-work` 自带的**本地 Web 控制台**，用于在浏览器里打开 `scene/` 下的 JSON5 **模版**、编辑**当前分镜**的口播与部分字段，并把结果**写回磁盘**；右侧可填**成片预览路径**并触发**全流程渲染**任务（由本机已配置的管线执行）。
 
-- 访问地址：<http://127.0.0.1:8765>（默认端口，见 `tools/web-studio/server.py`）
+- 访问地址：<http://127.0.0.1:8765>（默认端口，见 `gui/web-studio/server.py`）
 - 更完整的模版字段语义见：[pipeline_scene_template.usage.md](./pipeline_scene_template.usage.md)
 
 ---
@@ -115,8 +115,8 @@
 在 **`video-work/` 根目录**：
 
 ```bash
-pip install -r tools/web-studio/requirements.txt
-python3 tools/web-studio/server.py
+pip install -r gui/web-studio/requirements.txt
+python3 gui/web-studio/server.py
 ```
 
 修改 `server.py` 后需重启进程。API 说明见工具内页脚（如 `GET/PUT /api/config`、`POST /api/render` 等）。
@@ -127,11 +127,11 @@ python3 tools/web-studio/server.py
 
 | 路径 | 说明 |
 |------|------|
-| `tools/web-studio/server.py` | 本地 HTTP 服务与 API |
-| `tools/web-studio/static/index.html` | 页面结构 |
-| `tools/web-studio/static/app.js` | 前端逻辑 |
-| `tools/web-studio/static/styles.css` | 样式 |
-| `tools/web-studio/README.md` | 简短入口说明（与本篇互补） |
+| `gui/web-studio/server.py` | 本地 HTTP 服务与 API |
+| `gui/web-studio/static/index.html` | 页面结构 |
+| `gui/web-studio/static/app.js` | 前端逻辑 |
+| `gui/web-studio/static/styles.css` | 样式 |
+| `gui/web-studio/README.md` | 简短入口说明（与本篇互补） |
 
 
 ---

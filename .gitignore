@@ -18,6 +18,6 @@ output/
 .DS_Store
 __pycache__/
 
-# web-studio 本地运行态与凭据
-tools/web-studio/.runtime/
-tools/web-studio/ecs.env
+# gui/web-studio 本地运行态与凭据
+gui/web-studio/.runtime/
+gui/web-studio/ecs.env

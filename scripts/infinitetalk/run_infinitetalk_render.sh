@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 与 tools/web-studio/server.py 里 ECS 调用的 generate_infinitetalk.py 参数一致，便于在 GPU 机上直接试跑。
+# 与 gui/web-studio/server.py 里 ECS 调用的 generate_infinitetalk.py 参数一致，便于在 GPU 机上直接试跑。
 # 依赖：已在 INFINITETALK_ROOT 下部署 InfiniteTalk，且存在 generate_infinitetalk.py 与 weights。
 #
 # 用法：

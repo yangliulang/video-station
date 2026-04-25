@@ -8,7 +8,7 @@ script = ""
 [[actions]]
 name = "启动剪辑站点"
 icon = "run"
-command = "python3 \"/Users/yangyong/Desktop/video-work/tools/web-studio/server.py\""
+command = "python3 \"/Users/yangyong/Desktop/video-work/gui/web-studio/server.py\""
 
 [[actions]]
 name = "关闭剪辑站点"

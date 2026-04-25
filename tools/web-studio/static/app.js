@@ -1527,7 +1527,7 @@ function useInfiniteTalkRemoteUploadId(raw) {
 
 /**
  * multitalk msk 时间维 concat 后为 frame_num+3，再 view 成 4 一组，须 frame_num ≡ 1 (mod 4)。
- * 与 tools/config-studio/server.py 中 _inf_align_multitalk_frame_num 一致。
+ * 与 tools/web-studio/server.py 中 _inf_align_multitalk_frame_num 一致。
  */
 function infAlignMultitalkFrameNum(n) {
   const cap = 2397;
@@ -2174,7 +2174,7 @@ async function apiForm(path, formData, opt = {}) {
 }
 
 /**
- * 开发态热刷新：轮询后端 token，tools/config-studio 下代码变更时自动刷新页面。
+ * 开发态热刷新：轮询后端 token，tools/web-studio 下代码变更时自动刷新页面。
  * 仅影响当前控制台，不改动业务配置文件。
  */
 function installDevAutoReload() {

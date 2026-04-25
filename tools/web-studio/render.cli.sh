@@ -3,7 +3,7 @@ source ~/miniconda3/etc/profile.d/conda.sh
 conda activate multitalk
 
 UPLOAD_ID="7d547164-3b7e-41dd-9757-1c5daed7c2dc"
-JOB_DIR="/root/InfiniteTalk/outputs/config-studio/uploads/${UPLOAD_ID}"
+JOB_DIR="/root/InfiniteTalk/web-studio/uploads/${UPLOAD_ID}"
 FACE_FILE="${JOB_DIR}/face.jpg"
 AUDIO_FILE="${JOB_DIR}/audio_input.wav"
 
@@ -15,7 +15,7 @@ AUDIO_FILE="${JOB_DIR}/audio_input.wav"
 # 生成 input.json（绝对路径）
 cat > /tmp/inf_last_input.json <<EOF
 {
-  "prompt": "A person is talking naturally.",
+  "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
   "cond_video": "$FACE_FILE",
   "cond_audio": {
     "person1": "$AUDIO_FILE"
@@ -23,7 +23,7 @@ cat > /tmp/inf_last_input.json <<EOF
 }
 EOF
 
-OUT_STEM="/root/InfiniteTalk/outputs/config-studio/cli_smoke_${UPLOAD_ID}_$(date +%Y%m%d_%H%M%S)"
+OUT_STEM="/root/InfiniteTalk/web-studio/outputs/cli_smoke_${UPLOAD_ID}_$(date +%Y%m%d_%H%M%S)"
 
 PYTHONUNBUFFERED=1 python -u generate_infinitetalk.py \
   --task infinitetalk-14B \

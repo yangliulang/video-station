@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Config Studio · 分镜编辑</title>
+  <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css?v=95" />
 </head>
@@ -198,7 +198,7 @@
               <div class="inf-group-body">
               <fieldset class="hw-fs inf-fs">
                 <legend>ECS 开机 / 节省停机</legend>
-                <p class="hint">电源控制参数读取自 <code>tools/config-studio/ecs.env</code>（需配置 <code>ALIBABA_ACCESS_KEY_*</code> 与实例信息）。</p>
+                <p class="hint">电源控制参数读取自 <code>tools/web-studio/ecs.env</code>（需配置 <code>ALIBABA_ACCESS_KEY_*</code> 与实例信息）。</p>
                 <div class="preview-render-btns inf-ecs-power-actions">
                   <button type="button" id="btnInfiniteTalkEcsPowerRefresh" class="btn-mini">刷新状态</button>
                   <button type="button" id="btnInfiniteTalkEcsPowerToggle" class="btn-mini">ECS 开机</button>
@@ -207,7 +207,7 @@
               </fieldset>
               <fieldset class="hw-fs inf-fs">
                 <legend>ECS 登录与连接</legend>
-                <p class="hint">连接参数读取自 <code>tools/config-studio/ecs.env</code>（至少需 <code>IP</code> 与 <code>PSW</code>）。</p>
+                <p class="hint">连接参数读取自 <code>tools/web-studio/ecs.env</code>（至少需 <code>IP</code> 与 <code>PSW</code>）。</p>
                 <div class="preview-render-btns inf-ecs-actions">
                   <button type="button" id="btnInfiniteTalkEcsToggle" class="btn-mini">登录 ECS</button>
                 </div>
@@ -289,7 +289,7 @@
                     <input type="number" id="infNumPersistent" min="0" step="1" value="0" />
                   </label>
                   <label class="grow"><span class="inf-label-title">文本描述（可选）<span class="inf-help" title="用于提供场景语义提示；留空使用默认描述即可。">?</span></span>
-                    <input type="text" id="infPrompt" placeholder="A person is talking naturally." />
+                    <input type="text" id="infPrompt" placeholder="A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth." />
                   </label>
                 </div>
                 <p class="hint">

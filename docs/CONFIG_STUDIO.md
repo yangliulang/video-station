@@ -1,8 +1,8 @@
-# Config Studio 操作说明
+# Web Studio 操作说明
 
-**Config Studio** 是 `video-work` 自带的**本地 Web 控制台**，用于在浏览器里打开 `scene/` 下的 JSON5 **模版**、编辑**当前分镜**的口播与部分字段，并把结果**写回磁盘**；右侧可填**成片预览路径**并触发**全流程渲染**任务（由本机已配置的管线执行）。
+**Web Studio**（目录名 `tools/web-studio`，原 Config Studio）是 `video-work` 自带的**本地 Web 控制台**，用于在浏览器里打开 `scene/` 下的 JSON5 **模版**、编辑**当前分镜**的口播与部分字段，并把结果**写回磁盘**；右侧可填**成片预览路径**并触发**全流程渲染**任务（由本机已配置的管线执行）。
 
-- 访问地址：<http://127.0.0.1:8765>（默认端口，见 `tools/config-studio/server.py`）
+- 访问地址：<http://127.0.0.1:8765>（默认端口，见 `tools/web-studio/server.py`）
 - 更完整的模版字段语义见：[pipeline_scene_template.usage.md](./pipeline_scene_template.usage.md)
 
 ---
@@ -94,7 +94,7 @@
 ## 6. `render_continue` 与编辑/保存的关系
 
 - 管线含义：某分镜上 **`render_continue: true`** 时，可**跳过**该分镜的配音/叠字等步骤（详见 `load_json_config.scene_skips_render_continue` 与 `pipeline_07` 说明）。
-- 在 Config Studio 中：每次通过 **应用分镜并编辑** 保存时，会对**未选中的分镜**写入 `render_continue`，对**当前选中的分镜**去掉该字段，从而实现「界面里只编一镜、管线默认只渲这一镜」。
+- 在 Web Studio 中：每次通过 **应用分镜并编辑** 保存时，会对**未选中的分镜**写入 `render_continue`，对**当前选中的分镜**去掉该字段，从而实现「界面里只编一镜、管线默认只渲这一镜」。
 - 界面**不再提供**单独的 `render_continue` 复选框，以免与上述自动逻辑重复。
 - **全镜拼接成片**不改变 `render_continue`；之后若再次 **应用分镜并编辑**，仍按当前选中镜应用上述规则。
 
@@ -115,8 +115,8 @@
 在 **`video-work/` 根目录**：
 
 ```bash
-pip install -r tools/config-studio/requirements.txt
-python3 tools/config-studio/server.py
+pip install -r tools/web-studio/requirements.txt
+python3 tools/web-studio/server.py
 ```
 
 修改 `server.py` 后需重启进程。API 说明见工具内页脚（如 `GET/PUT /api/config`、`POST /api/render` 等）。
@@ -127,11 +127,11 @@ python3 tools/config-studio/server.py
 
 | 路径 | 说明 |
 |------|------|
-| `tools/config-studio/server.py` | 本地 HTTP 服务与 API |
-| `tools/config-studio/static/index.html` | 页面结构 |
-| `tools/config-studio/static/app.js` | 前端逻辑 |
-| `tools/config-studio/static/styles.css` | 样式 |
-| `tools/config-studio/README.md` | 简短入口说明（与本篇互补） |
+| `tools/web-studio/server.py` | 本地 HTTP 服务与 API |
+| `tools/web-studio/static/index.html` | 页面结构 |
+| `tools/web-studio/static/app.js` | 前端逻辑 |
+| `tools/web-studio/static/styles.css` | 样式 |
+| `tools/web-studio/README.md` | 简短入口说明（与本篇互补） |
 
 
 ---
@@ -141,7 +141,7 @@ python3 tools/config-studio/server.py
 ### 2026-04-20: 用户体验与功能完整性提升
 
 #### 界面与交互优化
-- **标题汉化**: 主标题从英文 "Video Config Studio" 改为中文 "视频剪辑"
+- **标题汉化**: 主标题从英文 "Video Web Studio"（此前为 Video Config Studio）改为中文 "视频剪辑"
 - **卡片折叠状态持久化**: 面板折叠/展开状态保存到 `localStorage`, 支持记忆功能
   - 使用键名前缀: `"configStudio.cardCollapsed:"`
 - **细节导航功能**: 点击分段链接(如 `① 素材路径`, `② 时长与铺满`, `③ 画幅 media_size`)自动展开对应模块并平滑滚动定位

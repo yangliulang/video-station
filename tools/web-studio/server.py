@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Config Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触发渲染、预览成片。
+Web Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触发渲染、预览成片。
 
 在 video-work 根目录执行：
-  pip install -r tools/config-studio/requirements.txt
-  python3 tools/config-studio/server.py
+  pip install -r tools/web-studio/requirements.txt
+  python3 tools/web-studio/server.py
 浏览器打开 http://127.0.0.1:8765
 """
 from __future__ import annotations
@@ -56,6 +56,11 @@ INF_FACE_EXTS = {
     ".mkv",
     ".avi",
 }
+
+INFINITETALK_DEFAULT_PROMPT = (
+    "A person speaking to camera with subtle, natural lip movement; mouth not wide open; "
+    "photorealistic skin and teeth."
+)
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -218,7 +223,7 @@ def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-app = FastAPI(title="Video Config Studio", version="0.1.0")
+app = FastAPI(title="Video Web Studio", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -611,7 +616,7 @@ async def infinitetalk_upload(
             _inf_local_wav_trim_to_aligned_frames(normalized_audio, align_f)
             audio_align_frames = align_f
             payload = {
-                "prompt": "A person is talking naturally.",
+                "prompt": INFINITETALK_DEFAULT_PROMPT,
                 "cond_video": f"face{face_ext}",
                 "cond_audio": {"person1": "audio_input.wav"},
             }
@@ -665,7 +670,7 @@ def infinitetalk_delete_upload(upload_id: str) -> dict[str, Any]:
             status_code=400,
             detail=(
                 "无法建立 ECS SSH：请先点击「连接 ECS」，"
-                "或配置 tools/config-studio/ecs.env（含 IP、PSW 等）后再删除。"
+                "或配置 tools/web-studio/ecs.env（含 IP、PSW 等）后再删除。"
             ),
         )
     remote_root = str(ecs_cfg.get("remote_root") or "/root/InfiniteTalk").rstrip("/")
@@ -1247,48 +1252,48 @@ def _capture_studio_debug_clip(
     try:
         cfg_path = cfg_path.resolve()
     except OSError:
-        append(f"[config-studio] studio_debug: 无法解析模版路径 {template_rel!r}")
+        append(f"[web-studio] studio_debug: 无法解析模版路径 {template_rel!r}")
         return
     if not cfg_path.is_file():
-        append(f"[config-studio] studio_debug: 模版不存在，跳过落盘: {template_rel}")
+        append(f"[web-studio] studio_debug: 模版不存在，跳过落盘: {template_rel}")
         return
     try:
         raw = cfg_path.read_text(encoding="utf-8")
         cfg = json5.loads(raw)
     except Exception as e:
-        append(f"[config-studio] studio_debug: 读模版失败，跳过: {e}")
+        append(f"[web-studio] studio_debug: 读模版失败，跳过: {e}")
         return
     if not isinstance(cfg, dict):
-        append("[config-studio] studio_debug: 模版根须为对象，跳过")
+        append("[web-studio] studio_debug: 模版根须为对象，跳过")
         return
     on = cfg.get("output_name")
     if on is None or not str(on).strip():
-        append("[config-studio] studio_debug: output_name 为空，跳过调试成片落盘")
+        append("[web-studio] studio_debug: output_name 为空，跳过调试成片落盘")
         return
     src = (video_work / "output" / str(on).strip().replace("\\", "/")).resolve()
     out_root = (video_work / "output").resolve()
     if not _within_dir(src, out_root):
-        append("[config-studio] studio_debug: output_name 路径非法，跳过")
+        append("[web-studio] studio_debug: output_name 路径非法，跳过")
         return
     if not src.is_file():
         append(
-            f"[config-studio] studio_debug: 主成片不存在（可能渲染未写出），跳过: "
+            f"[web-studio] studio_debug: 主成片不存在（可能渲染未写出），跳过: "
             f"{src.relative_to(video_work)}"
         )
         return
     dst = _studio_debug_clip_dst(video_work, str(on).strip(), scene_index)
     if dst is None:
-        append("[config-studio] studio_debug: 无法计算调试成片路径，跳过")
+        append("[web-studio] studio_debug: 无法计算调试成片路径，跳过")
         return
     try:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         append(
-            f"[config-studio] studio_debug: 已保存调试分镜成片 "
+            f"[web-studio] studio_debug: 已保存调试分镜成片 "
             f"{dst.relative_to(video_work).as_posix()}"
         )
     except OSError as e:
-        append(f"[config-studio] studio_debug: 复制失败: {e}")
+        append(f"[web-studio] studio_debug: 复制失败: {e}")
 
 
 def _run_bg_cmd_job(
@@ -1348,7 +1353,7 @@ def _run_bg_cmd_job(
             append(line.rstrip("\n"))
         code = proc.wait()
     except Exception as e:
-        append(f"[config-studio] 异常: {e}")
+        append(f"[web-studio] 异常: {e}")
         code = -1
     finally:
         studio_capture: tuple[str, int] | None = None
@@ -1720,8 +1725,8 @@ def infinitetalk_ecs_power_stop(
 
 
 def _inf_remote_base_dir(remote_root: str) -> str:
-    """ECS 上 Config Studio 运行目录（外层目录，不放在 outputs 下）。"""
-    return remote_root.rstrip("/") + "/config-studio"
+    """ECS 上 Web Studio 同步目录（与本地 tools/web-studio 对应；在 InfiniteTalk 根下单独一层）。"""
+    return remote_root.rstrip("/") + "/web-studio"
 
 
 def _inf_remote_upload_dir(remote_root: str, upload_id: str) -> str:
@@ -1838,7 +1843,7 @@ def _require_paramiko():
     except Exception as e:  # pragma: no cover
         raise HTTPException(
             status_code=500,
-            detail="缺少 paramiko 依赖，请先在 config-studio 环境执行: pip install paramiko",
+            detail="缺少 paramiko 依赖，请在 tools/web-studio 所用 Python 环境执行: pip install paramiko",
         ) from e
     return paramiko
 
@@ -1981,7 +1986,7 @@ def _run_infinitetalk_remote_job(
         upload_id = body.upload_id.strip()
         if not _valid_inf_upload_id(upload_id):
             raise RuntimeError("upload_id 非法")
-        prompt = (body.prompt or "A person is talking naturally.").strip() or "A person is talking naturally."
+        prompt = (body.prompt or INFINITETALK_DEFAULT_PROMPT).strip() or INFINITETALK_DEFAULT_PROMPT
 
         append("[infinitetalk] 连接 ECS …")
         client = _open_inf_ecs_client(ecs_cfg)
@@ -2379,7 +2384,7 @@ def _prepare_infinitetalk_command(
         msg = "\n".join(tail) if tail else "ffmpeg 音频转换失败"
         raise HTTPException(status_code=400, detail=f"音频预处理失败：\n{msg}")
 
-    inf_outputs = root / "outputs" / "config-studio"
+    inf_outputs = root / "outputs" / "web-studio"
     inf_outputs.mkdir(parents=True, exist_ok=True)
     output_stem = f"infinitetalk_{job_id}"
     output_abs_stem = inf_outputs / output_stem
@@ -2387,8 +2392,8 @@ def _prepare_infinitetalk_command(
 
     input_json_path = upload_dir / "input.json"
     payload = {
-        "prompt": (body.prompt or "A person is talking naturally.").strip()
-        or "A person is talking naturally.",
+        "prompt": (body.prompt or INFINITETALK_DEFAULT_PROMPT).strip()
+        or INFINITETALK_DEFAULT_PROMPT,
         "cond_video": str(face.resolve()),
         "cond_audio": {"person1": str(normalized_audio.resolve())},
     }
@@ -2615,7 +2620,7 @@ def _cancel_render_job_impl(job_id: str) -> dict[str, Any]:
         if j.get("status") != "running":
             return {"ok": True, "already_finished": True}
         log = j["log"]
-        log.append("[config-studio] 用户已终止渲染（向子进程发送 SIGTERM）")
+        log.append("[web-studio] 用户已终止渲染（向子进程发送 SIGTERM）")
         j["status"] = "cancelled"
         j["exit_code"] = -1
         now = time.time()
@@ -2704,7 +2709,7 @@ static_dir = HERE / "static"
 
 
 class NoCacheStaticFiles(StaticFiles):
-    """Config Studio 静态资源禁用缓存，避免开发态拿到旧 JS/CSS/HTML。"""
+    """Web Studio 静态资源禁用缓存，避免开发态拿到旧 JS/CSS/HTML。"""
 
     async def get_response(self, path: str, scope):  # type: ignore[override]
         resp = await super().get_response(path, scope)
@@ -2728,7 +2733,7 @@ if static_dir.is_dir():
 def main() -> None:
     import uvicorn
 
-    parser = argparse.ArgumentParser(description="Config Studio server")
+    parser = argparse.ArgumentParser(description="Web Studio server")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")
     parser.add_argument("--port", type=int, default=8765, help="监听端口，默认 8765")
     parser.add_argument(

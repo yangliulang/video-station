@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 与 tools/config-studio/server.py 里 ECS 调用的 generate_infinitetalk.py 参数一致，便于在 GPU 机上直接试跑。
+# 与 tools/web-studio/server.py 里 ECS 调用的 generate_infinitetalk.py 参数一致，便于在 GPU 机上直接试跑。
 # 依赖：已在 INFINITETALK_ROOT 下部署 InfiniteTalk，且存在 generate_infinitetalk.py 与 weights。
 #
 # 用法：
@@ -8,7 +8,7 @@
 #
 # input.json 示例（路径填 ECS 上的绝对路径）：
 #   {
-#     "prompt": "A person is talking naturally.",
+#     "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
 #     "cond_video": "/root/InfiniteTalk/uploads/run1/face.jpg",
 #     "cond_audio": { "person1": "/root/InfiniteTalk/uploads/run1/audio_input.wav" }
 #   }
@@ -34,7 +34,7 @@ W2V="${INFINITETALK_WAV2VEC_DIR:-${INF_ROOT}/weights/chinese-wav2vec2-base}"
 ITW="${INFINITETALK_WEIGHT_FILE:-${INF_ROOT}/weights/InfiniteTalk/single/infinitetalk.safetensors}"
 
 INPUT_JSON="${1:?第一个参数：input.json 绝对路径}"
-SAVE_STEM="${2:-${INF_ROOT}/outputs/config-studio/manual_$(date +%Y%m%d_%H%M%S)}"
+SAVE_STEM="${2:-${INF_ROOT}/outputs/web-studio/manual_$(date +%Y%m%d_%H%M%S)}"
 
 SIZE="${INF_SIZE:-infinitetalk-480}"
 MODE="${INF_MODE:-streaming}"

@@ -2,7 +2,7 @@
 
 本文档以 `scene/pipeline_scene_template.json5` 为**标准模版**，用表格列出其中出现的参数及配置方式。文件格式为 **JSON5**（支持 `//` 与 `/* */` 注释），读取需 `pip install json5`（见 `requirements.txt`）。
 
-**可视化编辑同一类模版（分镜口播、热词、钩子、预览与渲染）可使用本地 Config Studio**，操作说明见：[CONFIG_STUDIO.md](./CONFIG_STUDIO.md)。
+**可视化编辑同一类模版（分镜口播、热词、钩子、预览与渲染）可使用本地 Web Studio**（`tools/web-studio`），操作说明见：[CONFIG_STUDIO.md](./CONFIG_STUDIO.md)。
 
 **常用命令（在 `video-work/` 下）：**
 

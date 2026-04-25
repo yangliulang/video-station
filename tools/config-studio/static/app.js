@@ -67,6 +67,7 @@ function _ensureSiteDialogUi() {
     '  <pre class="cs-modal-message"></pre>' +
     '  <div class="cs-modal-actions">' +
     '    <button type="button" class="btn-mini cs-modal-cancel">取消</button>' +
+    '    <button type="button" class="btn-mini cs-modal-alt">仅渲染</button>' +
     '    <button type="button" class="btn-mini primary cs-modal-ok">确定</button>' +
     "  </div>" +
     "</div>";
@@ -79,6 +80,7 @@ function _ensureSiteDialogUi() {
     message: root.querySelector(".cs-modal-message"),
     ok: root.querySelector(".cs-modal-ok"),
     cancel: root.querySelector(".cs-modal-cancel"),
+    alt: root.querySelector(".cs-modal-alt"),
   };
   return _siteDialogUi;
 }
@@ -111,16 +113,21 @@ function _openSiteDialog({
   message = "",
   okText = "确定",
   cancelText = "取消",
+  altText = "",
   showCancel = false,
+  showAlt = false,
   danger = false,
 }) {
   return new Promise((resolve) => {
     const ui = _ensureSiteDialogUi();
+    const hasAltText = String(altText || "").trim().length > 0;
     ui.title.textContent = String(title || "提示");
     ui.message.textContent = String(message || "");
     ui.ok.textContent = String(okText || "确定");
     ui.cancel.textContent = String(cancelText || "取消");
+    ui.alt.textContent = hasAltText ? String(altText || "") : "";
     ui.cancel.hidden = !showCancel;
+    ui.alt.hidden = !(showAlt && hasAltText);
     ui.ok.classList.toggle("btn-danger", !!danger);
     if (typeof ui.root.showModal === "function" && !ui.root.open) {
       try {
@@ -144,6 +151,7 @@ function _openSiteDialog({
       document.removeEventListener("keydown", onKey, true);
       ui.ok.removeEventListener("click", onOk);
       ui.cancel.removeEventListener("click", onCancel);
+      ui.alt.removeEventListener("click", onAlt);
       ui.backdrop.removeEventListener("click", onBackdrop);
       ui.root.removeEventListener("cancel", onNativeCancel);
       ui.root.classList.remove("is-open");
@@ -159,6 +167,7 @@ function _openSiteDialog({
     };
     const onOk = () => void close(true);
     const onCancel = () => void close(false);
+    const onAlt = () => void close("alt");
     const onBackdrop = () => void close(false);
     const onNativeCancel = (ev) => {
       ev.preventDefault();
@@ -176,6 +185,7 @@ function _openSiteDialog({
     };
     ui.ok.addEventListener("click", onOk);
     ui.cancel.addEventListener("click", onCancel);
+    ui.alt.addEventListener("click", onAlt);
     ui.backdrop.addEventListener("click", onBackdrop);
     ui.root.addEventListener("cancel", onNativeCancel);
     document.addEventListener("keydown", onKey, true);
@@ -203,6 +213,21 @@ function showSiteConfirm(message, opts = {}) {
       showCancel: true,
       danger: !!opts.danger,
     }).then((ok) => !!ok)
+  );
+}
+
+function showSiteChoice(message, opts = {}) {
+  return _enqueueSiteDialog(() =>
+    _openSiteDialog({
+      title: opts.title || "请选择",
+      message: String(message || ""),
+      okText: opts.okText || "确定",
+      altText: opts.altText || "其他选项",
+      cancelText: opts.cancelText || "取消",
+      showCancel: true,
+      showAlt: true,
+      danger: !!opts.danger,
+    }).then((v) => (v === true ? "ok" : v === "alt" ? "alt" : "cancel"))
   );
 }
 
@@ -394,8 +419,14 @@ function applyConfigStudioButtonIcons() {
   setButtonIconContent($("btnInfiniteTalkDeleteUpload"), UI_ICONS.trash, "删除已上传素材");
   setButtonIconContent($("btnInfiniteTalkRun"), UI_ICONS.play, "开始渲染（InfiniteTalk）");
   setButtonIconContent($("btnInfiniteTalkDownload"), UI_ICONS.load, "下载 InfiniteTalk 成片");
-  setButtonIconContent($("btnInfiniteTalkEcsLogin"), UI_ICONS.cog, "连接 ECS");
-  setButtonIconContent($("btnInfiniteTalkEcsLogout"), UI_ICONS.x, "断开 ECS");
+  const ecsToggle = $("btnInfiniteTalkEcsToggle");
+  if (ecsToggle) {
+    const isConnected = !!infEcsConnected;
+    setButtonIconContent(ecsToggle, isConnected ? UI_ICONS.x : UI_ICONS.cog, isConnected ? "退出 ECS" : "登录 ECS");
+    ecsToggle.classList.toggle("btn-danger", isConnected);
+  }
+  setButtonIconContent($("btnInfiniteTalkEcsPowerRefresh"), UI_ICONS.refresh, "刷新状态");
+  setButtonIconContent($("btnInfiniteTalkEcsPowerToggle"), UI_ICONS.play, "ECS 开机");
   setButtonIconContent($("hwf_media_browse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("hwf_material_base_browse"), UI_ICONS.folder, "目录…");
   setButtonIconContent($("hwGroupAdd"), UI_ICONS.plusCircle, "+ 添加素材格");
@@ -538,12 +569,22 @@ let infLastResultJobId = null;
 let infLastRenderJobId = null;
 let infLastUploadId = null;
 let infEcsConnected = false;
+let infEcsPowerBusy = false;
+let infEcsPowerStatus = "Unknown";
+let infEcsPowerPollTimer = null;
 let infUploadBusy = false;
 let infDeleteBusy = false;
 let infDownloadBusy = false;
+let infProcCheckBusy = false;
+let infUploadSource = "unknown"; // unknown | uploaded | reused
 
 function infInfiniteTalkFlowActivated() {
-  return !!(infEcsConnected && infLastUploadId);
+  const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+  const powerReady = st === "Running";
+  const pickedUploadId = String(infLastUploadId || "").trim();
+  const typedUploadId = String($("infRemoteUploadId")?.value || "").trim();
+  const hasUploadSource = !!(pickedUploadId || typedUploadId);
+  return !!(infEcsConnected && powerReady && hasUploadSource);
 }
 
 function syncInfiniteTalkDownloadUi() {
@@ -592,10 +633,23 @@ function syncInfiniteTalkRunEnabled() {
     runBtn.removeAttribute("title");
   }
   const uploadBtn = $("btnInfiniteTalkUploadOnly");
-  if (uploadBtn) uploadBtn.disabled = busy || infUploadBusy || infDeleteBusy;
+  if (uploadBtn) {
+    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+    const powerReady = st === "Running";
+    uploadBtn.disabled = busy || infUploadBusy || infDeleteBusy || !infEcsConnected || !powerReady;
+  }
   const deleteBtn = $("btnInfiniteTalkDeleteUpload");
   if (deleteBtn) {
-    deleteBtn.disabled = busy || infUploadBusy || infDeleteBusy;
+    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+    const powerReady = st === "Running";
+    deleteBtn.disabled = busy || infUploadBusy || infDeleteBusy || !infEcsConnected || !powerReady;
+  }
+  const useRemoteBtn = $("btnInfUseRemoteUpload");
+  if (useRemoteBtn) {
+    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+    const powerReady = st === "Running";
+    const typedUploadId = String($("infRemoteUploadId")?.value || "").trim();
+    useRemoteBtn.disabled = busy || !infEcsConnected || !powerReady || !typedUploadId;
   }
   syncInfiniteTalkDownloadUi();
 }
@@ -1021,6 +1075,87 @@ function setInfiniteTalkUploadDetails(detailObj) {
   box.hidden = false;
 }
 
+function setInfiniteTalkProcCheckBusy(busy) {
+  infProcCheckBusy = !!busy;
+  const btn = $("btnInfiniteTalkProcCheck");
+  if (!btn) return;
+  btn.classList.toggle("inf-btn-loading", !!busy);
+  setButtonIconContent(btn, UI_ICONS.load, busy ? "检查中…" : "检查远程进程");
+}
+
+function setInfiniteTalkProcDetails(detailObj) {
+  const box = $("infProcDetails");
+  if (!box) return;
+  if (!detailObj) {
+    box.textContent = "";
+    box.hidden = true;
+    return;
+  }
+  box.textContent = JSON.stringify(detailObj, null, 2);
+  box.hidden = false;
+}
+
+function summarizeRemoteProcessCheck(data) {
+  if (!data || typeof data !== "object") return "远程进程检查结果无效";
+  const procs = Array.isArray(data.processes) ? data.processes : [];
+  const gpus = Array.isArray(data.gpu_overview) ? data.gpu_overview : [];
+  const gpuMsg =
+    gpus.length > 0
+      ? gpus
+          .map((g, idx) => {
+            const used = Number.isFinite(Number(g.memory_used_mib)) ? Number(g.memory_used_mib) : null;
+            const total = Number.isFinite(Number(g.memory_total_mib)) ? Number(g.memory_total_mib) : null;
+            const util = Number.isFinite(Number(g.utilization_gpu_pct))
+              ? Number(g.utilization_gpu_pct)
+              : null;
+            return (
+              "GPU" +
+              idx +
+              " " +
+              (g.name || "unknown") +
+              " " +
+              (used == null || total == null ? "" : used + "/" + total + "MiB") +
+              (util == null ? "" : " util=" + util + "%")
+            ).trim();
+          })
+          .join("；")
+      : "未获取到 GPU 概览";
+  if (procs.length === 0) return "未发现 InfiniteTalk 相关运行进程（" + gpuMsg + "）";
+  const tops = procs
+    .slice(0, 3)
+    .map((p) => {
+      const sec = Number.isFinite(Number(p.elapsed_sec)) ? Number(p.elapsed_sec) : 0;
+      return "PID " + p.pid + "（已运行 " + sec + "s）";
+    })
+    .join("，");
+  return "检测到 " + procs.length + " 个相关进程：" + tops + "（" + gpuMsg + "）";
+}
+
+async function checkInfiniteTalkRemoteProcesses(opts = {}) {
+  const silent = !!opts.silent;
+  if (!silent) setInfiniteTalkStatus("检查 ECS 远程进程中…", "pending");
+  setInfiniteTalkProcCheckBusy(true);
+  try {
+    const data = await api("/api/infinitetalk/remote-processes");
+    setInfiniteTalkProcDetails(data);
+    if (!silent) {
+      const type = data && data.busy ? "warn" : "success";
+      setInfiniteTalkStatus(summarizeRemoteProcessCheck(data), type);
+    }
+    return data;
+  } catch (e) {
+    if (!silent) {
+      setInfiniteTalkStatus(
+        "远程进程检查失败：" + (e && e.message ? e.message : String(e)),
+        "error"
+      );
+    }
+    throw e;
+  } finally {
+    setInfiniteTalkProcCheckBusy(false);
+  }
+}
+
 function setInfiniteTalkUploadBusy(busy) {
   infUploadBusy = !!busy;
   const btn = $("btnInfiniteTalkUploadOnly");
@@ -1082,7 +1217,234 @@ function setInfiniteTalkEcsStatus(msg, type = "pending") {
   const finalType = map.has(type) ? type : "pending";
   el.classList.add("inf-ecs-status--" + finalType);
   infEcsConnected = finalType === "success";
+  applyConfigStudioButtonIcons();
   syncInfiniteTalkRunEnabled();
+}
+
+function _normalizeEcsPowerStatusText(raw) {
+  const s = String(raw || "").trim();
+  return s || "Unknown";
+}
+
+function _ecsPowerBannerType(status) {
+  const st = _normalizeEcsPowerStatusText(status);
+  if (st === "Running") return "success";
+  if (st === "Stopped") return "error";
+  if (st === "Starting" || st === "Stopping") return "pending";
+  return "warn";
+}
+
+function setInfiniteTalkEcsPowerStatus(msg, type = "pending") {
+  const el = $("infEcsPowerStatus");
+  if (!el) return;
+  el.classList.remove(
+    "inf-ecs-status--pending",
+    "inf-ecs-status--success",
+    "inf-ecs-status--warn",
+    "inf-ecs-status--error"
+  );
+  const text = String(msg || "").trim();
+  el.textContent = text || "ECS 电源状态：未读取";
+  const map = new Set(["pending", "success", "warn", "error"]);
+  const finalType = map.has(type) ? type : "pending";
+  el.classList.add("inf-ecs-status--" + finalType);
+  syncInfiniteTalkRunEnabled();
+}
+
+function setInfiniteTalkEcsPowerBusy(busy) {
+  infEcsPowerBusy = !!busy;
+  const ids = ["btnInfiniteTalkEcsPowerRefresh", "btnInfiniteTalkEcsPowerToggle"];
+  ids.forEach((id) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.disabled = infEcsPowerBusy;
+  });
+}
+
+function clearInfiniteTalkEcsPowerPoll() {
+  if (!infEcsPowerPollTimer) return;
+  clearTimeout(infEcsPowerPollTimer);
+  infEcsPowerPollTimer = null;
+}
+
+function scheduleInfiniteTalkEcsPowerPoll() {
+  clearInfiniteTalkEcsPowerPoll();
+  infEcsPowerPollTimer = setTimeout(() => {
+    refreshInfiniteTalkEcsPowerState({ fromPoll: true }).catch(() => {});
+  }, 3000);
+}
+
+async function waitForInfiniteTalkEcsPowerStatus(targetStatus, opts = {}) {
+  const target = _normalizeEcsPowerStatusText(targetStatus);
+  if (!target || target === "Unknown") return false;
+  const timeoutMs = Number.isFinite(Number(opts.timeoutMs)) ? Number(opts.timeoutMs) : 180000;
+  const intervalMs = Number.isFinite(Number(opts.intervalMs)) ? Number(opts.intervalMs) : 3000;
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    let cur = "Unknown";
+    try {
+      const st = await api("/api/infinitetalk/ecs-power");
+      cur = _normalizeEcsPowerStatusText(st && st.status);
+      infEcsPowerStatus = cur;
+      const region = st && st.region_id ? String(st.region_id) : "-";
+      const iid = st && st.instance_id ? String(st.instance_id) : "-";
+      const type = _ecsPowerBannerType(cur);
+      setInfiniteTalkEcsPowerStatus("ECS 电源状态：" + cur + " · " + region + " · " + iid, type);
+      syncInfiniteTalkEcsPowerToggle();
+      if (cur === target) return true;
+    } catch (_) {
+      // 忽略瞬时失败，继续等待
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return _normalizeEcsPowerStatusText(infEcsPowerStatus) === target;
+}
+
+function syncInfiniteTalkEcsPowerToggle() {
+  const btn = $("btnInfiniteTalkEcsPowerToggle");
+  if (!btn) return;
+  const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+  btn.classList.remove("btn-danger");
+  if (st === "Running") {
+    setButtonIconContent(btn, UI_ICONS.x, "ECS 节省停机");
+    btn.classList.add("btn-danger");
+    btn.disabled = !!infEcsPowerBusy;
+    return;
+  }
+  if (st === "Stopped") {
+    setButtonIconContent(btn, UI_ICONS.play, "ECS 开机");
+    btn.disabled = !!infEcsPowerBusy;
+    return;
+  }
+  if (st === "Starting") {
+    setButtonIconContent(btn, UI_ICONS.refresh, "启动中…");
+    btn.disabled = true;
+    return;
+  }
+  if (st === "Stopping") {
+    setButtonIconContent(btn, UI_ICONS.refresh, "节省停机中…");
+    btn.disabled = true;
+    return;
+  }
+  setButtonIconContent(btn, UI_ICONS.refresh, "状态未知");
+  btn.disabled = true;
+}
+
+async function refreshInfiniteTalkEcsPowerState(opts = {}) {
+  const fromPoll = !!opts.fromPoll;
+  try {
+    const st = await api("/api/infinitetalk/ecs-power");
+    const status = _normalizeEcsPowerStatusText(st && st.status);
+    infEcsPowerStatus = status;
+    const region = st && st.region_id ? String(st.region_id) : "-";
+    const iid = st && st.instance_id ? String(st.instance_id) : "-";
+    const type = _ecsPowerBannerType(status);
+    setInfiniteTalkEcsPowerStatus("ECS 电源状态：" + status + " · " + region + " · " + iid, type);
+    syncInfiniteTalkEcsPowerToggle();
+    if (status === "Starting" || status === "Stopping") {
+      scheduleInfiniteTalkEcsPowerPoll();
+    } else {
+      clearInfiniteTalkEcsPowerPoll();
+    }
+  } catch (e) {
+    infEcsPowerStatus = "Unknown";
+    setInfiniteTalkEcsPowerStatus(
+      "读取 ECS 电源状态失败：" + (e && e.message ? e.message : e),
+      "error"
+    );
+    syncInfiniteTalkEcsPowerToggle();
+    if (fromPoll) {
+      scheduleInfiniteTalkEcsPowerPoll();
+    } else {
+      clearInfiniteTalkEcsPowerPoll();
+    }
+  }
+}
+
+async function startInfiniteTalkEcsPower() {
+  const yes = await showSiteConfirm("确定要执行 ECS 开机吗？", {
+    title: "确认开机",
+    okText: "确认开机",
+    cancelText: "取消",
+  });
+  if (!yes) return;
+  setInfiniteTalkEcsPowerBusy(true);
+  setInfiniteTalkEcsPowerStatus("ECS 开机中…", "pending");
+  try {
+    const res = await api("/api/infinitetalk/ecs-power/start", { method: "POST", body: "{}" });
+    const status = _normalizeEcsPowerStatusText(res && res.status);
+    infEcsPowerStatus = status;
+    setInfiniteTalkEcsPowerStatus("ECS 开机请求已发送，当前状态：" + status, "success");
+    syncInfiniteTalkEcsPowerToggle();
+    if (status === "Running") {
+      setInfiniteTalkEcsPowerStatus("ECS 已开机（Running）", "success");
+    } else {
+      scheduleInfiniteTalkEcsPowerPoll();
+      void waitForInfiniteTalkEcsPowerStatus("Running").then((ok) => {
+        if (ok) {
+          setInfiniteTalkEcsPowerStatus("ECS 已开机（Running）", "success");
+        } else {
+          setInfiniteTalkEcsPowerStatus("ECS 开机状态等待超时，请手动刷新", "warn");
+        }
+      });
+    }
+  } catch (e) {
+    setInfiniteTalkEcsPowerStatus("ECS 开机失败：" + (e && e.message ? e.message : e), "error");
+  } finally {
+    setInfiniteTalkEcsPowerBusy(false);
+  }
+}
+
+async function stopInfiniteTalkEcsPower() {
+  const yes = await showSiteConfirm("确定要执行 ECS 节省停机吗？", {
+    title: "确认节省停机",
+    okText: "确认节省停机",
+    cancelText: "取消",
+    danger: true,
+  });
+  if (!yes) return;
+  return _stopInfiniteTalkEcsPowerDirect("ECS 节省停机中…");
+}
+
+async function _stopInfiniteTalkEcsPowerDirect(pendingText = "ECS 节省停机中…") {
+  setInfiniteTalkEcsPowerBusy(true);
+  setInfiniteTalkEcsPowerStatus(pendingText, "pending");
+  try {
+    const res = await api(
+      "/api/infinitetalk/ecs-power/stop?force=false&stopped_mode=StopCharging",
+      {
+      method: "POST",
+      body: "{}",
+      }
+    );
+    const status = _normalizeEcsPowerStatusText(res && res.status);
+    infEcsPowerStatus = status;
+    setInfiniteTalkEcsPowerStatus("ECS 节省停机请求已发送，当前状态：" + status, "success");
+    syncInfiniteTalkEcsPowerToggle();
+    if (status === "Stopped") {
+      setInfiniteTalkEcsPowerStatus("ECS 已节省停机（Stopped）", "error");
+    } else {
+      scheduleInfiniteTalkEcsPowerPoll();
+      void waitForInfiniteTalkEcsPowerStatus("Stopped").then((ok) => {
+        if (ok) {
+          setInfiniteTalkEcsPowerStatus("ECS 已节省停机（Stopped）", "error");
+        } else {
+          setInfiniteTalkEcsPowerStatus("ECS 节省停机状态等待超时，请手动刷新", "warn");
+        }
+      });
+    }
+  } catch (e) {
+    setInfiniteTalkEcsPowerStatus("ECS 节省停机失败：" + (e && e.message ? e.message : e), "error");
+  } finally {
+    setInfiniteTalkEcsPowerBusy(false);
+  }
+}
+
+async function toggleInfiniteTalkEcsPower() {
+  const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
+  if (st === "Running") return stopInfiniteTalkEcsPower();
+  if (st === "Stopped") return startInfiniteTalkEcsPower();
+  await refreshInfiniteTalkEcsPowerState();
 }
 
 async function refreshInfiniteTalkEcsState() {
@@ -1096,6 +1458,7 @@ async function refreshInfiniteTalkEcsState() {
       "已连接 ECS：" + st.username + "@" + st.host + ":" + st.port + " · " + st.remote_root,
       "success"
     );
+    void refreshInfiniteTalkEcsPowerState();
   } catch (e) {
     setInfiniteTalkEcsStatus("读取 ECS 状态失败：" + (e && e.message ? e.message : e), "error");
   }
@@ -1112,6 +1475,7 @@ async function connectInfiniteTalkEcs() {
       "连接成功：" + res.username + "@" + res.host + ":" + res.port + " · " + res.remote_root,
       "success"
     );
+    void refreshInfiniteTalkEcsPowerState();
   } catch (e) {
     setInfiniteTalkEcsStatus("连接失败：" + (e && e.message ? e.message : e), "error");
   }
@@ -1125,8 +1489,10 @@ async function disconnectInfiniteTalkEcs() {
       body: "{}",
     });
     setInfiniteTalkEcsStatus("已断开 ECS（请先点击“连接 ECS”）", "warn");
+    void refreshInfiniteTalkEcsPowerState();
     setInfiniteTalkStatus("", "pending");
     infLastUploadId = null;
+    infUploadSource = "unknown";
     infLastRenderJobId = null;
     infLastResultJobId = null;
     setInfiniteTalkDownloadButton(null);
@@ -1138,6 +1504,11 @@ async function disconnectInfiniteTalkEcs() {
   }
 }
 
+async function toggleInfiniteTalkEcsConnection() {
+  if (infEcsConnected) return disconnectInfiniteTalkEcs();
+  return connectInfiniteTalkEcs();
+}
+
 function useInfiniteTalkRemoteUploadId(raw) {
   const id = String(raw || "").trim();
   if (!id) {
@@ -1145,6 +1516,7 @@ function useInfiniteTalkRemoteUploadId(raw) {
     return;
   }
   infLastUploadId = id;
+  infUploadSource = "reused";
   infLastRenderJobId = null;
   infLastResultJobId = null;
   setInfiniteTalkDownloadButton(null);
@@ -1317,6 +1689,7 @@ async function uploadInfiniteTalkAssetsOnly() {
     const remoteOk = !!(up && up.remote_uploaded);
     if (remoteOk) {
       infLastUploadId = uploadId;
+      infUploadSource = "uploaded";
       // 新一轮素材上传成功后，清理旧的渲染/下载会话，避免误用旧 job_id。
       infLastRenderJobId = null;
       infLastResultJobId = null;
@@ -1335,6 +1708,7 @@ async function uploadInfiniteTalkAssetsOnly() {
       if (inp) inp.value = uploadId;
     } else {
       infLastUploadId = null;
+      infUploadSource = "unknown";
       setInfiniteTalkUploadStatus(
         "本地上传成功，但 ECS 同步失败：" +
           (up && up.remote_error ? up.remote_error : "未知错误"),
@@ -1367,7 +1741,9 @@ async function uploadInfiniteTalkAssetsOnly() {
 }
 
 async function deleteInfiniteTalkUploadedAssets() {
-  const uploadId = infLastUploadId ? String(infLastUploadId).trim() : "";
+  const remoteInputId = String($("infRemoteUploadId")?.value || "").trim();
+  const fallbackId = infLastUploadId ? String(infLastUploadId).trim() : "";
+  const uploadId = remoteInputId || fallbackId;
   if (!uploadId) {
     alert("当前没有可删除的已上传素材");
     return;
@@ -1386,10 +1762,15 @@ async function deleteInfiniteTalkUploadedAssets() {
     const res = await api("/api/infinitetalk/upload/" + encodeURIComponent(uploadId), {
       method: "DELETE",
     });
-    infLastUploadId = null;
+    if (fallbackId === uploadId) {
+      infLastUploadId = null;
+      infUploadSource = "unknown";
+    }
     infLastRenderJobId = null;
     infLastResultJobId = null;
     setInfiniteTalkDownloadButton(null);
+    const inp = $("infRemoteUploadId");
+    if (inp && String(inp.value || "").trim() === uploadId) inp.value = "";
     setInfiniteTalkUploadStatus("已删除 upload_id=" + uploadId + " 的已上传素材", "success");
     setInfiniteTalkUploadDetails({
       upload_id: uploadId,
@@ -1411,7 +1792,7 @@ async function runInfiniteTalkRenderJob() {
   const uploadId = infLastUploadId ? String(infLastUploadId).trim() : "";
   if (!uploadId) return;
   const size = String($("infSize")?.value || "infinitetalk-480").trim();
-  const mode = String($("infMode")?.value || "clip").trim();
+  const mode = String($("infMode")?.value || "streaming").trim();
   const sampleSteps = parseInt(String($("infSampleSteps")?.value || "8"), 10);
   const frameNum = parseInt(String($("infFrameNum")?.value || "81"), 10);
   const maxFrameNum = parseInt(String($("infMaxFrames")?.value || "81"), 10);
@@ -1510,8 +1891,42 @@ async function runInfiniteTalkRenderJob() {
     }
   }
   if (!infInfiniteTalkFlowActivated()) return;
+  let procSnapshot = null;
+  try {
+    procSnapshot = await checkInfiniteTalkRemoteProcesses({ silent: true });
+  } catch (_) {
+    procSnapshot = null;
+  }
+  if (procSnapshot && procSnapshot.busy) {
+    const proceed = await showSiteConfirm(
+      "检测到 ECS 上已有 InfiniteTalk 相关进程在运行。\n\n" +
+        summarizeRemoteProcessCheck(procSnapshot) +
+        "\n\n继续提交可能导致并发抢占显存。确定继续吗？",
+      { title: "检测到远程运行中进程", okText: "仍然继续", cancelText: "取消" }
+    );
+    if (!proceed) {
+      setInfiniteTalkStatus("已取消提交：请先等待当前远程任务结束或手动清理进程", "warn");
+      return;
+    }
+  }
+  const runMsg =
+    infUploadSource === "reused"
+      ? "当前将复用 ECS 已上传目录：upload_id=" + uploadId + "\n\n确认开始 InfiniteTalk 渲染吗？"
+      : "当前将使用本次上传素材：upload_id=" + uploadId + "\n\n确认开始 InfiniteTalk 渲染吗？";
+  const runChoice = await showSiteChoice(runMsg, {
+    title: "确认开始渲染",
+    okText: "是，完成后节省停机",
+    altText: "否，仅渲染",
+    cancelText: "取消",
+    danger: true,
+  });
+  if (runChoice === "cancel") return;
+  const autoShutdownAfterDone = runChoice === "ok";
   setInfiniteTalkDownloadButton(null);
-  setInfiniteTalkStatus("提交 InfiniteTalk 渲染任务…", "pending");
+  setInfiniteTalkStatus(
+    autoShutdownAfterDone ? "提交 InfiniteTalk 渲染任务（完成后节省停机）…" : "提交 InfiniteTalk 渲染任务…",
+    "pending"
+  );
   stopRenderPoll();
   renderActiveJobId = null;
   syncRenderCancelVisibility();
@@ -1521,7 +1936,9 @@ async function runInfiniteTalkRenderJob() {
     box.hidden = false;
     setRenderLogContent(
       box,
-      "提交 InfiniteTalk 渲染任务…\nupload_id=" +
+      "提交 InfiniteTalk 渲染任务…\n素材来源=" +
+        (infUploadSource === "reused" ? "复用 ECS 已上传目录" : "本次上传") +
+        "\nupload_id=" +
         uploadId +
         "\nmode=" +
         mode +
@@ -1579,6 +1996,9 @@ async function runInfiniteTalkRenderJob() {
         if (!ok) {
           setInfiniteTalkStatus("渲染失败，请查看日志", "error");
           setInfiniteTalkDownloadButton(null);
+          if (autoShutdownAfterDone && j && Number(j.exit_code) !== 0) {
+            void _stopInfiniteTalkEcsPowerDirect("渲染失败，执行节省停机…");
+          }
           return;
         }
         const ready = !!(j && j.result_ready);
@@ -1587,6 +2007,9 @@ async function runInfiniteTalkRenderJob() {
           setInfiniteTalkPreview(jobId);
           setInfiniteTalkDownloadButton(jobId);
           setInfiniteTalkStatus("渲染完成，可直接下载", "success");
+          if (autoShutdownAfterDone) {
+            void _stopInfiniteTalkEcsPowerDirect("渲染完成，执行节省停机…");
+          }
         } else {
           setInfiniteTalkStatus("任务完成，但结果文件未就绪", "warn");
           setInfiniteTalkDownloadButton(null);
@@ -1706,7 +2129,18 @@ async function api(path, opt = {}) {
   });
   if (!r.ok) {
     const t = await r.text();
-    throw new Error(t || r.statusText);
+    let msg = t || r.statusText;
+    if (t) {
+      try {
+        const o = JSON.parse(t);
+        if (o && typeof o === "object") {
+          if (typeof o.detail === "string" && o.detail.trim()) msg = o.detail.trim();
+          else if (o.detail != null) msg = String(o.detail);
+          else if (typeof o.message === "string" && o.message.trim()) msg = o.message.trim();
+        }
+      } catch (_) {}
+    }
+    throw new Error(msg || r.statusText);
   }
   const ct = r.headers.get("content-type") || "";
   if (ct.includes("application/json")) return r.json();
@@ -1721,7 +2155,18 @@ async function apiForm(path, formData, opt = {}) {
   });
   if (!r.ok) {
     const t = await r.text();
-    throw new Error(t || r.statusText);
+    let msg = t || r.statusText;
+    if (t) {
+      try {
+        const o = JSON.parse(t);
+        if (o && typeof o === "object") {
+          if (typeof o.detail === "string" && o.detail.trim()) msg = o.detail.trim();
+          else if (o.detail != null) msg = String(o.detail);
+          else if (typeof o.message === "string" && o.message.trim()) msg = o.message.trim();
+        }
+      } catch (_) {}
+    }
+    throw new Error(msg || r.statusText);
   }
   const ct = r.headers.get("content-type") || "";
   if (ct.includes("application/json")) return r.json();
@@ -6167,6 +6612,12 @@ function init() {
       runInfiniteTalkRenderJob().catch((e) => alert(e.message || e))
     );
   }
+  const btnInfProcCheck = $("btnInfiniteTalkProcCheck");
+  if (btnInfProcCheck) {
+    btnInfProcCheck.addEventListener("click", () =>
+      checkInfiniteTalkRemoteProcesses().catch((e) => alert(e.message || e))
+    );
+  }
   const btnInfUploadOnly = $("btnInfiniteTalkUploadOnly");
   if (btnInfUploadOnly) {
     btnInfUploadOnly.addEventListener("click", () =>
@@ -6187,26 +6638,38 @@ function init() {
       useInfiniteTalkRemoteUploadId(picked);
     });
   }
+  const inpInfRemoteUploadId = $("infRemoteUploadId");
+  if (inpInfRemoteUploadId) {
+    inpInfRemoteUploadId.addEventListener("input", () => syncInfiniteTalkRunEnabled());
+  }
   const btnInfDownload = $("btnInfiniteTalkDownload");
   if (btnInfDownload) {
     btnInfDownload.addEventListener("click", () =>
       downloadInfiniteTalkResult().catch((e) => alert(e.message || e))
     );
   }
-  const btnInfEcsLogin = $("btnInfiniteTalkEcsLogin");
-  if (btnInfEcsLogin) {
-    btnInfEcsLogin.addEventListener("click", () =>
-      connectInfiniteTalkEcs().catch((e) => alert(e.message || e))
+  const btnInfEcsToggle = $("btnInfiniteTalkEcsToggle");
+  if (btnInfEcsToggle) {
+    btnInfEcsToggle.addEventListener("click", () =>
+      toggleInfiniteTalkEcsConnection().catch((e) => alert(e.message || e))
     );
   }
-  const btnInfEcsLogout = $("btnInfiniteTalkEcsLogout");
-  if (btnInfEcsLogout) {
-    btnInfEcsLogout.addEventListener("click", () =>
-      disconnectInfiniteTalkEcs().catch((e) => alert(e.message || e))
+  const btnInfEcsPowerRefresh = $("btnInfiniteTalkEcsPowerRefresh");
+  if (btnInfEcsPowerRefresh) {
+    btnInfEcsPowerRefresh.addEventListener("click", () =>
+      refreshInfiniteTalkEcsPowerState().catch((e) => alert(e.message || e))
+    );
+  }
+  const btnInfEcsPowerToggle = $("btnInfiniteTalkEcsPowerToggle");
+  if (btnInfEcsPowerToggle) {
+    btnInfEcsPowerToggle.addEventListener("click", () =>
+      toggleInfiniteTalkEcsPower().catch((e) => alert(e.message || e))
     );
   }
   syncInfiniteTalkRunEnabled();
   void refreshInfiniteTalkEcsState();
+  void refreshInfiniteTalkEcsPowerState();
+  syncInfiniteTalkEcsPowerToggle();
   wireInfiniteTalkPickers();
   installWorkspaceBrowseDialog();
   wireMaterialBasePickButtons();

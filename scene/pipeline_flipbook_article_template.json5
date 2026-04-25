@@ -1,0 +1,317 @@
+{
+  "output_name": "2026-04-24/flipbook_article/video.mp4",
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "minimax": {
+    "model": "speech-2.8-hd",
+    "speed": 1.06,
+    "emotion": "calm",
+    "cache": {
+      "enabled": true,
+      "dir": "voice/_cache"
+    }
+  },
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 48,
+    "margin_v": 20,
+    "side_margin": 96,
+    "italic": true,
+    "strip_punctuation": true,
+    "min_display_units": 8
+  },
+  "disclaimer": {
+    "enabled": true,
+    "text": "内容基于公开信息整理，仅供学习交流。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1.0
+  },
+  "scene_transition": {
+    "crossfade_seconds": 0.5,
+    "inter_scene_gap_seconds": 0.12
+  },
+  "render": {
+    "workers": 2,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    },
+    "audio_tracks": {
+      "enabled": true,
+      "sidecar_format": "wav",
+      "sidecar_scope": "narration_only",
+      "mux_multi_track": false,
+      "export_sidecars": true
+    }
+  },
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    "first_frame": true,
+    "last_frame": true,
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  "bgm": {
+    "enabled": true,
+    "global": {
+      "path": "audio/ambience/mixkit-natural-ambience-with-flowing-water-and-birds-61.wav",
+      "gain_db": -10,
+      "boost_db": 0,
+      "loop": true,
+      "fade_in_sec": 0.6,
+      "fade_out_sec": 0.8
+    },
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.03,
+      "ratio": 8.0,
+      "attack_ms": 20,
+      "release_ms": 280,
+      "makeup": 1.0,
+      "knee": 2.828
+    },
+    "segment_crossfade_sec": 0
+  },
+  "background": {
+    "enabled": true,
+    "color": "#081018",
+    "media": "brand/scene_loading.mp4",
+    "media_playback_speed": 0.3
+  },
+  "default_assets": {
+    "mute_video": true,
+    "motion": "static"
+  },
+  "hotwords_defaults": {
+    "timing_mode": "spoken_text",
+    "layout": "bottom_stack_center",
+    "font_size": 46,
+    "uniform_font_size": 46,
+    "paper_slip": true,
+    "paper_fill_alpha": 0.2,
+    "ink_color": "#FFFFFF",
+    "paper_rotation_deg_max": 11,
+    "enter_preset": "paste",
+    "enter_duration_sec": 0.26,
+    "duration_sec": 0.82,
+    "bottom_stack_margin_px": 80,
+    "stack_gap_px": 12,
+    "stack_vertical_transition_sec": 0.48,
+    "media_fill_canvas": true,
+    "randomize_visual": true,
+    "random_font_size_min": 40,
+    "random_font_size_max": 54,
+    "sfx": "click/mixkit-classic-click-1117.wav",
+    "sfx_gain_db": -14,
+    "sfx_max_duration_sec": 0.32
+  },
+  "scene_title_defaults": {
+    "speak_before_body": true,
+    "hold_assets_until_body": true,
+    "pause_after_title_sec": 0.22,
+    "pause_before_body_extra_sec": 0.28,
+    "typewriter": true,
+    "typewriter_anim_fraction": 0.46,
+    "typewriter_step_sec": 0.085,
+    "typewriter_center": true,
+    "start": 0,
+    "end": 10,
+    "font_size": 68,
+    "font_color": "white",
+    "border_w": 3,
+    "box": true,
+    "sfx_typewriter_boost_db": 30,
+    "sfx": "click/mixkit-typewriter-soft-click-1125.wav",
+    "sfx_start_sec": 0,
+    "sfx_gain_db": -3
+  },
+  "scenes": [
+    {
+      "text": "想象一下：你打开浏览器，没有代码、没有 HTML、没有 CSS 布局引擎。屏幕上每一帧画面，都是 AI 模型实时生成的像素视频流。它能瞬间理解你的意图，动态重塑整个界面——从巴黎旅行规划到复杂数据可视化，全是手绘级插图般生动，还能随点击无缝变形、交互。满满的科幻降临既视感！这就是 Zain Shah（前 OpenAI、YC 校友）和团队刚刚发布的 Flipbook 原型。",
+      "assets": {
+        "image": "material/flipbook/article/01_wechat.mp4",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.14,
+      "hotwords": [
+        { "text": "Flipbook", "subtitle_match": "Flipbook" },
+        { "text": "前 OpenAI", "subtitle_match": "前 OpenAI" },
+        { "text": "像素视频流", "subtitle_match": "像素视频流" },
+        { "text": "动态重塑", "subtitle_match": "动态重塑整个界面" }
+      ],
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "use_video_audio": true,
+        "fit_mode": "stretch",
+        "fade_seconds": 0.45,
+        "subtitle": "欢迎大家来到我的频道，我是六郎~",
+        "mix_tts_with_video_audio": true,
+        "mix_tts_gain_db": 7,
+        "mix_video_gain_db": -6
+      }
+    },
+    {
+      "scene_title": {
+        "text": "我们一起来看看，传统 Web 开发范式是如何被彻底击穿的"
+      },
+      "text": "现在的网页阅读，“是由僵硬的代码和规则生成的，这使得传达复杂而详尽的想法变得困难。”而 Flipbook 摒弃了这一点，它的理念是：一图胜千言。你落到的每一个“页面”都是一张图像。奇妙之处在于，点击图像中的任何一个角落，你都会得到一张新的图像，可以继续对该事物进行更深入的探索。你所看到的内容都不包含任何 HTML、代码、特定的链接或字段。整个网络仅仅是显示在你屏幕上的生成像素，甚至连文字也都是图片中的像素构成。真正的翻书页一样的体验。",
+      "assets": {
+        "image": "material/flipbook/article/02_wechat.mp4",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.16,
+      "hotwords": [
+        { "text": "一图胜千言", "subtitle_match": "一图胜千言" },
+        { "text": "每一个页面都是一张图像", "subtitle_match": "每一个“页面”都是一张图像" },
+        { "text": "不包含任何 HTML", "subtitle_match": "不包含任何 HTML" },
+        { "text": "生成像素", "subtitle_match": "生成像素" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "接着我们看看，AI 原生浏览的体验到底有多强"
+      },
+      "text": "我立刻去体验来一把，的确有一种“无限探索式阅读”的感觉。例如：今天Qwen3.6-27B 模型发布了，之前总要仔细看下各项基准评分的对比，现在我直接交给 Flipbook 帮我解读了。我点击了业界现在非常关注的“SWE-bench Verified”，片刻后，它就像一个放大镜工具一样，帮我生成了更为具体对比数字和分析。我继续点击强相关的 Agentic Flow，它就给出了可视觉化的Loop图。这种自带强烈探索感的交互方式前所未有。",
+      "assets": {
+        "image": "material/flipbook/article/03_wechat.mp4",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.18,
+      "hotwords": [
+        { "text": "无限探索式阅读", "subtitle_match": "无限探索式阅读" },
+        { "text": "SWE-bench Verified", "subtitle_match": "SWE-bench Verified" },
+        { "text": "Agentic Flow", "subtitle_match": "Agentic Flow" },
+        { "text": "可视觉化的Loop图", "subtitle_match": "可视觉化的Loop图" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "再来看看，更绝的玩法来了"
+      },
+      "text": "没有图片，怎么办？你可以直接在url输入prompt。比如我，帮我做一张樱木花道灌篮动作的拆解图！而且，别忘了，其实上面的每一帧画面都有更高阶的“实时视频流”的版本，只怪我的网速不够，不然可以可以直接樱木花道灌篮的慢动作了。可想而知，未来的产品原型也将从“画 Wireframe”变成“直接 prompt 生成可交互视频界面”。而低代码/无代码，也将进化成“零代码 AI 原生界面”。",
+      "assets": {
+        "image": "material/flipbook/article/04_wechat.jpg",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.16,
+      "hotwords": [
+        { "text": "url输入prompt", "subtitle_match": "url输入prompt" },
+        { "text": "实时视频流", "subtitle_match": "实时视频流" },
+        { "text": "Wireframe", "subtitle_match": "Wireframe" },
+        { "text": "零代码 AI 原生界面", "subtitle_match": "零代码 AI 原生界面" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "我们再看看，这个无限视觉的 AI 原生浏览器有多震撼"
+      },
+      "text": "Zain 在 X 上特别提到了实时视频的进化技术：优化版的 LTXStudio 视频模型。“为了让这些图片栩栩如生地活过来，为了让这些图像栩栩如生，我对 @LTXStudio 的视频模型进行了大幅优化。它能直接以 24fps 的速度向用户的屏幕流式传输 1080p 视频，通过 WebSocket 直接连接到 @modal_labs 的无服务器 GPU 基础设施。”现在看起来，这个 Flipbook 既像 AI 原生浏览器，又像 AI 原生播放器。",
+      "assets": {
+        "image": "material/flipbook/article/05_wechat.jpg",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.20,
+      "hotwords": [
+        { "text": "LTXStudio", "subtitle_match": "LTXStudio" },
+        { "text": "24fps", "subtitle_match": "24fps" },
+        { "text": "1080p 视频", "subtitle_match": "1080p 视频" },
+        { "text": "无服务器 GPU", "subtitle_match": "无服务器 GPU" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "接下来看看 Flipbook 背后绕不开的现实问题：烧钱"
+      },
+      "text": "But，如此前瞻的技术体验，想要继续 Scaling 普及到每一个人，还是有不小的难度的。主要还是算力成本问题。大家都知道，传统网页客户端渲染几乎免费，然而，Flipbook 需要服务器端持续 GPU 推理。带宽和成本的瓶颈（视频流 vs 文本流的 50-150x 差距）需要解决。但这块问题并非无解。如果按照黄仁勋、a16z等业内人士或机构的说法，推理算力的成本每年都会下降至原来的20%，甚至10%，此外开源模型的本地化（FP8 量化）节奏也在加速。",
+      "assets": {
+        "image": "material/flipbook/article/06_wechat.jpg",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.22,
+      "hotwords": [
+        { "text": "服务器端持续 GPU 推理", "subtitle_match": "服务器端持续 GPU 推理" },
+        { "text": "视频流 vs 文本流", "subtitle_match": "视频流 vs 文本流" },
+        { "text": "50-150x", "subtitle_match": "50-150x" },
+        { "text": "FP8 量化", "subtitle_match": "FP8 量化" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "我们一起来认识一下 Flipbook 背后的团队"
+      },
+      "text": "Flipbook 背后的团队，其实是一个小型、跨界协作的“创意技术”小组，而不是传统意义上的正式公司团队。某种程度上，它甚至可以说是一个side project，是由一群热情的 maker 和技术极客在社区实验室环境中快速拼凑而成的。其中的核心人物：Zain Shah，是主导者和发起人。Zain 的履历包括：三星的创意技术专家，他负责三星未来设备、穿戴设备、AI 助手等原型开发。再之前则是 OpenAI 研究员，当然了他还是YC S13 校友。",
+      "assets": {
+        "image": "material/flipbook/article/07_wechat.mp4",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.18,
+      "hotwords": [
+        { "text": "side project", "subtitle_match": "side project" },
+        { "text": "maker 和技术极客", "subtitle_match": "maker 和技术极客" },
+        { "text": "Zain Shah", "subtitle_match": "Zain Shah" },
+        { "text": "OpenAI 研究员", "subtitle_match": "OpenAI 研究员" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "最后我们聊聊，HTML 离退隐江湖是否真的不远了"
+      },
+      "text": "当然，正如前文所说，Flipbook 目前还是原型阶段，主要用于“视觉化解释”，实际速度还有优化空间。但它清晰指向未来：当 AI 模型够快、够聪明，界面将像现实世界一样丰富、即时、个性化。可以想象，我的网站终将革掉“填色块的网页”的形态，化身成“为每一个人量身生成的视觉宇宙”。总之，HTML 距离退隐江湖，已经不远了！可以肯定的是，这波 AI 界面革命，才刚刚开始。",
+      "assets": {
+        "image": "material/flipbook/article/08_wechat.mp4",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.24,
+      "hotwords": [
+        { "text": "视觉化解释", "subtitle_match": "视觉化解释" },
+        { "text": "即时、个性化", "subtitle_match": "即时、个性化" },
+        { "text": "视觉宇宙", "subtitle_match": "视觉宇宙" },
+        { "text": "HTML 距离退隐江湖", "subtitle_match": "HTML 距离退隐江湖" }
+      ]
+    },
+    {
+      "scene_title": {
+        "text": "感谢观看，我们下期再见"
+      },
+      "text": "感谢大家观看这期视频。如果你也关注 AI 原生交互和下一代网页形态，欢迎点赞、关注并留言交流，我会持续更新相关内容，我们下期再见。",
+      "assets": {
+        "image": "brand/poster.png",
+        "mute_video": true,
+        "motion": "static"
+      },
+      "gap_after_sec": 0.32,
+      "hotwords": [
+        { "text": "感谢大家观看", "subtitle_match": "感谢大家观看" },
+        { "text": "点赞、关注", "subtitle_match": "点赞、关注" },
+        { "text": "留言交流", "subtitle_match": "留言交流" },
+        { "text": "下期再见", "subtitle_match": "下期再见" }
+      ]
+    }
+  ]
+}

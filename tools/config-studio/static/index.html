@@ -197,11 +197,19 @@
               </summary>
               <div class="inf-group-body">
               <fieldset class="hw-fs inf-fs">
+                <legend>ECS 开机 / 节省停机</legend>
+                <p class="hint">电源控制参数读取自 <code>tools/config-studio/ecs.env</code>（需配置 <code>ALIBABA_ACCESS_KEY_*</code> 与实例信息）。</p>
+                <div class="preview-render-btns inf-ecs-power-actions">
+                  <button type="button" id="btnInfiniteTalkEcsPowerRefresh" class="btn-mini">刷新状态</button>
+                  <button type="button" id="btnInfiniteTalkEcsPowerToggle" class="btn-mini">ECS 开机</button>
+                </div>
+                <p id="infEcsPowerStatus" class="hint inf-ecs-status inf-ecs-status--pending" aria-live="polite">ECS 电源状态：未读取</p>
+              </fieldset>
+              <fieldset class="hw-fs inf-fs">
                 <legend>ECS 登录与连接</legend>
                 <p class="hint">连接参数读取自 <code>tools/config-studio/ecs.env</code>（至少需 <code>IP</code> 与 <code>PSW</code>）。</p>
                 <div class="preview-render-btns inf-ecs-actions">
-                  <button type="button" id="btnInfiniteTalkEcsLogin" class="btn-mini">连接 ECS</button>
-                  <button type="button" id="btnInfiniteTalkEcsLogout" class="btn-mini btn-danger">断开 ECS</button>
+                  <button type="button" id="btnInfiniteTalkEcsToggle" class="btn-mini">登录 ECS</button>
                 </div>
                 <p id="infEcsStatus" class="hint inf-ecs-status" aria-live="polite">未连接 ECS（请先点击“连接 ECS”）</p>
               </fieldset>
@@ -253,8 +261,8 @@
                 <div class="row">
                   <label class="grow"><span class="inf-label-title">模式（生成方式）<span class="inf-help" title="streaming 适合长视频连续生成；clip 只生成单段。">?</span></span>
                     <select id="infMode">
-                      <option value="streaming">streaming（长视频）</option>
-                      <option value="clip" selected>clip（单段）</option>
+                      <option value="streaming" selected>streaming（长视频）</option>
+                      <option value="clip">clip（单段）</option>
                     </select>
                   </label>
                   <label class="grow"><span class="inf-label-title">分辨率（输出清晰度）<span class="inf-help" title="480 更省显存更快；720 清晰度更高但更慢、占显存更多。">?</span></span>
@@ -361,6 +369,7 @@
               ></p>
               <div class="preview-render-btns inf-main-actions">
                 <button type="button" id="btnInfiniteTalkRun" class="btn-mini">开始渲染（InfiniteTalk）</button>
+                <button type="button" id="btnInfiniteTalkProcCheck" class="btn-mini">检查远程进程</button>
                 <button
                   type="button"
                   id="btnInfiniteTalkDownload"
@@ -369,6 +378,7 @@
                   disabled
                 >下载 InfiniteTalk 成片</button>
               </div>
+              <pre id="infProcDetails" class="log inf-upload-details" hidden></pre>
               </div>
             </details>
           </div>

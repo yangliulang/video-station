@@ -1938,7 +1938,16 @@ details.inf-group-details:not([open]) .inf-group-caret {
   display: flex;
   gap: 0.6rem;
 }
+.inf-ecs-power-actions {
+  display: flex;
+  gap: 0.6rem;
+}
 .inf-ecs-actions > button {
+  flex: 1 1 0;
+  width: 0;
+  justify-content: center;
+}
+.inf-ecs-power-actions > button {
   flex: 1 1 0;
   width: 0;
   justify-content: center;
@@ -2574,4 +2583,7 @@ button.btn-danger:hover {
   margin-top: 0.9rem;
   padding-top: 0.8rem;
   border-top: 1px solid #30363d;
+}
+.cs-modal-actions > button[hidden] {
+  display: none !important;
 }

@@ -40,6 +40,7 @@ MAX_DIFF_LINES = 4500
 DEV_RELOAD_EXTS = {".py", ".js", ".css", ".html", ".svg"}
 INF_INITETALK_UPLOAD_ROOT = HERE / ".runtime" / "infinitetalk_uploads"
 INF_RESULT_CACHE_ROOT = HERE / ".runtime" / "infinitetalk_results"
+INF_JOB_CACHE_ROOT = HERE / ".runtime" / "infinitetalk_jobs"
 INF_ECS_ENV_PATH = HERE / "ecs.env"
 INF_AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg"}
 # InfiniteTalk：参考素材可为图片（I2V）或视频（V2V）；统一保存为 face.<ext> 并在 input.json 里作为 cond_video。
@@ -230,6 +231,61 @@ _jobs_lock = threading.Lock()
 _job_procs: dict[str, subprocess.Popen] = {}
 _inf_ecs_cfg: dict[str, Any] | None = None
 _inf_ecs_lock = threading.Lock()
+
+
+def _safe_job_key(job_id: str) -> str:
+    s = str(job_id or "").strip()
+    if not s:
+        return "unknown"
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", s)[:180] or "unknown"
+
+
+def _inf_job_meta_path(job_id: str) -> Path:
+    return INF_JOB_CACHE_ROOT / (_safe_job_key(job_id) + ".json")
+
+
+def _inf_job_log_path(job_id: str) -> Path:
+    return INF_JOB_CACHE_ROOT / (_safe_job_key(job_id) + ".log")
+
+
+def _write_inf_job_meta(job_id: str, payload: dict[str, Any]) -> None:
+    INF_JOB_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    p = _inf_job_meta_path(job_id)
+    p.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _append_inf_job_log(job_id: str, line: str) -> None:
+    INF_JOB_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    p = _inf_job_log_path(job_id)
+    with p.open("a", encoding="utf-8") as wf:
+        wf.write(line.rstrip("\n") + "\n")
+
+
+def _read_inf_job_meta(job_id: str) -> dict[str, Any] | None:
+    p = _inf_job_meta_path(job_id)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _read_inf_job_log_lines(job_id: str, max_lines: int = 8000) -> list[str]:
+    p = _inf_job_log_path(job_id)
+    if not p.is_file():
+        return []
+    try:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return []
+    if len(lines) > max_lines:
+        return lines[-max_lines:]
+    return lines
 
 
 def _iter_dev_reload_watch_files() -> list[Path]:
@@ -769,6 +825,125 @@ def infinitetalk_remote_uploads() -> dict[str, Any]:
             pass
 
 
+@app.get("/api/infinitetalk/remote-processes")
+def infinitetalk_remote_processes() -> dict[str, Any]:
+    """检查 ECS 上 InfiniteTalk 相关进程与 GPU 占用，供前端渲染前预检。"""
+    ecs_cfg = _resolve_ecs_cfg_for_ssh()
+    if not ecs_cfg:
+        raise HTTPException(status_code=400, detail="请先连接 ECS，或补全 ecs.env 后重试")
+
+    client = None
+    try:
+        client = _open_inf_ecs_client(ecs_cfg)
+        rc_gpu, out_gpu, _ = _inf_ssh_exec_text(
+            client,
+            "nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits",
+            timeout_sec=20,
+        )
+        rc_apps, out_apps, _ = _inf_ssh_exec_text(
+            client,
+            "nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv,noheader,nounits",
+            timeout_sec=20,
+        )
+        rc_ps, out_ps, err_ps = _inf_ssh_exec_text(
+            client,
+            "ps -eo pid,ppid,etimes,%cpu,%mem,cmd --no-headers -ww | "
+            "awk '/generate_infinitetalk.py|multitalk\\/bin\\/python/ && $0 !~ /awk/ {print}'",
+            timeout_sec=20,
+        )
+
+        gpu_overview: list[dict[str, Any]] = []
+        if rc_gpu == 0:
+            for ln in out_gpu.splitlines():
+                s = ln.strip()
+                if not s:
+                    continue
+                parts = [x.strip() for x in s.split(",")]
+                if len(parts) < 4:
+                    continue
+                try:
+                    gpu_overview.append(
+                        {
+                            "name": parts[0],
+                            "memory_total_mib": int(parts[1]),
+                            "memory_used_mib": int(parts[2]),
+                            "utilization_gpu_pct": int(parts[3]),
+                        }
+                    )
+                except ValueError:
+                    continue
+
+        gpu_processes: list[dict[str, Any]] = []
+        if rc_apps == 0:
+            for ln in out_apps.splitlines():
+                s = ln.strip()
+                if not s:
+                    continue
+                parts = [x.strip() for x in s.split(",")]
+                if len(parts) < 3:
+                    continue
+                pid_raw = parts[0]
+                mem_raw = parts[2].split()[0]
+                try:
+                    pid = int(pid_raw)
+                except ValueError:
+                    continue
+                mem_mib: int | None = None
+                try:
+                    mem_mib = int(mem_raw)
+                except ValueError:
+                    mem_mib = None
+                gpu_processes.append(
+                    {
+                        "pid": pid,
+                        "process_name": parts[1],
+                        "used_gpu_memory_mib": mem_mib,
+                    }
+                )
+
+        proc_rows: list[dict[str, Any]] = []
+        if rc_ps == 0:
+            for ln in out_ps.splitlines():
+                s = ln.rstrip()
+                if not s:
+                    continue
+                cols = s.split(None, 5)
+                if len(cols) < 6:
+                    continue
+                pid_s, ppid_s, et_s, cpu_s, mem_s, cmd = cols
+                try:
+                    proc_rows.append(
+                        {
+                            "pid": int(pid_s),
+                            "ppid": int(ppid_s),
+                            "elapsed_sec": int(et_s),
+                            "cpu_pct": float(cpu_s),
+                            "mem_pct": float(mem_s),
+                            "cmd": cmd,
+                        }
+                    )
+                except ValueError:
+                    continue
+
+        return {
+            "ok": True,
+            "gpu_overview": gpu_overview,
+            "gpu_processes": gpu_processes,
+            "processes": proc_rows,
+            "running_count": len(proc_rows),
+            "busy": len(proc_rows) > 0,
+            "ps_error": "" if rc_ps == 0 else err_ps.strip(),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取 ECS 远程进程失败：{e}") from e
+    finally:
+        try:
+            if client:
+                client.close()
+        except Exception:
+            pass
+
+
 @app.delete("/api/infinitetalk/ecs-login")
 def infinitetalk_ecs_logout() -> dict[str, Any]:
     with _inf_ecs_lock:
@@ -1270,19 +1445,34 @@ def _resolve_inf_upload_local_optional(upload_id: str) -> Path | None:
     return d if d.is_dir() else None
 
 
+def _read_inf_ecs_env_kv() -> dict[str, str]:
+    data: dict[str, str] = {}
+    if not INF_ECS_ENV_PATH.is_file():
+        return data
+    for raw in INF_ECS_ENV_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.lower().startswith("export "):
+            line = line[7:].strip()
+            if not line or "=" not in line:
+                continue
+        k, v = line.split("=", 1)
+        key = k.strip().upper()
+        val = v.strip()
+        if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+            val = val[1:-1]
+        data[key] = val
+    return data
+
+
 def _load_inf_ecs_env_cfg() -> dict[str, Any]:
     if not INF_ECS_ENV_PATH.is_file():
         raise HTTPException(
             status_code=400,
             detail=f"未找到 ECS 配置文件：{INF_ECS_ENV_PATH}",
         )
-    data: dict[str, str] = {}
-    for raw in INF_ECS_ENV_PATH.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        data[k.strip().upper()] = v.strip()
+    data = _read_inf_ecs_env_kv()
     host = data.get("IP", "").strip()
     password = data.get("PSW", "").strip()
     if not host or not password:
@@ -1303,6 +1493,13 @@ def _load_inf_ecs_env_cfg() -> dict[str, Any]:
         or "$HOME/miniconda3/etc/profile.d/conda.sh"
     )
     remote_conda_env = data.get("REMOTE_CONDA_ENV", "multitalk").strip() or "multitalk"
+    alibaba_access_key_id = data.get("ALIBABA_ACCESS_KEY_ID", "").strip()
+    alibaba_access_key_secret = data.get("ALIBABA_ACCESS_KEY_SECRET", "").strip()
+    alibaba_region_id = data.get("ALIBABA_REGION_ID", "").strip()
+    alibaba_instance_id = data.get("ALIBABA_INSTANCE_ID", "").strip()
+    feishu_id = data.get("FEISHU_ID", "").strip()
+    openclaw_profile = data.get("OPENCLAW_PROFILE", "").strip()
+    openclaw_feishu_account = data.get("OPENCLAW_FEISHU_ACCOUNT", "").strip()
     return {
         "host": host,
         "port": port,
@@ -1313,6 +1510,13 @@ def _load_inf_ecs_env_cfg() -> dict[str, Any]:
         "remote_python": remote_python,
         "remote_conda_init": remote_conda_init,
         "remote_conda_env": remote_conda_env,
+        "alibaba_access_key_id": alibaba_access_key_id,
+        "alibaba_access_key_secret": alibaba_access_key_secret,
+        "alibaba_region_id": alibaba_region_id,
+        "alibaba_instance_id": alibaba_instance_id,
+        "feishu_id": feishu_id,
+        "openclaw_profile": openclaw_profile,
+        "openclaw_feishu_account": openclaw_feishu_account,
     }
 
 
@@ -1327,6 +1531,192 @@ def _resolve_ecs_cfg_for_ssh() -> dict[str, Any] | None:
         return dict(_load_inf_ecs_env_cfg())
     except HTTPException:
         return None
+
+
+def _resolve_ecs_cfg_for_power() -> dict[str, Any]:
+    with _inf_ecs_lock:
+        if _inf_ecs_cfg:
+            cfg = dict(_inf_ecs_cfg)
+            ak = str(cfg.get("alibaba_access_key_id") or "").strip()
+            sk = str(cfg.get("alibaba_access_key_secret") or "").strip()
+            rg = str(cfg.get("alibaba_region_id") or "").strip()
+            iid = str(cfg.get("alibaba_instance_id") or "").strip()
+            if ak and sk and rg and iid:
+                return cfg
+    cfg = dict(_load_inf_ecs_env_cfg())
+    ak = str(cfg.get("alibaba_access_key_id") or "").strip()
+    sk = str(cfg.get("alibaba_access_key_secret") or "").strip()
+    rg = str(cfg.get("alibaba_region_id") or "").strip()
+    iid = str(cfg.get("alibaba_instance_id") or "").strip()
+    if not (ak and sk and rg and iid):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "ecs.env 缺少 ECS 开关机必填项：ALIBABA_ACCESS_KEY_ID、"
+                "ALIBABA_ACCESS_KEY_SECRET、ALIBABA_REGION_ID、ALIBABA_INSTANCE_ID"
+            ),
+        )
+    return cfg
+
+
+def _open_aliyun_ecs_client(cfg: dict[str, Any]):
+    try:
+        from aliyunsdkcore.client import AcsClient  # type: ignore
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "缺少阿里云 ECS SDK，请先安装："
+                "pip install aliyun-python-sdk-core aliyun-python-sdk-ecs"
+            ),
+        ) from e
+    return AcsClient(
+        str(cfg.get("alibaba_access_key_id") or "").strip(),
+        str(cfg.get("alibaba_access_key_secret") or "").strip(),
+        str(cfg.get("alibaba_region_id") or "").strip(),
+    )
+
+
+def _aliyun_describe_instance_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    try:
+        from aliyunsdkecs.request.v20140526.DescribeInstanceStatusRequest import (  # type: ignore
+            DescribeInstanceStatusRequest,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "缺少阿里云 ECS SDK，请先安装："
+                "pip install aliyun-python-sdk-core aliyun-python-sdk-ecs"
+            ),
+        ) from e
+    client = _open_aliyun_ecs_client(cfg)
+    req = DescribeInstanceStatusRequest()
+    req.set_accept_format("json")
+    iid = str(cfg.get("alibaba_instance_id") or "").strip()
+    # aliyun-python-sdk-ecs: DescribeInstanceStatus 使用 InstanceIds（JSON 数组字符串）
+    req.add_query_param("InstanceIds", json.dumps([iid], ensure_ascii=False))
+    raw = client.do_action_with_exception(req)
+    if isinstance(raw, bytes):
+        raw_text = raw.decode("utf-8", errors="replace")
+    else:
+        raw_text = str(raw or "")
+    data = json.loads(raw_text)
+    statuses = (
+        data.get("InstanceStatuses", {})
+        .get("InstanceStatus", [])
+        if isinstance(data, dict)
+        else []
+    )
+    status = "Unknown"
+    if isinstance(statuses, list) and statuses:
+        first = statuses[0] if isinstance(statuses[0], dict) else {}
+        status = str(first.get("Status") or "Unknown")
+    return {
+        "configured": True,
+        "region_id": str(cfg.get("alibaba_region_id") or "").strip(),
+        "instance_id": str(cfg.get("alibaba_instance_id") or "").strip(),
+        "status": status,
+    }
+
+
+@app.get("/api/infinitetalk/ecs-power")
+def infinitetalk_ecs_power_state() -> dict[str, Any]:
+    cfg = _resolve_ecs_cfg_for_power()
+    try:
+        return _aliyun_describe_instance_status(cfg)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取 ECS 电源状态失败：{e}") from e
+
+
+@app.post("/api/infinitetalk/ecs-power/start")
+def infinitetalk_ecs_power_start() -> dict[str, Any]:
+    cfg = _resolve_ecs_cfg_for_power()
+    try:
+        from aliyunsdkecs.request.v20140526.StartInstanceRequest import (  # type: ignore
+            StartInstanceRequest,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "缺少阿里云 ECS SDK，请先安装："
+                "pip install aliyun-python-sdk-core aliyun-python-sdk-ecs"
+            ),
+        ) from e
+    try:
+        client = _open_aliyun_ecs_client(cfg)
+        req = StartInstanceRequest()
+        req.set_accept_format("json")
+        req.set_InstanceId(str(cfg.get("alibaba_instance_id") or "").strip())
+        client.do_action_with_exception(req)
+        st = _aliyun_describe_instance_status(cfg)
+        st["ok"] = True
+        st["action"] = "start"
+        return st
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ECS 开机失败：{e}") from e
+
+
+@app.post("/api/infinitetalk/ecs-power/stop")
+def infinitetalk_ecs_power_stop(
+    force: bool = Query(False, description="是否强制关机"),
+    stopped_mode: str = Query(
+        "StopCharging",
+        description="停机模式：StopCharging（节省停机）或 KeepCharging（普通停机）",
+    ),
+) -> dict[str, Any]:
+    cfg = _resolve_ecs_cfg_for_power()
+    try:
+        from aliyunsdkecs.request.v20140526.StopInstanceRequest import (  # type: ignore
+            StopInstanceRequest,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "缺少阿里云 ECS SDK，请先安装："
+                "pip install aliyun-python-sdk-core aliyun-python-sdk-ecs"
+            ),
+        ) from e
+    try:
+        client = _open_aliyun_ecs_client(cfg)
+        req = StopInstanceRequest()
+        req.set_accept_format("json")
+        req.set_InstanceId(str(cfg.get("alibaba_instance_id") or "").strip())
+        mode_raw = str(stopped_mode or "StopCharging").strip()
+        mode_lc = mode_raw.lower()
+        if mode_lc in {"stopcharging", "saving", "economy", "eco"}:
+            mode = "StopCharging"
+        elif mode_lc in {"keepcharging", "normal", "standard"}:
+            mode = "KeepCharging"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="stopped_mode 仅支持 StopCharging 或 KeepCharging",
+            )
+        if hasattr(req, "set_StoppedMode"):
+            req.set_StoppedMode(mode)
+        else:
+            # 兼容旧版 aliyun SDK：直接写 query 参数
+            req.add_query_param("StoppedMode", mode)
+        if force:
+            req.set_ForceStop(True)
+        client.do_action_with_exception(req)
+        st = _aliyun_describe_instance_status(cfg)
+        st["ok"] = True
+        st["action"] = "stop"
+        st["force"] = bool(force)
+        st["stopped_mode"] = mode
+        return st
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ECS 关机失败：{e}") from e
 
 
 def _inf_remote_base_dir(remote_root: str) -> str:
@@ -1510,6 +1900,19 @@ def _open_inf_ecs_client(cfg: dict[str, Any]):
     return c
 
 
+def _inf_ssh_exec_text(client, cmd: str, timeout_sec: int = 25) -> tuple[int, str, str]:
+    """在 ECS 上执行命令并返回 (exit_code, stdout, stderr)。"""
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout_sec)
+    try:
+        stdin.close()
+    except OSError:
+        pass
+    out = stdout.read().decode("utf-8", errors="replace")
+    err = stderr.read().decode("utf-8", errors="replace")
+    code = int(stdout.channel.recv_exit_status())
+    return code, out, err
+
+
 def _sftp_mkdir_p(sftp, remote_dir: str) -> None:
     parts = [p for p in remote_dir.split("/") if p]
     cur = "/"
@@ -1543,6 +1946,20 @@ def _run_infinitetalk_remote_job(
             "started_at": started_at,
             "updated_at": started_at,
         }
+    _write_inf_job_meta(
+        job_id,
+        {
+            "job_id": job_id,
+            "kind": "infinitetalk",
+            "remote": True,
+            "status": "running",
+            "exit_code": None,
+            "result_path": str(result_local),
+            "result_name": result_local.name,
+            "started_at": started_at,
+            "updated_at": started_at,
+        },
+    )
 
     def append(line: str) -> None:
         with _jobs_lock:
@@ -1552,6 +1969,10 @@ def _run_infinitetalk_remote_job(
                 _jobs[job_id]["updated_at"] = now
             if len(log) > 8000:
                 del log[:4000]
+        try:
+            _append_inf_job_log(job_id, line)
+        except Exception:
+            pass
 
     client = None
     sftp = None
@@ -1772,6 +2193,7 @@ def _run_infinitetalk_remote_job(
             sftp.get(remote_result, str(result_local))
             if result_local.is_file():
                 append(f"[infinitetalk] 成片已就绪：{result_local.name}")
+                _notify_inf_render_done_via_openclaw(upload_id, result_local, append)
             else:
                 append("[infinitetalk] 远端返回成功，但本地成片未找到")
     except Exception as e:
@@ -1800,6 +2222,95 @@ def _run_infinitetalk_remote_job(
                     _jobs[job_id]["duration_sec"] = max(
                         0.0, round(finished_at - float(st), 3)
                     )
+            persisted = dict(_jobs.get(job_id, {})) if job_id in _jobs else None
+        if isinstance(persisted, dict):
+            persisted.update(
+                {
+                    "job_id": job_id,
+                    "kind": "infinitetalk",
+                    "remote": True,
+                    "log_lines": len(log),
+                }
+            )
+            persisted.pop("cmd", None)
+            persisted.pop("studio_debug", None)
+            try:
+                _write_inf_job_meta(job_id, persisted)
+            except Exception:
+                pass
+
+
+def _notify_inf_render_done_via_openclaw(upload_id: str, result_local: Path, append: Callable[[str], None]) -> None:
+    env_data = _read_inf_ecs_env_kv()
+    target = str(env_data.get("OPENCLAW_FEISHU_TARGET") or env_data.get("FEISHU_ID") or "").strip()
+    profile = str(env_data.get("OPENCLAW_PROFILE") or "").strip()
+    account = str(env_data.get("OPENCLAW_FEISHU_ACCOUNT") or "").strip()
+    if not target:
+        append("[infinitetalk] 未配置 OPENCLAW_FEISHU_TARGET/FEISHU_ID，跳过 OpenClaw 通知")
+        return
+    # 与既有 push 脚本对齐：飞书私聊目标优先使用 user:open_id 形式。
+    if target.startswith("ou_"):
+        target = "user:" + target
+    openclaw_bin = shutil.which("openclaw")
+    if not openclaw_bin:
+        append("[infinitetalk] 未找到 openclaw 命令，跳过通知")
+        return
+    try:
+        rel_path = result_local.resolve().relative_to(VIDEO_WORK.resolve()).as_posix()
+    except Exception:
+        rel_path = str(result_local)
+    msg = "渲染完成并落盘，成片位置位于" + rel_path + "。请及时查看"
+    cmd = [openclaw_bin]
+    if profile:
+        cmd.extend(["--profile", profile])
+    cmd.extend(
+        [
+            "message",
+            "send",
+            "--channel",
+            "feishu",
+        ]
+    )
+    if account:
+        cmd.extend(["--account", account])
+    cmd.extend(
+        [
+            "--target",
+            target,
+            "--message",
+            msg,
+        ]
+    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(VIDEO_WORK),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except Exception as e:
+        append(f"[infinitetalk] OpenClaw 通知失败：{e}")
+        return
+    if proc.returncode == 0:
+        suffix = ""
+        if profile:
+            suffix += f", profile={profile}"
+        if account:
+            suffix += f", account={account}"
+        append(f"[infinitetalk] OpenClaw 通知已发送至 {target}{suffix}")
+        return
+    detail = (proc.stdout or "").strip()
+    if len(detail) > 320:
+        detail = detail[:320] + "..."
+    append(
+        "[infinitetalk] OpenClaw 通知失败（exit="
+        + str(proc.returncode)
+        + "）："
+        + (detail or "无输出")
+    )
 
 
 def _prepare_infinitetalk_command(
@@ -2067,8 +2578,14 @@ def get_job(job_id: str) -> dict[str, Any]:
     with _jobs_lock:
         j = _jobs.get(job_id)
     if not j:
-        raise HTTPException(status_code=404, detail="任务不存在")
-    out = dict(j)
+        meta = _read_inf_job_meta(job_id)
+        if not meta:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        out = dict(meta)
+        out["log"] = _read_inf_job_log_lines(job_id)
+        out["persisted"] = True
+    else:
+        out = dict(j)
     out.pop("cmd", None)
     out.pop("studio_debug", None)
     lg = out.get("log")
@@ -2107,10 +2624,25 @@ def _cancel_render_job_impl(job_id: str) -> dict[str, Any]:
         st = j.get("started_at")
         if isinstance(st, (int, float)):
             j["duration_sec"] = max(0.0, round(now - float(st), 3))
+        should_persist = j.get("kind") == "infinitetalk"
+        persisted = dict(j)
     if proc:
         try:
             proc.terminate()
         except OSError:
+            pass
+    if should_persist:
+        persisted.update(
+            {
+                "job_id": job_id,
+                "log_lines": len(persisted.get("log") or []),
+            }
+        )
+        persisted.pop("cmd", None)
+        persisted.pop("studio_debug", None)
+        try:
+            _write_inf_job_meta(job_id, persisted)
+        except Exception:
             pass
     return {"ok": True}
 
@@ -2130,6 +2662,8 @@ def cancel_render_job_post_alias(job_id: str) -> dict[str, Any]:
 def infinitetalk_result(job_id: str):
     with _jobs_lock:
         j = _jobs.get(job_id)
+    if not j:
+        j = _read_inf_job_meta(job_id)
     if not j:
         raise HTTPException(status_code=404, detail="任务不存在")
     rp = j.get("result_path")

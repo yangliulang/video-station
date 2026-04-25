@@ -2875,6 +2875,20 @@ html[data-theme="light"] .hook-mgr-bool-cn {
 html[data-theme="light"] .hook-mgr-bool-txt > code {
   color: #0550ae;
 }
+/* hooks 管理弹窗：外层容器 hover 需保持浅色，不可回落深色 #161b22 */
+html[data-theme="light"] #hookMgrDlg #hookMgrBlockMedia > .hw-fs:hover,
+html[data-theme="light"] #hookMgrDlg #hookMgrBlockText > .hw-fs:hover {
+  border-color: #d0d7de;
+  background: #f6f8fa;
+  box-shadow: none;
+}
+html[data-theme="light"] .hook-mgr-ms-radios {
+  border-top: 1px solid #d0d7de;
+}
+html[data-theme="light"] .hook-mgr-cat-sep,
+html[data-theme="light"] .scene-bgm-cat-sep {
+  color: #8c959f;
+}
 
 html[data-theme="light"] dialog.hw-dlg {
   background: #ffffff;

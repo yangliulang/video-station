@@ -2817,7 +2817,7 @@ html[data-theme="light"] details.scene-bridge > summary,
 html[data-theme="light"] details.scene-bgm > summary {
   color: #24292f;
   background: #ffffff;
-  border-bottom-color: #d0d7de;
+  border-bottom: 1px solid #d0d7de;
 }
 html[data-theme="light"] details.scene-bgm:not([open]) > summary,
 html[data-theme="light"] details.scene-bridge:not([open]) > summary {
@@ -2845,7 +2845,23 @@ html[data-theme="light"] .scene-bgm-mod > summary,
 html[data-theme="light"] .hook-mgr-mod > summary {
   color: #57606a;
   background: #ffffff;
-  border-bottom-color: #d0d7de;
+  border-bottom: 1px solid #d0d7de;
+}
+/* BGM ①②③：summary 下方实线为 fieldset 顶边，原 #30363d 在浅色下过深 */
+html[data-theme="light"] .scene-bgm-mod > .hw-fs.scene-bgm-fs {
+  border-top: 1px solid #d0d7de;
+}
+html[data-theme="light"] details.scene-bgm .hw-fs.scene-bgm-fs legend {
+  color: #57606a;
+}
+html[data-theme="light"] label.scene-bgm-loop-lbl.scene-bgm-loop-inline {
+  color: #424a53;
+}
+html[data-theme="light"] label.scene-bgm-xf-item {
+  color: #57606a;
+}
+html[data-theme="light"] .scene-bgm-cat-sep {
+  color: #8c959f;
 }
 html[data-theme="light"] details.scene-bgm-mod:not([open]) > summary,
 html[data-theme="light"] details.hook-mgr-mod:not([open]) > summary {

@@ -2055,14 +2055,16 @@ details.inf-group-details:not([open]) .inf-group-caret {
 }
 .inf-main-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0.6rem;
   align-items: stretch;
 }
+/* 勿用 width:0 + flex:1 1 0：侧栏窄时会把「图标+长文案」压成多行；单行用 nowrap + 按内容最小宽 */
 .inf-main-actions > button {
-  flex: 1 1 0;
-  width: 0;
+  flex: 1 1 auto;
+  min-width: max-content;
   justify-content: center;
+  white-space: nowrap;
 }
 .inf-upload-status {
   margin: 0.35rem 0 0.05rem;

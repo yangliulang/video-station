@@ -17,6 +17,12 @@ python3 gui/web-studio/server.py
 
 浏览器打开：<http://127.0.0.1:8765>
 
+停止本机服务（默认结束监听 **8765** 的进程；非该端口可用 `./gui/web-studio/stop.sh 端口` 或环境变量 `WEB_STUDIO_PORT`）：
+
+```bash
+./gui/web-studio/stop.sh
+```
+
 开发态已内置页面热刷新：当 `gui/web-studio/server.py` 或 `gui/web-studio/static/` 下代码文件发生变化时，浏览器页面会自动刷新。
 
 ## 注意

@@ -19,12 +19,20 @@
 - ``paste``（``sticker`` / ``tap_down``）：贴纸式快速落下（偏文字；媒体仅淡入）。
 
 媒体轨在 ``overlay`` 前对辅助视频链追加 ``fade`` / ``scale``；文字轨使用 ``drawtext`` 的 ``alpha`` 与 ``x``/``y`` 表达式。
+
+**与前序钩子时间重叠时错位**：若某钩在画面上的结束时刻晚于后一钩的开始时刻，后一钩整体在垂直方向叠加像素偏移，减少与仍在显示的前序叠层挤在同一中心点。默认开启；可写 ``hook_stack_avoid_overlap: false`` 关闭。可选 ``hook_stack_step_px``（像素，约 24～200）覆盖默认步长（随画布高度估算）。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+# 与 ``pipeline_07_render_video.is_image_file`` 一致，避免循环 import
+_HOOK_IMAGE_EXTS = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg"}
+)
 
 # 对外展示用（Web / 文档）
 HOOK_MOTION_PRESETS: tuple[tuple[str, str], ...] = (
@@ -130,6 +138,121 @@ _ALLOWED = frozenset(
         "paste",
     }
 )
+
+
+def _hook_path_is_image(p: Path) -> bool:
+    return p.suffix.lower() in _HOOK_IMAGE_EXTS
+
+
+def hook_overlay_plan_entry_has_visual(
+    hk: dict[str, Any],
+    root: Path,
+    duration: float,
+) -> bool:
+    """与 ``append_scene_hooks_to_visual_bundle`` 一致：是否会产生可见叠层（用于重叠计数）。"""
+    if not isinstance(hk, dict):
+        return False
+    try:
+        st = float(hk.get("start", 0.0))
+        en = min(float(duration), float(hk.get("end", 0.0)))
+    except (TypeError, ValueError):
+        return False
+    if en <= st + 1e-3:
+        return False
+    raw_cfg = hk.get("cfg")
+    cfg_h: dict[str, Any] = raw_cfg if isinstance(raw_cfg, dict) else {}
+    inner = str(hk.get("inner", ""))
+    disp = str(cfg_h.get("text", inner)).strip()
+    if disp:
+        return True
+    root = Path(root).resolve()
+    vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+    ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
+    if vkey:
+        vp = (root / vkey).resolve()
+        if vp.is_file() and not _hook_path_is_image(vp):
+            return True
+    if ikey:
+        ip = (root / ikey).resolve()
+        if ip.is_file() and _hook_path_is_image(ip):
+            return True
+    return False
+
+
+def hook_overlay_stack_depth(
+    plan: list[dict[str, Any]],
+    index: int,
+    st: float,
+    duration: float,
+    root: Path,
+) -> int:
+    """本钩在 ``st`` 开始时，之前已安排且仍在画面上的叠层数量（仅计实际会绘制的条目）。"""
+    tol = 1e-6
+    depth = 0
+    for k in range(max(0, int(index))):
+        hk = plan[k]
+        if not isinstance(hk, dict):
+            continue
+        if not hook_overlay_plan_entry_has_visual(hk, root, duration):
+            continue
+        try:
+            st_k = float(hk.get("start", 0.0))
+            en_k = min(float(duration), float(hk.get("end", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if en_k <= st_k + 1e-3:
+            continue
+        # 与 enable=between(t,st,en) 一致：已开始且未结束的时刻
+        if st_k <= st + tol and st + tol < en_k:
+            depth += 1
+    return depth
+
+
+def hook_stack_shift_enabled(cfg_h: dict[str, Any]) -> bool:
+    """默认开启垂直错位；显式 ``hook_stack_avoid_overlap: false`` 等则关闭。"""
+    if not isinstance(cfg_h, dict):
+        return True
+    v = cfg_h.get("hook_stack_avoid_overlap")
+    if v is None:
+        return True
+    if v is False or v == 0:
+        return False
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in ("0", "false", "no", "off"):
+            return False
+        if s in ("1", "true", "yes", "on"):
+            return True
+    return bool(v)
+
+
+def hook_stack_vertical_shift_px(
+    depth: int,
+    canvas_h: int,
+    cfg_h: dict[str, Any],
+) -> float:
+    """交替上下错位：depth 1 向下、2 向上、3 再向下…，降低总位移、减少出画。"""
+    if depth <= 0 or not hook_stack_shift_enabled(cfg_h):
+        return 0.0
+    raw = cfg_h.get("hook_stack_step_px") if isinstance(cfg_h, dict) else None
+    if raw is not None:
+        try:
+            step = float(raw)
+        except (TypeError, ValueError):
+            step = 0.0
+        step = max(24.0, min(200.0, step))
+    else:
+        step = max(56.0, min(120.0, float(canvas_h) * 0.072))
+    slot = (depth + 1) // 2
+    sign = 1.0 if depth % 2 == 1 else -1.0
+    return sign * float(slot) * step
+
+
+def hook_expr_add_py_offset(expr: str, delta_py: float) -> str:
+    """在 FFmpeg 表达式外以常量像素平移（用于 overlay / drawtext 的 x 或 y）。"""
+    if abs(float(delta_py)) < 1e-6:
+        return expr
+    return f"({expr})+{delta_py:.4f}"
 
 
 def clamp_motion_durations(win_dur: float, d_in: float, d_out: float) -> tuple[float, float]:
@@ -441,7 +564,3 @@ def hook_drawtext_motion(
         )
 
     return alpha, x_out, y_out
-
-
-def hook_drawtext_needs_motion(plan: HookMotionPlan) -> bool:
-    return plan.enter != "none" or plan.exit_p != "none"

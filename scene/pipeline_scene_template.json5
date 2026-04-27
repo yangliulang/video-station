@@ -18,7 +18,7 @@
   "subtitles": {
     "font_name": "Source Han Sans CN Heavy",
     "font_size": 52,
-    "margin_v": 35,
+    "margin_v": 64,
     "side_margin": 96,
     "italic": false,
     "strip_punctuation": true,

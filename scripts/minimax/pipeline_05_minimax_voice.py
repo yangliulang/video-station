@@ -234,21 +234,27 @@ def load_minimax_env_from_file() -> None:
         val = val.strip()
         if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
             val = val[1:-1]
-        if key in (
-            "MINIMAX_API_KEY",
-            "MINIMAX_API_TOKEN",
-            "MINIMAX_API_BASE",
-            "MINIMAX_TTS_VOICE_ID",
-            "MINIMAX_SSL_CA_BUNDLE",
-            "SSL_CERT_FILE",
-            "MINIMAX_CLONE_STYLE",
-            "MINIMAX_CLONE_FILE_ID",
-            "MINIMAX_CLONE_PROMPT_AUDIO",
-            "MINIMAX_CLONE_PROMPT_TEXT",
-            "MINIMAX_CLONE_VOICE_ID",
-            "MINIMAX_CLONE_B_FILE_ID",
-            "MINIMAX_CLONE_B_PROMPT_AUDIO",
-            "MINIMAX_CLONE_B_PROMPT_TEXT",
+        voice_env_ok = key == "MINIMAX_TTS_VOICE_ID" or key.startswith(
+            "MINIMAX_TTS_VOICE_ID_"
+        )
+        if (
+            key
+            in (
+                "MINIMAX_API_KEY",
+                "MINIMAX_API_TOKEN",
+                "MINIMAX_API_BASE",
+                "MINIMAX_SSL_CA_BUNDLE",
+                "SSL_CERT_FILE",
+                "MINIMAX_CLONE_STYLE",
+                "MINIMAX_CLONE_FILE_ID",
+                "MINIMAX_CLONE_PROMPT_AUDIO",
+                "MINIMAX_CLONE_PROMPT_TEXT",
+                "MINIMAX_CLONE_VOICE_ID",
+                "MINIMAX_CLONE_B_FILE_ID",
+                "MINIMAX_CLONE_B_PROMPT_AUDIO",
+                "MINIMAX_CLONE_B_PROMPT_TEXT",
+            )
+            or voice_env_ok
         ) and val:
             os.environ.setdefault(key, val)
 

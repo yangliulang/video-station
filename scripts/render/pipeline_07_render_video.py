@@ -26,14 +26,14 @@
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
-  - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；静图/纯色底忽略
+  - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按 `1.0`；静图/纯色底忽略
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
     - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；热词 **media 为视频**时可写 `media_playback_speed`（同义 `playback_speed`，默认 `1.0`，与 `background.media_playback_speed` 语义一致；静图忽略）；**单格**视频还可写 `mute_video`（默认 true，与 `assets.mute_video` 一致；false 且素材含音轨时按热词时间窗把原声 amix 进口播时间线；`media_group` 多格另论）；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
-  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，默认带半透明 `box` 底；写 `box: false` 可只保留描边字、去掉背景块（可选 `boxcolor` / `boxborderw` 在 `box` 为真时覆盖默认）
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -109,6 +109,7 @@ try:
     from pipeline_04_scaffold_topic import (
         ffmpeg_escape_path,
         find_font_file,
+        resolve_font_file_by_query,
         rewrite_formal_phrases,
         strip_structural_labels,
     )
@@ -142,6 +143,9 @@ except Exception:
             ):
                 candidates.extend(sorted(font_dir.glob(pattern)))
         return candidates[0] if candidates else None
+
+    def resolve_font_file_by_query(query: str) -> Path | None:
+        return None
 
 _FFMPEG_FULL = Path("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg")
 _FFPROBE_FULL = Path("/opt/homebrew/opt/ffmpeg-full/bin/ffprobe")
@@ -1577,11 +1581,81 @@ def _hook_truthy_config(v: Any) -> bool:
     return bool(v)
 
 
+def _hook_cfg_scalar_entries(hooks_dict: Any) -> dict[str, Any]:
+    """`scenes[].hooks` / `hooks_defaults` 中与 hook id 并列的顶层标量（如 font_size、box）。"""
+    if not isinstance(hooks_dict, dict):
+        return {}
+    return {k: v for k, v in hooks_dict.items() if not isinstance(v, dict)}
+
+
+def _merged_hook_cfg_for_id(
+    root_hooks: Any,
+    scene_hooks: Any,
+    hid: str,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """根级默认（顶层标量 + hooks_defaults[id]）与分镜 hooks（顶层标量 + hooks[id]）合并，后者覆盖前者。"""
+    if not isinstance(root_hooks, dict):
+        root_hooks = {}
+    if not isinstance(scene_hooks, dict):
+        scene_hooks = {}
+    hid = str(hid).strip()
+    root_global = _hook_cfg_scalar_entries(root_hooks)
+    root_h = root_hooks.get(hid)
+    root_per = dict(root_h) if isinstance(root_h, dict) else {}
+    scene_global = _hook_cfg_scalar_entries(scene_hooks)
+    sh = scene_hooks.get(hid)
+    scene_per = dict(sh) if isinstance(sh, dict) else {}
+    out: dict[str, Any] = {
+        **root_global,
+        **root_per,
+        **scene_global,
+        **scene_per,
+    }
+    if isinstance(extra, dict) and extra:
+        out = {**out, **extra}
+    return out
+
+
 def _hook_drawtext_use_box(cfg_h: dict) -> bool:
-    """纯文本钩子叠层是否绘制 drawtext 的 box 底色；缺省 true（与旧行为一致）。"""
-    if "box" not in cfg_h:
-        return True
+    """纯文本钩子叠层是否绘制 drawtext 的 box 底色；缺省 false；显式 ``box: true`` 开启。"""
+    if not isinstance(cfg_h, dict) or "box" not in cfg_h:
+        return False
     return _hook_truthy_config(cfg_h.get("box"))
+
+
+def _hook_drawtext_font_piece(
+    cfg_h: dict[str, Any], default_font: Path | None
+) -> str:
+    """``drawtext`` 的 ``fontfile`` 片段（前导冒号）；``font`` 等为系统字库名，``fontfile`` 可为绝对路径。"""
+    chosen: Path | None = None
+    raw_name: str | None = None
+    for key in ("font", "font_family", "font_name"):
+        v = cfg_h.get(key)
+        if v is not None and str(v).strip():
+            raw_name = str(v).strip()
+            break
+    if raw_name:
+        chosen = resolve_font_file_by_query(raw_name)
+        if chosen is None:
+            print(
+                f"警告: 钩子 drawtext 无法从系统字库解析字体名 {raw_name!r}，回退默认",
+                file=sys.stderr,
+            )
+    if chosen is None:
+        for alt in ("fontfile", "font_path"):
+            lp = cfg_h.get(alt)
+            if lp is None or not str(lp).strip():
+                continue
+            cand = Path(str(lp).strip()).expanduser()
+            if cand.is_file():
+                chosen = cand.resolve()
+                break
+    if chosen is None and default_font is not None and default_font.is_file():
+        chosen = default_font
+    if chosen is None:
+        return ""
+    return f":fontfile='{ffmpeg_escape_path(chosen)}'"
 
 
 def _hook_media_fill_canvas(cfg_h: dict) -> bool:
@@ -1656,7 +1730,7 @@ def build_hook_mixin_timeline_spec(scene: dict, root: Path, cfg: dict) -> list[d
         hid = str(hm.get("id", "")).strip()
         if not hid:
             continue
-        cfg_h: dict[str, Any] = {**root_hooks.get(hid, {}), **scene_hooks.get(hid, {})}
+        cfg_h: dict[str, Any] = _merged_hook_cfg_for_id(root_hooks, scene_hooks, hid)
         _validate_hook_mixin_timeline_prereq(hid, cfg_h, root)
         prefix = int(hm.get("prefix_stripped_len", 0))
         prefix = max(cursor, min(len(stripped), prefix))
@@ -2032,7 +2106,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
         for w in win_pre:
             hid_w = str(w.get("id", "")).strip()
             w_cfg = w.get("cfg") if isinstance(w.get("cfg"), dict) else {}
-            cfg_h = {**root_hooks.get(hid_w, {}), **scene_hooks.get(hid_w, {}), **w_cfg}
+            cfg_h = _merged_hook_cfg_for_id(root_hooks, scene_hooks, hid_w, w_cfg)
             t0 = float(w.get("start", 0.0)) + intro
             t1 = float(w.get("end", 0.0)) + intro
             if t1 <= t0 + 1e-4:
@@ -2068,7 +2142,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
             hid = str(hm.get("id", "")).strip()
             if not hid or hid in mixin_ids:
                 continue
-            cfg_h: dict[str, Any] = {**root_hooks.get(hid, {}), **scene_hooks.get(hid, {})}
+            cfg_h: dict[str, Any] = _merged_hook_cfg_for_id(root_hooks, scene_hooks, hid)
             prefix = int(hm.get("prefix_stripped_len", 0))
             t_body_local = _body_local_time_at_stripped_prefix(scene, prefix, duration)
             t0 = intro + t_body_local
@@ -2120,7 +2194,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
         hid = str(hm.get("id", "")).strip()
         if not hid:
             continue
-        cfg_h: dict[str, Any] = {**root_hooks.get(hid, {}), **scene_hooks.get(hid, {})}
+        cfg_h: dict[str, Any] = _merged_hook_cfg_for_id(root_hooks, scene_hooks, hid)
         prefix = int(hm.get("prefix_stripped_len", 0))
         t0 = t_line + float(speech_w) * min(1.0, max(0.0, float(prefix) / float(L)))
         win = _resolve_hook_overlay_window_sec(cfg_h, root)
@@ -2377,9 +2451,6 @@ def append_scene_hooks_to_visual_bundle(
             break
 
     ff = find_font_file()
-    font_piece = ""
-    if ff is not None and ff.is_file():
-        font_piece = f":fontfile='{ffmpeg_escape_path(ff)}'"
     vf_aux = list(bundle.get("vf_aux_inputs") or [])
     next_in = 1 + len(vf_aux)
     fc = bundle.get("filter_complex")
@@ -2452,6 +2523,7 @@ def append_scene_hooks_to_visual_bundle(
         tpath = work / f"_hook_text_{scene_idx:03d}_{j:02d}.txt"
         tpath.write_text(disp, encoding="utf-8")
         esc_tf = ffmpeg_escape_path(tpath.resolve())
+        font_piece = _hook_drawtext_font_piece(cfg_h, ff)
         fs = int(cfg_h.get("font_size", max(36, min(64, int(height * 0.07)))))
         yexpr = str(cfg_h.get("y", "(h-text_h)*0.62")).strip() or "(h-text_h)*0.62"
         fcol = str(cfg_h.get("font_color", "white")).strip() or "white"
@@ -4790,10 +4862,13 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
         media_playback_speed = float(raw_sp)
     except (TypeError, ValueError):
         raise SystemExit(f"background.media_playback_speed 无效: {raw_sp!r}")
-    if not math.isfinite(media_playback_speed) or media_playback_speed <= 0:
+    if not math.isfinite(media_playback_speed):
         raise SystemExit(
-            f"background.media_playback_speed 须为正数，当前: {media_playback_speed!r}"
+            f"background.media_playback_speed 须为有限数字，当前: {media_playback_speed!r}"
         )
+    # 与热词 / _append_background_visual_input 一致：≤0 视为未指定，按 1.0（含写 0 占位）
+    if media_playback_speed <= 0:
+        media_playback_speed = 1.0
     media_playback_speed = max(0.05, min(20.0, media_playback_speed))
     return {
         "enabled": True,

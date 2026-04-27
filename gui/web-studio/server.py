@@ -332,6 +332,10 @@ class RenderBody(BaseModel):
     template: str = Field(..., description="scene 下模版路径")
     mode: str = Field("full", description="full | pipeline07")
     extra_args: list[str] = Field(default_factory=list)
+    voice_id: str | None = Field(
+        default=None,
+        description="MiniMax TTS voice_id；非空时仅 full 模式附加 --voice-id（覆盖 env / 模版）",
+    )
     studio_debug_scene_index: int | None = Field(
         default=None,
         description=(
@@ -529,6 +533,56 @@ def list_templates() -> dict[str, list[dict[str, str]]]:
             seen.add(item["path"])
             uniq.append(item)
     return {"templates": uniq}
+
+
+def _minimax_env_voice_entries() -> list[dict[str, str]]:
+    """从 account/minimax.env（或 MINIMAX_ENV_FILE）解析 MINIMAX_TTS_VOICE_ID / MINIMAX_TTS_VOICE_ID_*。"""
+    custom = os.environ.get("MINIMAX_ENV_FILE", "").strip()
+    if custom:
+        path = Path(custom).expanduser()
+        if not path.is_absolute():
+            path = (VIDEO_WORK / path).resolve()
+    else:
+        path = VIDEO_WORK / "account" / "minimax.env"
+    rows: list[tuple[str, str]] = []
+    if not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
+            val = val[1:-1]
+        if not val:
+            continue
+        if key == "MINIMAX_TTS_VOICE_ID" or key.startswith("MINIMAX_TTS_VOICE_ID_"):
+            rows.append((key, val))
+
+    def sort_key(item: tuple[str, str]) -> tuple[int, str]:
+        k = item[0]
+        if k == "MINIMAX_TTS_VOICE_ID":
+            return (0, "")
+        suffix = k.removeprefix("MINIMAX_TTS_VOICE_ID_")
+        if suffix.isdigit():
+            return (1, f"{int(suffix):010d}")
+        return (2, suffix)
+
+    rows.sort(key=sort_key)
+    return [{"key": a, "value": b} for a, b in rows]
+
+
+@app.get("/api/minimax/voice-ids")
+def minimax_voice_ids() -> dict[str, Any]:
+    return {"voices": _minimax_env_voice_entries()}
 
 
 @app.post("/api/infinitetalk/upload")
@@ -2644,13 +2698,22 @@ def start_render(body: RenderBody) -> dict[str, str]:
             )
 
     py = os.environ.get("PYTHON", "python3")
+    extra = list(body.extra_args)
+    vid = (body.voice_id or "").strip()
+    if vid:
+        if mode != "full":
+            raise HTTPException(
+                status_code=400,
+                detail="voice_id 仅支持 mode=full（全流程经 render_from_template --voice-id）",
+            )
+        extra = ["--voice-id", vid, *extra]
     if mode == "full":
         cmd = [
             py,
             "scripts/render_from_template.py",
             body.template,
             "-y",
-            *body.extra_args,
+            *extra,
         ]
     else:
         mid = _pipeline07_intermediate_path(body.template)
@@ -2660,7 +2723,7 @@ def start_render(body: RenderBody) -> dict[str, str]:
                 status_code=400,
                 detail=f"缺少中间配置，请先跑全流程生成：{mid}",
             )
-        cmd = [py, "scripts/render/pipeline_07_render_video.py", mid, *body.extra_args]
+        cmd = [py, "scripts/render/pipeline_07_render_video.py", mid, *extra]
 
     job_id = str(uuid.uuid4())
     studio_debug: dict[str, Any] | None = None

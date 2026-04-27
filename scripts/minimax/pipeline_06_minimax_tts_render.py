@@ -554,11 +554,21 @@ def run(
     model = str(minimax_cfg.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
     t2a_sp, t2a_vol, t2a_pitch, t2a_emotion = minimax_voice_setting_from_cfg(minimax_cfg)
 
-    voice_id = (
-        (reuse_voice_id or "").strip()
-        or os.environ.get("MINIMAX_TTS_VOICE_ID", "").strip()
-        or str(minimax_cfg.get("voice_id") or "").strip()
-    )
+    cli_vid = (reuse_voice_id or "").strip()
+    env_vid = os.environ.get("MINIMAX_TTS_VOICE_ID", "").strip()
+    cfg_vid = str(minimax_cfg.get("voice_id") or "").strip()
+    if cli_vid:
+        voice_id = cli_vid
+        voice_id_source = "--voice-id（Web Studio 全流程 / 命令行）"
+    elif env_vid:
+        voice_id = env_vid
+        voice_id_source = "环境变量 MINIMAX_TTS_VOICE_ID"
+    elif cfg_vid:
+        voice_id = cfg_vid
+        voice_id_source = "模版根级 minimax.voice_id"
+    else:
+        voice_id = ""
+        voice_id_source = ""
     if not voice_id:
         raise SystemExit(
             "未配置 MiniMax voice_id：请在 account/minimax.env 中设置 MINIMAX_TTS_VOICE_ID，"
@@ -566,12 +576,14 @@ def run(
         )
     _log_stderr_line(
         "MiniMax：使用 voice_id="
-        f"{voice_id}（优先级：--voice-id > 环境变量 MINIMAX_TTS_VOICE_ID > minimax.voice_id）",
+        f"{voice_id}（实际来源：{voice_id_source}；优先级：--voice-id > "
+        "环境变量 MINIMAX_TTS_VOICE_ID > minimax.voice_id）",
         tone="dim",
     )
     if (t2a_sp, t2a_vol, t2a_pitch) != (1.0, 1.0, 0.0) or t2a_emotion:
         _log_stderr_line(
             "MiniMax：voice_setting  "
+            f"voice_id={voice_id}  "
             f"speed={t2a_sp}  vol={t2a_vol}  pitch={t2a_pitch}"
             + (f"  emotion={t2a_emotion}" if t2a_emotion else ""),
             tone="dim",

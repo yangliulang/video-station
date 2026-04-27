@@ -21,6 +21,7 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -864,6 +865,77 @@ def find_font_file() -> Path | None:
         for pattern in ("*SourceHanSans*Heavy*.otf", "*SourceHanSans*Bold*.otf", "*SourceHanSans*.otf"):
             candidates.extend(sorted(font_dir.glob(pattern)))
     return candidates[0] if candidates else None
+
+
+def _fallback_font_scan_by_name(query: str) -> Path | None:
+    """无 fontconfig 时按文件名粗匹配（全小写、去空格），目录深度有限。"""
+    q = query.strip().lower().replace(" ", "").replace("-", "")
+    if not q:
+        return None
+    dirs: list[Path] = [
+        Path.home() / "Library/Fonts",
+        Path("/Library/Fonts"),
+        Path("/System/Library/Fonts/Supplemental"),
+        Path("/System/Library/Fonts"),
+        Path("/usr/share/fonts"),
+        Path.home() / ".local" / "share" / "fonts",
+    ]
+    if sys.platform == "win32":
+        windir = os.environ.get("WINDIR", r"C:\Windows")
+        dirs.append(Path(windir) / "Fonts")
+    seen: set[Path] = set()
+
+    def scan(d: Path, depth: int) -> Path | None:
+        if depth <= 0 or not d.is_dir():
+            return None
+        for pat in ("*.ttf", "*.otf", "*.ttc", "*.TTF", "*.OTF", "*.TTC"):
+            for p in sorted(d.glob(pat)):
+                if not p.is_file() or p in seen:
+                    continue
+                seen.add(p)
+                stem = p.stem.lower().replace(" ", "").replace("-", "")
+                if q in stem or stem in q:
+                    return p.resolve()
+        try:
+            for sub in sorted(d.iterdir()):
+                if sub.is_dir():
+                    hit = scan(sub, depth - 1)
+                    if hit is not None:
+                        return hit
+        except OSError:
+            pass
+        return None
+
+    for font_dir in dirs:
+        hit = scan(font_dir, 6)
+        if hit is not None:
+            return hit
+    return None
+
+
+def resolve_font_file_by_query(query: str) -> Path | None:
+    """将字体族名/显示名解析为磁盘上的字体文件（优先 ``fc-match``，否则目录扫描）。"""
+    q = str(query).strip()
+    if not q:
+        return None
+    fc = shutil.which("fc-match")
+    if fc:
+        try:
+            r = subprocess.run(
+                [fc, "-f", "%{file}\n", q],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                line = r.stdout.strip().split("\n")[0].strip()
+                if line:
+                    p = Path(line)
+                    if p.is_file():
+                        return p.resolve()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return _fallback_font_scan_by_name(q)
 
 
 def ffmpeg_escape_path(path: Path) -> str:

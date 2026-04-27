@@ -79,6 +79,162 @@
             <input type="checkbox" id="cfgLocalTtsDebug" />
             <span><code>local_tts_debug</code> 本机 TTS，跳过 MiniMax（省钱调画面/节奏）</span>
           </label>
+          <div class="root-minimax-voice-row">
+            <label class="grow">MiniMax 远程音色 <code>voice_id</code>
+              <select id="cfgMinimaxVoiceSelect" aria-label="当前模版渲染用的 MiniMax 音色"></select>
+            </label>
+          </div>
+          <p class="hint root-minimax-voice-hint">选项来自 <code>account/minimax.env</code> 的 <code>MINIMAX_TTS_VOICE_ID</code> / <code>MINIMAX_TTS_VOICE_ID_*</code>；按<strong>当前模版路径</strong>单独记忆。非空时全流程渲染会带 <code>--voice-id</code>（覆盖环境变量与模版里的音色）。勾选「本机 TTS」时 MiniMax 不参与，此项无效。</p>
+        </div>
+        </div>
+      </section>
+
+      <section class="card hooks-defaults-card" id="hooksDefaultsCard" hidden>
+        <div class="card__head">
+          <h2 id="headingHooksDefaults">钩子默认配置 <code>hooks_defaults</code></h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodyHooksDefaults"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyHooksDefaults">
+        <p class="hint">根级钩子默认配置。与分镜级 <code>scenes[].hooks</code> 浅合并，根级默认优先。用于正文内 <code>&lt;hook id="…"&gt;…&lt;/hook&gt;</code> 的文本/媒体叠层（drawtext 或图/视频）。</p>
+        
+        <fieldset class="hw-fs">
+          <legend>纯文案钩子默认（drawtext）</legend>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">默认字体大小（px） <code>font_size</code></span>
+              <input type="number" id="hooksDefaultsFontSize" step="1" min="1" placeholder="如 64" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">默认字体颜色 <code>font_color</code></span>
+              <input type="text" id="hooksDefaultsFontColor" placeholder="#FFFFFF" />
+            </label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">默认垂直位置（px或表达式） <code>y</code></span>
+              <input type="text" id="hooksDefaultsY" spellcheck="false" placeholder="如 240 或 (h-text_h)*0.62" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">文字描边宽度（px） <code>border_w</code></span>
+              <input type="number" id="hooksDefaultsBorderW" step="1" min="0" placeholder="如 2" />
+            </label>
+          </div>
+          <label class="hw-fld">
+            <span class="hw-lbl">默认字体名 <code>font</code>（系统字库）</span>
+            <input type="text" id="hooksDefaultsHookFont" spellcheck="false" autocomplete="off" placeholder="如 PingFang SC、Source Han Sans SC" />
+            <span class="hw-lbl hw-lbl-sub">由本机 fontconfig（<code>fc-match</code>）或常见字体目录解析；失败则回退管线默认字体。</span>
+          </label>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">背景框颜色 <code>boxcolor</code></span>
+              <input type="text" id="hooksDefaultsBoxColor" placeholder="black@0.45" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">默认显示时长（秒） <code>duration_sec</code></span>
+              <input type="number" id="hooksDefaultsDurationSec" step="any" min="0" placeholder="如 1.5" />
+            </label>
+          </div>
+          <div class="hw-fld-row hw-fld-row--check">
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsBox" /> <code>box</code> 显示文字背后半透明底（<code>boxcolor</code> 仅在此勾选时生效）</label>
+          </div>
+        </fieldset>
+
+        <fieldset class="hw-fs">
+          <legend>媒体钩子默认（图/视频素材）</legend>
+          <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsMediaFillCanvas" /> <code>media_fill_canvas</code> 铺满画布（默认false）</label>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">默认占屏宽比例（%） <code>media_size.scale</code></span>
+              <input type="number" id="hooksDefaultsMediaSizeScale" step="1" min="1" placeholder="100" />
+            </label>
+            <div class="hw-fld hw-fld--half hw-fld--checkcell">
+              <span class="hw-lbl">静音素材音轨 <code>mute_video</code></span>
+              <div class="hw-inline"><label><input type="checkbox" id="hooksDefaultsMuteVideo" checked /> 为 true：不混入成片混音</label></div>
+            </div>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">视频原声音量（0–1） <code>low_volume</code></span>
+              <input type="number" id="hooksDefaultsLowVolume" step="0.01" min="0" max="1" placeholder="0.6" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">视频播放倍速 <code>media_playback_speed</code></span>
+              <input type="number" id="hooksDefaultsMediaPlaybackSpeed" step="any" min="0.05" max="20" placeholder="1.0" />
+            </label>
+          </div>
+          <div class="hw-fld-row hw-fld-row--check">
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsMixinTimeline" /> <code>is_mixin_timeline</code> 视频参与时间线切段</label>
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsClearHotwords" /> <code>is_clear_before_hotwords</code> 清除热词前显示</label>
+          </div>
+          <div class="hw-fld-row hw-fld-row--check">
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsMuteBgm" /> <code>is_mute_bgm</code> 压低背景音乐</label>
+          </div>
+        </fieldset>
+
+        <div class="scene-editor-actions">
+          <button type="button" id="btnSaveHooksDefaults" class="primary">保存钩子默认配置</button>
+        </div>
+        </div>
+      </section>
+
+      <section class="card background-card" id="backgroundCard" hidden>
+        <div class="card__head">
+          <h2 id="headingBackground">视频背景配置 <code>background</code></h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="true"
+            aria-controls="cardBodyBackground"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyBackground">
+        <p class="hint">根级视频背景配置。未写 <code>media</code> 时成片仅用上方 <code>color</code> 铺底；与输出成片同路径的底视频会叠出旧画面，请避免。</p>
+        
+        <fieldset class="hw-fs">
+          <legend>背景控制</legend>
+          <div class="hw-fld-row hw-fld-row--check">
+            <label class="hw-fld hw-inline"><input type="checkbox" id="backgroundEnabled" checked /> <code>enabled</code> 启用背景</label>
+          </div>
+          <div class="hw-fld-row hw-fld-row--check">
+            <label class="hw-fld hw-inline"><input type="checkbox" id="backgroundColorOnly" /> 仅铺底色（不写 <code>media</code>，清空路径并保存后生效）</label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--third">
+              <span class="hw-lbl">背景颜色 <code>color</code></span>
+              <input type="color" id="backgroundColor" value="#081018" />
+            </label>
+            <label class="hw-fld hw-fld--two-thirds">
+              <span class="hw-lbl">媒体路径 <code>media</code><span class="inf-help" title="保存时将「素材根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径。">?</span></span>
+              <div class="hw-media-path-row hw-media-path-row--with-base">
+                <div class="hw-mat-base-host">
+                  <div class="hw-mat-base-inline">
+                    <input type="text" id="backgroundMediaBase" spellcheck="false" autocomplete="off" placeholder="素材根，如 brand" />
+                    <button type="button" class="btn-mini btn-mat-base-pick" id="btnBackgroundMediaBaseBrowse" title="在项目内选择目录填入素材根">目录…</button>
+                  </div>
+                </div>
+                <input type="text" id="backgroundMedia" spellcheck="false" placeholder="文件名或子路径，如 scene_loading.mp4" />
+                <button type="button" class="btn-mini" id="btnBrowseBackgroundMedia" title="使用系统文件选择（可看预览）">浏览…</button>
+                <input type="file" id="backgroundMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
+              </div>
+            </label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">媒体播放倍速 <code>media_playback_speed</code></span>
+              <input type="number" id="backgroundMediaPlaybackSpeed" step="any" min="0" max="20" placeholder="0.3" title="0 表示默认倍速 1.0（与管线一致）" />
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="scene-editor-actions">
+          <button type="button" id="btnSaveBackground" class="primary">保存背景配置</button>
         </div>
         </div>
       </section>
@@ -108,6 +264,7 @@
         <p class="hint">先加载模版；在此选择要编辑的分镜，下方「编辑分镜」仅展示当前镜。</p>
         </div>
       </section>
+
 
       <section class="card scene-title-card" id="sceneTitleCard" hidden>
         <div class="card__head">
@@ -648,6 +805,50 @@
           <textarea id="hookInsertInner" rows="3" spellcheck="false" placeholder="可选；纯文案时为叠字，图/视频可作说明"></textarea>
         </label>
       </fieldset>
+      <fieldset id="hookInsertRowText" class="hw-fs hook-insert-text-fieldset" hidden>
+        <legend>纯文案样式 · drawtext</legend>
+        <p class="hint hook-mgr-block-hint">写入 <code>scenes[n].hooks[id]</code>，与根级 <code>hooks_defaults</code> 浅合并；留空项不落盘，沿用默认。打开弹窗时会用当前模版的 <code>hooks_defaults</code> 预填。</p>
+        <div class="hw-fld-row">
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
+            <input type="number" id="hookInsertDurationSec" step="any" min="0" placeholder="默认约 1.5" title="纯文案叠层在画面上的持续秒数" />
+          </label>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">字号（px）<code>font_size</code></span>
+            <input type="number" id="hookInsertFontSize" step="1" min="1" placeholder="默认随画布" />
+          </label>
+        </div>
+        <label class="hw-fld">
+          <span class="hw-lbl">垂直位置 <code>y</code>（像素或 FFmpeg 表达式）</span>
+          <input type="text" id="hookInsertY" spellcheck="false" placeholder="如 (h-text_h)*0.62" />
+        </label>
+        <label class="hw-fld">
+          <span class="hw-lbl">字体名 <code>font</code>（系统字库，如 PingFang SC）</span>
+          <input type="text" id="hookInsertHookFont" spellcheck="false" autocomplete="off" placeholder="留空则用 hooks 默认或管线默认" />
+        </label>
+        <div class="hw-fld-row">
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">字色 <code>font_color</code></span>
+            <input type="text" id="hookInsertFontColor" spellcheck="false" placeholder="white" />
+          </label>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">描边宽度 <code>border_w</code></span>
+            <input type="number" id="hookInsertBorderW" step="1" min="0" placeholder="默认 2" />
+          </label>
+        </div>
+        <div class="hw-fld-row">
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">底色 <code>boxcolor</code></span>
+            <input type="text" id="hookInsertBoxcolor" spellcheck="false" placeholder="black@0.45" />
+          </label>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">底色边距 <code>boxborderw</code></span>
+            <input type="number" id="hookInsertBoxborderw" step="1" min="0" placeholder="默认 10" />
+          </label>
+        </div>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertBox" /> <code>box</code> 绘制文字底色盒（与合并默认不一致时才写入本条）</label>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertClearHw" /> <code>is_clear_before_hotwords</code> 叠入前截断仍在显示的热词窗</label>
+      </fieldset>
       <fieldset id="hookInsertRowMedia" class="hw-fs hook-insert-media-fieldset">
         <legend>素材与画幅 · media</legend>
         <div class="hook-insert-media-fields">
@@ -693,7 +894,7 @@
         </div>
       </fieldset>
     </div>
-    <p class="hint hook-insert-hint" id="hookInsertHintText" hidden>纯文案叠层：不写 <code>video</code>；钩内文案即叠字内容。可在「管理 hooks」中补 <code>font_size</code>、<code>y</code> 等。</p>
+    <p class="hint hook-insert-hint" id="hookInsertHintText" hidden>纯文案叠层：不写 <code>video</code>；钩内正文即叠字内容；上方面板可改 <code>font_size</code>、<code>y</code>、<code>box</code> 等。仍可在「管理 hooks」中细调已插入的 id。</p>
     <p class="hint hook-insert-hint" id="hookInsertHintMedia">图/视频：在 <code>hooks</code> 中配置路径与画幅；可选写钩内字作说明。支持 <code>is_mixin_timeline</code> 等见「管理 hooks」。</p>
     </div>
     <footer class="hw-dlg-foot">
@@ -738,6 +939,19 @@
             <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="默认随画布" title="FFmpeg drawtext 的字号（像素）；不写时按画布高度在约 36～64px 间估算" /></label>
           </div>
           <label class="hw-fld"><span class="hw-lbl">垂直位置 <code>y</code>（可直接填像素）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 240（上边距 240px）或 (h-text_h)*0.62" /></label>
+          <label class="hw-fld">
+            <span class="hw-lbl">字体名 <code>font</code>（系统字库）</span>
+            <input type="text" id="hookMgrHookFont" spellcheck="false" autocomplete="off" placeholder="如 PingFang SC；留空则用合并默认" />
+          </label>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">字色 <code>font_color</code></span><input type="text" id="hookMgrFontColor" spellcheck="false" placeholder="white" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">描边宽度 <code>border_w</code></span><input type="number" id="hookMgrBorderW" step="1" min="0" placeholder="默认 2" /></label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色 <code>boxcolor</code></span><input type="text" id="hookMgrBoxcolor" spellcheck="false" placeholder="black@0.45" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色边距 <code>boxborderw</code></span><input type="number" id="hookMgrBoxborderw" step="1" min="0" placeholder="默认 10" /></label>
+          </div>
+          <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgrBox" /> <code>box</code> 绘制文字底色盒（与合并默认不一致时才写入本条）</label>
         </fieldset>
       </div>
       <div id="hookMgrBlockMedia" class="hook-mgr-block">
@@ -876,6 +1090,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=128"></script>
+  <script src="/app.js?v=138"></script>
 </body>
 </html>

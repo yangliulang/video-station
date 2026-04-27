@@ -45,6 +45,7 @@ const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
 const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
 const CS_SOLO_SCENE_RENDER_TOGGLE_KEY = "configStudio.soloSceneRenderToggle";
+const CS_MINIMAX_VOICE_BY_TEMPLATE_KEY = "configStudio.minimaxVoiceIdByTemplate";
 const CS_THEME_MODE_KEY = "configStudio.themeMode";
 const DEV_RELOAD_POLL_MS = 1200;
 let devReloadTimer = null;
@@ -375,6 +376,10 @@ const UI_ICONS = {
     '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
   headingSceneTitle:
     '<path d="M4 7h16"/><path d="M4 12h12"/><path d="M4 17h14"/>',
+  headingHooksDefaults:
+    '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="16"/><line x1="8" x2="16" y1="12" y2="12"/><path d="M9 9l2-2l2 2"/><path d="M15 15l-2 2l-2-2"/>',
+  headingBackground:
+    '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/>',
 };
 const CS_CARD_COLLAPSE_STATE_PREFIX = "configStudio.cardCollapsed:";
 
@@ -394,6 +399,8 @@ function prependCardHeadingIcon(h2, pathsInner) {
 
 function applyConfigStudioHeadingIcons() {
   prependCardHeadingIcon($("headingConfigTpl"), UI_ICONS.headingTpl);
+  prependCardHeadingIcon($("headingHooksDefaults"), UI_ICONS.headingHooksDefaults);
+  prependCardHeadingIcon($("headingBackground"), UI_ICONS.headingBackground);
   prependCardHeadingIcon($("headingScenesPick"), UI_ICONS.headingScenes);
   prependCardHeadingIcon($("headingSceneTitle"), UI_ICONS.headingSceneTitle);
   prependCardHeadingIcon($("headingEditScene"), UI_ICONS.headingEditScene);
@@ -535,6 +542,7 @@ function applyConfigStudioButtonIcons() {
   );
   setButtonIconContent($("hookMgrCancel"), UI_ICONS.x, "关闭");
   setButtonIconContent($("hookMgrSave"), UI_ICONS.save, "保存本条 hook");
+  setButtonIconContent($("btnSaveHooksDefaults"), UI_ICONS.save, "保存钩子默认配置");
   setButtonIconContent($("btnRenderCancel"), UI_ICONS.x, "终止渲染");
 }
 
@@ -626,6 +634,143 @@ function syncRootTemplateFlagsFromCfg() {
   if (lt) lt.checked = !!cfg.local_tts_debug;
 }
 
+function updateBackgroundCardVisibility() {
+  const el = $("backgroundCard");
+  if (!el) return;
+  el.hidden = !cfg || !cfg.scenes || !Array.isArray(cfg.scenes) || cfg.scenes.length === 0;
+}
+
+function syncBackgroundColorOnlyRowState() {
+  const cb = $("backgroundColorOnly");
+  const base = $("backgroundMediaBase");
+  const med = $("backgroundMedia");
+  const spd = $("backgroundMediaPlaybackSpeed");
+  const bb = $("btnBackgroundMediaBaseBrowse");
+  const bm = $("btnBrowseBackgroundMedia");
+  const dis = !!(cb && cb.checked);
+  [base, med, spd].forEach((el) => {
+    if (el) el.disabled = dis;
+  });
+  [bb, bm].forEach((b) => {
+    if (b) b.disabled = dis;
+  });
+}
+
+function fillBackgroundFormFromCfg() {
+  if (!cfg) return;
+  const bg = cfg.background;
+  if (!bg || typeof bg !== "object") return;
+  
+  const enabled = $("backgroundEnabled");
+  const color = $("backgroundColor");
+  const media = $("backgroundMedia");
+  const speed = $("backgroundMediaPlaybackSpeed");
+  const colorOnlyEl = $("backgroundColorOnly");
+
+  const mediaKey =
+    (bg.media && String(bg.media).trim()) ||
+    (bg.image && String(bg.image).trim()) ||
+    (bg.image_path && String(bg.image_path).trim()) ||
+    "";
+  const hasMedia = !!mediaKey;
+
+  if (enabled) enabled.checked = !!bg.enabled;
+  if (color) {
+    const c = bg.color != null ? String(bg.color).trim() : "";
+    color.value = c || "#101010";
+  }
+  if (colorOnlyEl) {
+    colorOnlyEl.checked = !hasMedia;
+  }
+  syncBackgroundColorOnlyRowState();
+
+  if (media) {
+    if (hasMedia) {
+      const baseEl = $("backgroundMediaBase");
+      const { base, rel } = splitMediaPathForForm(
+        mediaKey,
+        getBackgroundMediaBaseFromUi
+      );
+      if (baseEl) baseEl.value = base;
+      media.value = rel;
+    } else {
+      const baseEl = $("backgroundMediaBase");
+      if (baseEl) baseEl.value = "";
+      media.value = "";
+    }
+  }
+  if (speed) {
+    if (!hasMedia) {
+      speed.value = "";
+    } else {
+      const rawSp =
+        bg.media_playback_speed != null
+          ? bg.media_playback_speed
+          : bg.playback_speed;
+      if (rawSp != null && String(rawSp).trim() !== "") {
+        const n = parseFloat(rawSp);
+        speed.value =
+          !Number.isNaN(n) && Number.isFinite(n) ? String(n) : "";
+      } else {
+        speed.value = "";
+      }
+    }
+  }
+}
+
+function collectBackgroundIntoCfg() {
+  if (!cfg) return;
+  const bg = (cfg.background = cfg.background || {});
+  
+  const enabled = $("backgroundEnabled");
+  const color = $("backgroundColor");
+  const media = $("backgroundMedia");
+  const speed = $("backgroundMediaPlaybackSpeed");
+  const colorOnly = $("backgroundColorOnly");
+
+  if (enabled) bg.enabled = !!enabled.checked;
+  if (color) {
+    const v = color.value != null ? String(color.value).trim() : "";
+    if (v) bg.color = v;
+    else delete bg.color;
+  }
+
+  if (colorOnly && colorOnly.checked) {
+    delete bg.media;
+    delete bg.image;
+    delete bg.image_path;
+    delete bg.media_playback_speed;
+    delete bg.playback_speed;
+  } else {
+    const rel = media && media.value != null ? String(media.value).trim() : "";
+    const joined = materialJoin(getBackgroundMediaBaseFromUi(), rel);
+    if (joined) {
+      bg.media = joined;
+      delete bg.image;
+      delete bg.image_path;
+      if (speed && speed.value !== "" && speed.value != null) {
+        const n = parseFloat(speed.value);
+        if (!Number.isNaN(n)) {
+          bg.media_playback_speed = n;
+          delete bg.playback_speed;
+        } else {
+          delete bg.media_playback_speed;
+          delete bg.playback_speed;
+        }
+      } else {
+        delete bg.media_playback_speed;
+        delete bg.playback_speed;
+      }
+    } else {
+      delete bg.media;
+      delete bg.image;
+      delete bg.image_path;
+      delete bg.media_playback_speed;
+      delete bg.playback_speed;
+    }
+  }
+}
+
 function collectRootTemplateFlagsIntoCfg() {
   if (!cfg) return;
   const rd = $("cfgRenderDebug");
@@ -638,6 +783,100 @@ function collectRootTemplateFlagsIntoCfg() {
     if (lt.checked) cfg.local_tts_debug = true;
     else delete cfg.local_tts_debug;
   }
+}
+
+function _readMinimaxVoiceByTemplateMap() {
+  try {
+    const raw = localStorage.getItem(CS_MINIMAX_VOICE_BY_TEMPLATE_KEY);
+    if (!raw) return {};
+    const o = JSON.parse(raw);
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function _writeMinimaxVoiceByTemplateMap(map) {
+  try {
+    localStorage.setItem(CS_MINIMAX_VOICE_BY_TEMPLATE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+function getStoredMinimaxVoiceForTemplate(relPath) {
+  const p = relPath != null ? String(relPath).trim() : "";
+  if (!p) return "";
+  const m = _readMinimaxVoiceByTemplateMap();
+  const v = m[p];
+  return v != null && String(v).trim() ? String(v).trim() : "";
+}
+
+function setStoredMinimaxVoiceForTemplate(relPath, voiceId) {
+  const p = relPath != null ? String(relPath).trim() : "";
+  if (!p) return;
+  const m = _readMinimaxVoiceByTemplateMap();
+  const v = voiceId != null ? String(voiceId).trim() : "";
+  if (!v) delete m[p];
+  else m[p] = v;
+  _writeMinimaxVoiceByTemplateMap(m);
+}
+
+function ensureMinimaxVoiceOption(selectEl, voiceId) {
+  if (!selectEl || !voiceId) return;
+  const v = String(voiceId).trim();
+  if (!v) return;
+  const exists = Array.from(selectEl.options).some((o) => o.value === v);
+  if (exists) return;
+  const opt = document.createElement("option");
+  opt.value = v;
+  opt.textContent = "模版或记忆 · " + v;
+  selectEl.appendChild(opt);
+}
+
+async function refreshMinimaxVoiceOptions() {
+  const sel = $("cfgMinimaxVoiceSelect");
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = "";
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = "（默认：minimax.env 主音色 / 模版 minimax.voice_id）";
+  sel.appendChild(empty);
+  try {
+    const data = await api("/api/minimax/voice-ids");
+    const arr = data && Array.isArray(data.voices) ? data.voices : [];
+    for (const row of arr) {
+      const val = row.value != null ? String(row.value).trim() : "";
+      if (!val) continue;
+      const opt = document.createElement("option");
+      opt.value = val;
+      const key = row.key != null ? String(row.key) : "";
+      opt.textContent = key ? key + " · " + val : val;
+      sel.appendChild(opt);
+    }
+  } catch (_) {
+    /* 无服务或网络错误时仅保留默认项 */
+  }
+  if (keep && Array.from(sel.options).some((o) => o.value === keep)) {
+    sel.value = keep;
+  }
+}
+
+function syncMinimaxVoiceSelectForCurrentTemplate() {
+  const sel = $("cfgMinimaxVoiceSelect");
+  if (!sel || !currentPath) return;
+  let want = getStoredMinimaxVoiceForTemplate(currentPath);
+  if (
+    !want &&
+    cfg &&
+    cfg.minimax &&
+    typeof cfg.minimax === "object" &&
+    cfg.minimax.voice_id
+  ) {
+    want = String(cfg.minimax.voice_id).trim();
+  }
+  ensureMinimaxVoiceOption(sel, want);
+  const ok = want && Array.from(sel.options).some((o) => o.value === want);
+  sel.value = ok ? want : "";
 }
 
 let renderPollTimer = null;
@@ -1129,6 +1368,15 @@ async function executeFullPipelineRender(opts = {}) {
     if (dbg != null && Number.isInteger(dbg) && dbg >= 0) {
       body.studio_debug_scene_index = dbg;
     }
+    const vsel = $("cfgMinimaxVoiceSelect");
+    const ltDbg = $("cfgLocalTtsDebug");
+    const localTts =
+      (ltDbg && ltDbg.checked) || !!(cfg && cfg.local_tts_debug);
+    const picked =
+      vsel && vsel.value && String(vsel.value).trim()
+        ? String(vsel.value).trim()
+        : "";
+    if (picked && !localTts) body.voice_id = picked;
     const res = await api("/api/render", {
       method: "POST",
       body: JSON.stringify(body),
@@ -2538,9 +2786,13 @@ function parseOptionalNumberFromInput(el) {
 
 function buildBridgeAfterFromRow(row) {
   if (!row) return null;
-  const video = String(
+  const bridgeBase = trimMaterialSlashes(
+    String(row.querySelector(".scene-bridge-mat-base")?.value || "")
+  );
+  const videoRel = String(
     row.querySelector(".scene-bridge-video")?.value || ""
   ).trim();
+  const video = materialJoin(bridgeBase, videoRel);
   const subtitle = String(
     row.querySelector(".scene-bridge-subtitle")?.value || ""
   ).trim();
@@ -2667,6 +2919,13 @@ function collectCurrentSceneFromEditor() {
   applySceneBgmSegmentFromInputs(o, row);
 }
 
+function updateHooksDefaultsCardVisibility() {
+  const card = $("hooksDefaultsCard");
+  if (!card) return;
+  const has = !!(cfg && Array.isArray(cfg.scenes) && cfg.scenes.length > 0);
+  card.hidden = !has;
+}
+
 function updateSceneTitleCardVisibility() {
   const card = $("sceneTitleCard");
   if (!card) return;
@@ -2681,6 +2940,141 @@ function syncSceneTitleTextareaDisabled() {
   const on = en.checked;
   tx.disabled = !on;
   tx.setAttribute("aria-disabled", on ? "false" : "true");
+}
+
+function fillHooksDefaultsFormFromCfg() {
+  updateHooksDefaultsCardVisibility();
+  updateBackgroundCardVisibility();
+  const fontSizeEl = $("hooksDefaultsFontSize");
+  const fontColorEl = $("hooksDefaultsFontColor");
+  const yEl = $("hooksDefaultsY");
+  const boxEl = $("hooksDefaultsBox");
+  const boxColorEl = $("hooksDefaultsBoxColor");
+  const borderWEl = $("hooksDefaultsBorderW");
+  const durationSecEl = $("hooksDefaultsDurationSec");
+  const hookFontEl = $("hooksDefaultsHookFont");
+  const mediaFillCanvasEl = $("hooksDefaultsMediaFillCanvas");
+  const mediaSizeScaleEl = $("hooksDefaultsMediaSizeScale");
+  const muteVideoEl = $("hooksDefaultsMuteVideo");
+  const lowVolumeEl = $("hooksDefaultsLowVolume");
+  const mediaPlaybackSpeedEl = $("hooksDefaultsMediaPlaybackSpeed");
+  const mixinTimelineEl = $("hooksDefaultsMixinTimeline");
+  const clearHotwordsEl = $("hooksDefaultsClearHotwords");
+  const muteBgmEl = $("hooksDefaultsMuteBgm");
+
+  if (!fontSizeEl || !fontColorEl || !yEl || !boxEl || !boxColorEl || 
+      !borderWEl || !durationSecEl || !hookFontEl || !mediaFillCanvasEl || !mediaSizeScaleEl || 
+      !muteVideoEl || !lowVolumeEl || !mediaPlaybackSpeedEl || !mixinTimelineEl || 
+      !clearHotwordsEl || !muteBgmEl) return;
+
+  if (!cfg || !cfg.hooks_defaults || typeof cfg.hooks_defaults !== "object") {
+    fontSizeEl.value = "";
+    fontColorEl.value = "";
+    yEl.value = "";
+    boxEl.checked = false;
+    boxColorEl.value = "";
+    borderWEl.value = "";
+    durationSecEl.value = "";
+    hookFontEl.value = "";
+    mediaFillCanvasEl.checked = false;
+    mediaSizeScaleEl.value = "";
+    muteVideoEl.checked = true;
+    lowVolumeEl.value = "";
+    mediaPlaybackSpeedEl.value = "";
+    mixinTimelineEl.checked = false;
+    clearHotwordsEl.checked = false;
+    muteBgmEl.checked = false;
+    return;
+  }
+
+  // 填充表单
+  const defaults = cfg.hooks_defaults;
+  if (typeof defaults === "object") {
+    // 纯文案钩子默认
+    fontSizeEl.value = defaults.font_size != null ? String(defaults.font_size) : "";
+    fontColorEl.value = defaults.font_color != null ? String(defaults.font_color) : "";
+    yEl.value = defaults.y != null ? String(defaults.y) : "";
+    boxEl.checked = hookDrawtextBoxTruthy(defaults.box);
+    boxColorEl.value = defaults.boxcolor != null ? String(defaults.boxcolor) : "";
+    borderWEl.value = defaults.border_w != null ? String(defaults.border_w) : "";
+    durationSecEl.value = defaults.duration_sec != null ? String(defaults.duration_sec) : "";
+    hookFontEl.value = defaults.font != null ? String(defaults.font) : "";
+
+    // 媒体钩子默认
+    mediaFillCanvasEl.checked = !!defaults.media_fill_canvas;
+    mediaSizeScaleEl.value = defaults.media_size?.scale != null ? String(defaults.media_size.scale) : "";
+    muteVideoEl.checked = defaults.mute_video !== false;
+    lowVolumeEl.value = defaults.low_volume != null ? String(defaults.low_volume) : "";
+    mediaPlaybackSpeedEl.value = defaults.media_playback_speed != null ? String(defaults.media_playback_speed) : "";
+    mixinTimelineEl.checked = !!defaults.is_mixin_timeline;
+    clearHotwordsEl.checked = !!defaults.is_clear_before_hotwords;
+    muteBgmEl.checked = defaults.is_mute_bgm !== false;
+  }
+}
+
+function collectHooksDefaultsIntoCfg() {
+  if (!cfg) return;
+  
+  const fontSizeEl = $("hooksDefaultsFontSize");
+  const fontColorEl = $("hooksDefaultsFontColor");
+  const yEl = $("hooksDefaultsY");
+  const boxEl = $("hooksDefaultsBox");
+  const boxColorEl = $("hooksDefaultsBoxColor");
+  const borderWEl = $("hooksDefaultsBorderW");
+  const durationSecEl = $("hooksDefaultsDurationSec");
+  const hookFontEl = $("hooksDefaultsHookFont");
+  const mediaFillCanvasEl = $("hooksDefaultsMediaFillCanvas");
+  const mediaSizeScaleEl = $("hooksDefaultsMediaSizeScale");
+  const muteVideoEl = $("hooksDefaultsMuteVideo");
+  const lowVolumeEl = $("hooksDefaultsLowVolume");
+  const mediaPlaybackSpeedEl = $("hooksDefaultsMediaPlaybackSpeed");
+  const mixinTimelineEl = $("hooksDefaultsMixinTimeline");
+  const clearHotwordsEl = $("hooksDefaultsClearHotwords");
+  const muteBgmEl = $("hooksDefaultsMuteBgm");
+
+  if (!fontSizeEl || !fontColorEl || !yEl || !boxEl || !boxColorEl || 
+      !borderWEl || !durationSecEl || !hookFontEl || !mediaFillCanvasEl || !mediaSizeScaleEl || 
+      !muteVideoEl || !lowVolumeEl || !mediaPlaybackSpeedEl || !mixinTimelineEl || 
+      !clearHotwordsEl || !muteBgmEl) return;
+
+  const defaults = {};
+
+  // 纯文案钩子默认
+  if (fontSizeEl.value.trim()) defaults.font_size = parseFloat(fontSizeEl.value);
+  if (fontColorEl.value.trim()) defaults.font_color = fontColorEl.value.trim();
+  if (yEl.value.trim()) defaults.y = yEl.value.trim();
+  if (boxEl.checked) defaults.box = true;
+  if (boxColorEl.value.trim()) defaults.boxcolor = boxColorEl.value.trim();
+  if (borderWEl.value.trim()) defaults.border_w = parseInt(borderWEl.value);
+  if (durationSecEl.value.trim()) defaults.duration_sec = parseFloat(durationSecEl.value);
+  if (hookFontEl.value.trim()) defaults.font = hookFontEl.value.trim();
+
+  // 媒体钩子默认
+  if (mediaFillCanvasEl.checked) defaults.media_fill_canvas = true;
+  if (mediaSizeScaleEl.value.trim()) {
+    const scale = parseFloat(mediaSizeScaleEl.value);
+    if (!isNaN(scale)) {
+      defaults.media_size = { scale };
+    }
+  }
+  if (!muteVideoEl.checked) defaults.mute_video = false;
+  if (lowVolumeEl.value.trim()) {
+    const vol = parseFloat(lowVolumeEl.value);
+    if (!isNaN(vol) && vol >= 0 && vol <= 1) {
+      defaults.low_volume = vol;
+    }
+  }
+  if (mediaPlaybackSpeedEl.value.trim()) {
+    const speed = parseFloat(mediaPlaybackSpeedEl.value);
+    if (!isNaN(speed) && speed > 0) {
+      defaults.media_playback_speed = speed;
+    }
+  }
+  if (mixinTimelineEl.checked) defaults.is_mixin_timeline = true;
+  if (clearHotwordsEl.checked) defaults.is_clear_before_hotwords = true;
+  if (muteBgmEl.checked) defaults.is_mute_bgm = true;
+
+  cfg.hooks_defaults = defaults;
 }
 
 function fillSceneTitleFormFromCfg() {
@@ -2827,19 +3221,45 @@ function nextHookIdForSceneText(text, sc) {
   return `hook_${n}`;
 }
 
+/** 与 pipeline `_merged_hook_cfg_for_id` 一致：顶层标量 + 每 id 对象合并。 */
 function getMergedHookCfg(sceneIdx, hid) {
-  const rd =
-    cfg &&
-    cfg.hooks_defaults &&
-    typeof cfg.hooks_defaults === "object"
-      ? cfg.hooks_defaults[hid]
+  const root =
+    cfg && cfg.hooks_defaults && typeof cfg.hooks_defaults === "object"
+      ? cfg.hooks_defaults
       : null;
-  const sc = cfg.scenes[sceneIdx];
-  const sh =
-    sc && sc.hooks && typeof sc.hooks === "object" ? sc.hooks[hid] : null;
-  const a = rd && typeof rd === "object" ? { ...rd } : {};
-  const b = sh && typeof sh === "object" ? { ...sh } : {};
-  return { ...a, ...b };
+  const sc = cfg && cfg.scenes[sceneIdx];
+  const hooks =
+    sc && sc.hooks && typeof sc.hooks === "object" ? sc.hooks : null;
+  const hidv = String(hid || "");
+  const scalarOf = (o) => {
+    if (!o || typeof o !== "object") return {};
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v != null && typeof v === "object" && !Array.isArray(v)) continue;
+      out[k] = v;
+    }
+    return out;
+  };
+  const perOf = (o, id) => {
+    if (!o || typeof o !== "object") return {};
+    const inner = o[id];
+    return inner != null && typeof inner === "object" && !Array.isArray(inner)
+      ? { ...inner }
+      : {};
+  };
+  const rg = scalarOf(root);
+  const rp = perOf(root, hidv);
+  const sg = scalarOf(hooks);
+  const sp = perOf(hooks, hidv);
+  return { ...rg, ...rp, ...sg, ...sp };
+}
+
+/** 钩子 drawtext 是否画 box（与 pipeline `_hook_drawtext_use_box` 一致：仅显式真为开）。 */
+function hookDrawtextBoxTruthy(v) {
+  if (v === true || v === 1) return true;
+  if (v === false || v === 0 || v === null || v === undefined) return false;
+  if (typeof v === "string") return /^(1|true|yes|on)$/i.test(v.trim());
+  return false;
 }
 
 function removeHookMarkersForId(text, id) {
@@ -2971,9 +3391,14 @@ function syncHookInsertKindUI() {
   const kind = getHookInsertKind();
   const isText = kind === "text";
   const rowMedia = $("hookInsertRowMedia");
+  const rowText = $("hookInsertRowText");
   const lbl = $("hookInsertInnerLbl");
   const hintT = $("hookInsertHintText");
   const hintM = $("hookInsertHintMedia");
+  if (rowText) {
+    rowText.hidden = !isText;
+    rowText.setAttribute("aria-hidden", isText ? "false" : "true");
+  }
   if (rowMedia) {
     rowMedia.hidden = isText;
     rowMedia.setAttribute("aria-hidden", isText ? "true" : "false");
@@ -3092,6 +3517,94 @@ function refreshHookMgrMediaFillCanvasVisibility() {
   wrap.setAttribute("aria-hidden", hide ? "true" : "false");
 }
 
+/** 插入钩子弹窗：纯文案选项用根级 hooks_defaults 预填（与 hooks 卡片一致）。 */
+function fillHookInsertTextOptionsFromDefaults() {
+  if (!cfg) return;
+  const ds = $("hookInsertDurationSec");
+  const fs = $("hookInsertFontSize");
+  const yy = $("hookInsertY");
+  const fc = $("hookInsertFontColor");
+  const bw = $("hookInsertBorderW");
+  const bc = $("hookInsertBoxcolor");
+  const bbw = $("hookInsertBoxborderw");
+  const boxEl = $("hookInsertBox");
+  const cl = $("hookInsertClearHw");
+  const d =
+    cfg.hooks_defaults && typeof cfg.hooks_defaults === "object"
+      ? cfg.hooks_defaults
+      : {};
+  if (ds) ds.value = d.duration_sec != null ? String(d.duration_sec) : "";
+  if (fs) fs.value = d.font_size != null ? String(d.font_size) : "";
+  if (yy) yy.value = d.y != null ? String(d.y) : "";
+  if (fc) fc.value = d.font_color != null ? String(d.font_color) : "";
+  if (bw) bw.value = d.border_w != null ? String(d.border_w) : "";
+  if (bc) bc.value = d.boxcolor != null ? String(d.boxcolor) : "";
+  if (bbw) bbw.value = d.boxborderw != null ? String(d.boxborderw) : "";
+  if (boxEl) boxEl.checked = hookDrawtextBoxTruthy(d.box);
+  if (cl) cl.checked = !!d.is_clear_before_hotwords;
+  const hf = $("hookInsertHookFont");
+  if (hf) hf.value = d.font != null ? String(d.font) : "";
+}
+
+/** 从插入弹窗收集纯文案 hook 配置（与 pipeline drawtext 一致）。 */
+function buildHookInsertTextCfgObject(sceneIdx, hid) {
+  const o = {};
+  const ds = (
+    $("hookInsertDurationSec") &&
+    String($("hookInsertDurationSec").value || "")
+  ).trim();
+  if (ds !== "") {
+    const x = parseFloat(ds);
+    if (!Number.isNaN(x)) o.duration_sec = x;
+  }
+  const fs = (
+    $("hookInsertFontSize") && String($("hookInsertFontSize").value || "")
+  ).trim();
+  if (fs !== "") {
+    const x = parseInt(fs, 10);
+    if (!Number.isNaN(x)) o.font_size = x;
+  }
+  const yv = ($("hookInsertY") && String($("hookInsertY").value || "")).trim();
+  if (yv) o.y = yv;
+  const fcv = (
+    $("hookInsertFontColor") &&
+    String($("hookInsertFontColor").value || "")
+  ).trim();
+  if (fcv) o.font_color = fcv;
+  const bw = (
+    $("hookInsertBorderW") && String($("hookInsertBorderW").value || "")
+  ).trim();
+  if (bw !== "") {
+    const x = parseInt(bw, 10);
+    if (!Number.isNaN(x)) o.border_w = x;
+  }
+  const bc = (
+    $("hookInsertBoxcolor") && String($("hookInsertBoxcolor").value || "")
+  ).trim();
+  if (bc) o.boxcolor = bc;
+  const bbw = (
+    $("hookInsertBoxborderw") &&
+    String($("hookInsertBoxborderw").value || "")
+  ).trim();
+  if (bbw !== "") {
+    const x = parseInt(bbw, 10);
+    if (!Number.isNaN(x)) o.boxborderw = x;
+  }
+  const hf = ($("hookInsertHookFont") && String($("hookInsertHookFont").value || "")).trim();
+  if (hf) o.font = hf;
+  const boxEl = $("hookInsertBox");
+  if (boxEl && cfg && sceneIdx >= 0 && hid) {
+    const defBox = hookDrawtextBoxTruthy(
+      getMergedHookCfg(sceneIdx, hid).box
+    );
+    if (!!boxEl.checked !== defBox) o.box = !!boxEl.checked;
+  }
+  if ($("hookInsertClearHw") && $("hookInsertClearHw").checked) {
+    o.is_clear_before_hotwords = true;
+  }
+  return o;
+}
+
 function openHookInsertDialog(ta, sceneIdx) {
   if (!cfg || !ta || sceneIdx < 0) return;
   try {
@@ -3121,6 +3634,7 @@ function openHookInsertDialog(ta, sceneIdx) {
   if (muteIns) muteIns.checked = false;
   const baseInp = $("hookInsert_material_base");
   if (baseInp) applyStoredMaterialBaseIfEmpty(baseInp);
+  fillHookInsertTextOptionsFromDefaults();
   if (idInp) idInp.value = nextHookIdForSceneText(ta.value, sc);
   const ss = ta.selectionStart;
   const se = ta.selectionEnd;
@@ -3205,7 +3719,7 @@ async function commitHookInsert() {
   if (!sc.hooks || typeof sc.hooks !== "object") sc.hooks = {};
   if (!sc.hooks[id]) {
     if (kind === "text") {
-      sc.hooks[id] = {};
+      sc.hooks[id] = buildHookInsertTextCfgObject(sceneIdx, id);
     } else {
       const pathRaw =
         ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
@@ -3288,6 +3802,11 @@ function fillHookMgrForm(sceneIdx, hid) {
     "hookMgrDurationSec",
     "hookMgrFontSize",
     "hookMgrY",
+    "hookMgrHookFont",
+    "hookMgrFontColor",
+    "hookMgrBorderW",
+    "hookMgrBoxcolor",
+    "hookMgrBoxborderw",
     "hookMgrMsW",
     "hookMgrMsH",
     "hookMgr_media_playback_speed",
@@ -3303,11 +3822,13 @@ function fillHookMgrForm(sceneIdx, hid) {
     const mv = $("hookMgrMuteVideo");
     const kb = $("hookMgrKeepBgm");
     const hmf = $("hookMgr_media_fill_canvas");
+    const bx = $("hookMgrBox");
     if (mx) mx.checked = false;
     if (cl) cl.checked = false;
     if (mv) mv.checked = false;
     if (kb) kb.checked = false;
     if (hmf) hmf.checked = false;
+    if (bx) bx.checked = false;
     const mediaR = document.querySelector(
       'input[name="hookMgrKind"][value="media"]'
     );
@@ -3336,6 +3857,28 @@ function fillHookMgrForm(sceneIdx, hid) {
   }
   const yy = $("hookMgrY");
   if (yy) yy.value = m.y != null ? String(m.y) : "";
+
+  const hkf = $("hookMgrHookFont");
+  if (hkf) hkf.value = m.font != null ? String(m.font) : "";
+
+  const fco = $("hookMgrFontColor");
+  if (fco) fco.value = m.font_color != null ? String(m.font_color) : "";
+  const brw = $("hookMgrBorderW");
+  if (brw) {
+    const x = m.border_w;
+    brw.value =
+      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
+  }
+  const bxc = $("hookMgrBoxcolor");
+  if (bxc) bxc.value = m.boxcolor != null ? String(m.boxcolor) : "";
+  const bbw = $("hookMgrBoxborderw");
+  if (bbw) {
+    const x = m.boxborderw;
+    bbw.value =
+      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
+  }
+  const boxCh = $("hookMgrBox");
+  if (boxCh) boxCh.checked = hookDrawtextBoxTruthy(m.box);
 
   const ms = m.media_size && typeof m.media_size === "object" ? m.media_size : {};
   const hasMs = Object.keys(ms).length > 0;
@@ -3418,8 +3961,9 @@ function fillHookMgrForm(sceneIdx, hid) {
     const full = (vs || is || pk).trim();
     const baseInp = $("hookMgr_material_base");
     if (baseInp) applyStoredMaterialBaseIfEmpty(baseInp);
-    const base = getHookMgrMaterialBaseFromUi();
-    v.value = stripMaterialBasePrefix(full, base);
+    const { base, rel } = splitMediaPathForForm(full, getHookMgrMaterialBaseFromUi);
+    if (baseInp) baseInp.value = base;
+    v.value = rel;
   }
   if (lv) {
     const x = m.low_volume;
@@ -3541,6 +4085,29 @@ async function commitHookMgrSave() {
     }
     const yv = ($("hookMgrY") && $("hookMgrY").value || "").trim();
     if (yv) o.y = yv;
+    const hkf = ($("hookMgrHookFont") && $("hookMgrHookFont").value || "").trim();
+    if (hkf) o.font = hkf;
+    const fcv = ($("hookMgrFontColor") && $("hookMgrFontColor").value || "").trim();
+    if (fcv) o.font_color = fcv;
+    const brw = ($("hookMgrBorderW") && $("hookMgrBorderW").value || "").trim();
+    if (brw !== "") {
+      const x = parseInt(brw, 10);
+      if (!Number.isNaN(x)) o.border_w = x;
+    }
+    const bxcol = ($("hookMgrBoxcolor") && $("hookMgrBoxcolor").value || "").trim();
+    if (bxcol) o.boxcolor = bxcol;
+    const bbwv = ($("hookMgrBoxborderw") && $("hookMgrBoxborderw").value || "").trim();
+    if (bbwv !== "") {
+      const x = parseInt(bbwv, 10);
+      if (!Number.isNaN(x)) o.boxborderw = x;
+    }
+    const boxMgr = $("hookMgrBox");
+    if (boxMgr && cfg) {
+      const defBox = hookDrawtextBoxTruthy(
+        getMergedHookCfg(sceneIdx, hid).box
+      );
+      if (!!boxMgr.checked !== defBox) o.box = !!boxMgr.checked;
+    }
     if ($("hookMgrClearHw") && $("hookMgrClearHw").checked) {
       o.is_clear_before_hotwords = true;
     }
@@ -3852,9 +4419,9 @@ function setHwKindUI(kind, mergedOpt) {
   if (merged) {
     fillHotwordForm(merged);
     if (kind === "media_group") {
-      renderMediaGroupList(merged.media_group, getMaterialBaseFromUi());
+      renderMediaGroupList(merged.media_group);
     } else {
-      renderMediaGroupList(undefined, getMaterialBaseFromUi());
+      renderMediaGroupList(undefined);
     }
   }
   refreshHotwordSfxFieldsetVisibility();
@@ -3984,7 +4551,12 @@ function addMediaGroupRow(path, sm, mediaPlaybackSpeed) {
   inpPath.addEventListener("input", onPathMaybeVideo);
   inpPath.addEventListener("change", onPathMaybeVideo);
 
-  wireMediaPathPickerElements(inpPath, btnBr, inpFile);
+  wireMediaPathPickerElements(
+    inpPath,
+    btnBr,
+    inpFile,
+    getHotwordMaterialBaseFromUi
+  );
   btnDel.addEventListener("click", () => {
     row.remove();
     if (!list.querySelector(".hw-mg-row")) {
@@ -3994,24 +4566,23 @@ function addMediaGroupRow(path, sm, mediaPlaybackSpeed) {
   onPathMaybeVideo();
 }
 
-function renderMediaGroupList(arr, stripBaseOpt) {
+function renderMediaGroupList(arr, stripBaseGuess) {
   const list = $("hwMediaGroupList");
   if (!list) return;
   list.replaceChildren();
   const raw = Array.isArray(arr) ? arr : [];
-  const stripB =
-    stripBaseOpt != null ? trimMaterialSlashes(stripBaseOpt) : "";
-  if (raw.length === 0) {
-    addMediaGroupRow("", "", "");
-    return;
-  }
+  const guessStr =
+    stripBaseGuess != null && String(stripBaseGuess).trim() !== ""
+      ? trimMaterialSlashes(String(stripBaseGuess))
+      : "";
+  const getGuess = () => guessStr || getHotwordMaterialBaseFromUi();
+
+  const items = [];
   raw.forEach((el) => {
     if (typeof el === "string" && el.trim()) {
-      let p = el.trim();
-      if (stripB) p = stripMaterialBasePrefix(p, stripB);
-      addMediaGroupRow(p, "", "");
+      items.push({ fullPath: el.trim(), sm: "", spd: "" });
     } else if (el && typeof el === "object") {
-      let p = String(
+      const p = String(
         el.path || el.media || el.image || el.video || ""
       ).trim();
       const sm = String(el.subtitle_match || "").trim();
@@ -4021,10 +4592,37 @@ function renderMediaGroupList(arr, stripBaseOpt) {
           : el.playback_speed != null
             ? el.playback_speed
             : "";
-      if (stripB) p = stripMaterialBasePrefix(p, stripB);
-      if (p) addMediaGroupRow(p, sm, spd);
+      if (p) items.push({ fullPath: p, sm, spd });
     }
   });
+
+  if (items.length === 0) {
+    addMediaGroupRow("", "", "");
+    return;
+  }
+
+  let sharedBase = "";
+  let established = false;
+  items.forEach((it) => {
+    const full = trimMaterialSlashes(String(it.fullPath || ""));
+    if (!full) return;
+    let relOut;
+    if (!established) {
+      const s = splitMediaPathForForm(full, getGuess);
+      sharedBase = s.base;
+      relOut = s.rel;
+      if (sharedBase) {
+        const hb = $("hwf_material_base");
+        if (hb) hb.value = sharedBase;
+      }
+      established = true;
+    } else {
+      relOut = stripMaterialBasePrefix(full, sharedBase);
+      if (relOut === full && sharedBase) relOut = full;
+    }
+    addMediaGroupRow(relOut, it.sm, it.spd);
+  });
+
   if (!list.querySelector(".hw-mg-row")) {
     addMediaGroupRow("", "", "");
   }
@@ -4489,9 +5087,45 @@ function wireMaterialBasePickButtons() {
   });
 }
 
-function getMaterialBaseFromUi() {
+/** 仅背景卡「素材根」；不因热词框有值而误用其根路径参与回显/保存。 */
+function getBackgroundMediaBaseFromUi() {
+  const el = $("backgroundMediaBase");
+  return el && el.value != null ? trimMaterialSlashes(el.value) : "";
+}
+
+/** 热词弹窗 / media_group 共用「素材根」；与背景卡分离，避免回显串扰。 */
+function getHotwordMaterialBaseFromUi() {
   const el = $("hwf_material_base");
   return el && el.value != null ? trimMaterialSlashes(el.value) : "";
+}
+
+function getMaterialBaseFromUi() {
+  return getHotwordMaterialBaseFromUi();
+}
+
+/**
+ * 与背景「素材根 + 媒体路径」一致：优先按 `/material/` 拆段，再按当前根 strip，否则整段在右侧、根置空。
+ * @param {string} fullPath
+ * @param {() => string} getBaseFromUi
+ */
+function splitMediaPathForForm(fullPath, getBaseFromUi) {
+  const full = trimMaterialSlashes(String(fullPath || ""));
+  if (!full) return { base: "", rel: "" };
+  const lower = full.toLowerCase();
+  const idx = lower.indexOf("/material/");
+  if (idx >= 0) {
+    return { base: full.slice(0, idx), rel: full.slice(idx + 1) };
+  }
+  if (lower.startsWith("material/")) {
+    return { base: "", rel: full };
+  }
+  const uiB =
+    typeof getBaseFromUi === "function"
+      ? trimMaterialSlashes(getBaseFromUi() || "")
+      : "";
+  const rel = stripMaterialBasePrefix(full, uiB);
+  if (rel === full) return { base: "", rel: full };
+  return { base: uiB, rel: rel };
 }
 
 function getSfxBaseFromUi() {
@@ -4597,22 +5231,32 @@ function wireHookMaterialBaseFields() {
 }
 
 function applyMaterialBaseStripToForm(merged) {
-  const base = getMaterialBaseFromUi();
+  const baseEl = $("hwf_material_base");
   const m = $("hwf_media");
-  if (!m || !merged || typeof merged !== "object") return;
+  if (!m || !baseEl || !merged || typeof merged !== "object") return;
   const med = merged.media;
   if (med != null && String(med).trim()) {
-    m.value = stripMaterialBasePrefix(String(med).trim(), base);
+    const { base, rel } = splitMediaPathForForm(
+      String(med).trim(),
+      getHotwordMaterialBaseFromUi
+    );
+    baseEl.value = base;
+    m.value = rel;
   }
 }
 
 function applySfxBaseStripToForm(merged) {
-  const base = getSfxBaseFromUi();
+  const baseEl = $("hwf_sfx_base");
   const sfxIn = $("hwf_sfx");
-  if (!sfxIn || !merged || typeof merged !== "object") return;
+  if (!sfxIn || !baseEl || !merged || typeof merged !== "object") return;
   const sfx = merged.sfx;
   if (sfx != null && String(sfx).trim()) {
-    sfxIn.value = stripMaterialBasePrefix(String(sfx).trim(), base);
+    const { base, rel } = splitMediaPathForForm(
+      String(sfx).trim(),
+      getSfxBaseFromUi
+    );
+    baseEl.value = base;
+    sfxIn.value = rel;
   }
 }
 
@@ -4954,10 +5598,128 @@ function validateHotwordForm(kindOpt) {
   return { ok: errors.length === 0, errors, highlightIds: uniq };
 }
 
-/** 系统文件框：写入相对路径到文本框（webkitRelativePath 或仅文件名，须配合素材根）。 */
-function wireMediaPathPickerElements(text, btn, pick) {
+/** Chromium：可选文件类型，供 showOpenFilePicker。 */
+const FSA_MEDIA_TYPES = [
+  {
+    description: "图像或视频",
+    accept: {
+      "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"],
+      "video/*": [".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"],
+    },
+  },
+];
+
+const FSA_AUDIO_TYPES = [
+  {
+    description: "音频",
+    accept: {
+      "audio/*": [".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"],
+    },
+  },
+];
+
+const FSA_VIDEO_TYPES = [
+  {
+    description: "视频",
+    accept: {
+      "video/*": [".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"],
+    },
+  },
+];
+
+/** 本会话内缓存的本机项目根（须用户授权）；刷新页面后需重新选。 */
+let studioFsaProjectRootHandle = null;
+
+function studioResetFsaProjectRoot() {
+  studioFsaProjectRootHandle = null;
+}
+
+async function studioTraverseToSubdir(rootHandle, relPath) {
+  if (!rootHandle) return null;
+  const parts = trimMaterialSlashes(String(relPath || ""))
+    .split(/[/\\]+/)
+    .filter(Boolean);
+  if (!parts.length) return rootHandle;
+  let cur = rootHandle;
+  for (const p of parts) {
+    try {
+      cur = await cur.getDirectoryHandle(p);
+    } catch {
+      return rootHandle;
+    }
+  }
+  return cur;
+}
+
+/**
+ * 首次「浏览…」会请求选择本机 video-work 项目根；之后在支持 showOpenFilePicker 的浏览器中从「素材根」对应子目录打开。
+ * 不支持或用户取消时回退为普通 &lt;input type="file"&gt;。
+ */
+async function studioEnsureProjectRootDirectoryHandle() {
+  if (studioFsaProjectRootHandle) return studioFsaProjectRootHandle;
+  if (typeof window.showDirectoryPicker !== "function") return null;
+  try {
+    studioFsaProjectRootHandle = await window.showDirectoryPicker({
+      mode: "read",
+    });
+    return studioFsaProjectRootHandle;
+  } catch {
+    return null;
+  }
+}
+
+async function studioOpenFilePickerWithStartIn(textEl, pickEl, getBaseFn, types) {
+  if (!textEl || !pickEl) return;
+  if (typeof window.showOpenFilePicker !== "function") {
+    pickEl.value = "";
+    pickEl.click();
+    return;
+  }
+  const root = await studioEnsureProjectRootDirectoryHandle();
+  if (!root) {
+    pickEl.value = "";
+    pickEl.click();
+    return;
+  }
+  const baseStr =
+    typeof getBaseFn === "function"
+      ? trimMaterialSlashes(String(getBaseFn() || ""))
+      : "";
+  const startIn = (await studioTraverseToSubdir(root, baseStr)) || root;
+  try {
+    const opts = {
+      multiple: false,
+      startIn,
+      excludeAcceptAllOption: false,
+    };
+    if (types && types.length) opts.types = types;
+    const [fh] = await window.showOpenFilePicker(opts);
+    const file = await fh.getFile();
+    textEl.value = file.name;
+    textEl.dispatchEvent(new Event("input", { bubbles: true }));
+    textEl.dispatchEvent(new Event("change", { bubbles: true }));
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+    pickEl.value = "";
+    pickEl.click();
+  }
+}
+
+/**
+ * 系统文件框：写入相对路径到文本框（webkitRelativePath 或仅文件名，须配合素材根）。
+ * @param {() => string} [getBaseFn] 当前「素材根」相对项目根的路径；有则配合 FSA 从对应文件夹打开。
+ * @param {object[]} [fsaTypes] showOpenFilePicker 的 types；不传则不限类型（回退或非 FSA 时仍用 pick 的 accept）。
+ */
+function wireMediaPathPickerElements(text, btn, pick, getBaseFn, fsaTypes) {
   if (btn && pick) {
-    btn.addEventListener("click", () => pick.click());
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const types =
+        fsaTypes !== undefined && fsaTypes !== null
+          ? fsaTypes
+          : FSA_MEDIA_TYPES;
+      void studioOpenFilePickerWithStartIn(text, pick, getBaseFn, types);
+    });
   }
   if (pick && text) {
     pick.addEventListener("change", () => {
@@ -4975,16 +5737,33 @@ function wireMediaPathPickerElements(text, btn, pick) {
   }
 }
 
-function wireMediaPathPicker(textId, browseId, pickerId) {
-  wireMediaPathPickerElements($(textId), $(browseId), $(pickerId));
+function wireMediaPathPicker(textId, browseId, pickerId, getBaseFn, fsaTypes) {
+  wireMediaPathPickerElements(
+    $(textId),
+    $(browseId),
+    $(pickerId),
+    getBaseFn,
+    fsaTypes !== undefined ? fsaTypes : FSA_MEDIA_TYPES
+  );
 }
 
 function wireHotwordSfxFilePicker() {
-  wireMediaPathPickerElements($("hwf_sfx"), $("hwf_sfx_browse"), $("hwf_sfx_picker"));
+  wireMediaPathPickerElements(
+    $("hwf_sfx"),
+    $("hwf_sfx_browse"),
+    $("hwf_sfx_picker"),
+    getSfxBaseFromUi,
+    FSA_AUDIO_TYPES
+  );
 }
 
 function wireHotwordMediaFilePicker() {
-  wireMediaPathPicker("hwf_media", "hwf_media_browse", "hwf_media_picker");
+  wireMediaPathPicker(
+    "hwf_media",
+    "hwf_media_browse",
+    "hwf_media_picker",
+    getHotwordMaterialBaseFromUi
+  );
 }
 
 function wireHotwordMediaPlaybackSpeedUi() {
@@ -5012,9 +5791,15 @@ function wireHookMediaFilePickers() {
   wireMediaPathPicker(
     "hookInsertVideo",
     "hookInsertMediaBrowse",
-    "hookInsertMediaPicker"
+    "hookInsertMediaPicker",
+    getHookInsertMaterialBaseFromUi
   );
-  wireMediaPathPicker("hookMgrVideo", "hookMgrMediaBrowse", "hookMgrMediaPicker");
+  wireMediaPathPicker(
+    "hookMgrVideo",
+    "hookMgrMediaBrowse",
+    "hookMgrMediaPicker",
+    getHookMgrMaterialBaseFromUi
+  );
 }
 
 function wireHookPlaybackSpeedUi() {
@@ -5959,10 +6744,11 @@ function buildSceneRow(sc, i) {
   inpBgmPath.autocomplete = "off";
   applyStoredMaterialBaseIfEmpty(inpBgmBase);
   if (bgmRaw && bgmRaw.path != null) {
-    inpBgmPath.value = stripMaterialBasePrefix(
-      String(bgmRaw.path),
-      trimMaterialSlashes(inpBgmBase.value)
-    );
+    const full = String(bgmRaw.path).trim();
+    const getBgmBase = () => trimMaterialSlashes(inpBgmBase.value || "");
+    const { base, rel } = splitMediaPathForForm(full, getBgmBase);
+    inpBgmBase.value = base;
+    inpBgmPath.value = rel;
   }
   wireSceneBgmMaterialBase(inpBgmBase);
   const btnBgmBrowse = document.createElement("button");
@@ -5995,7 +6781,13 @@ function buildSceneRow(sc, i) {
       startPath: inpBgmBase.value,
     })
   );
-  wireMediaPathPickerElements(inpBgmPath, btnBgmBrowse, pickBgm);
+  wireMediaPathPickerElements(
+    inpBgmPath,
+    btnBgmBrowse,
+    pickBgm,
+    () => trimMaterialSlashes(inpBgmBase.value || ""),
+    FSA_AUDIO_TYPES
+  );
   fsPath.appendChild(labBgmPath);
   appendBgmModule(fsPath, "① 音频路径");
   const fsGain = document.createElement("fieldset");
@@ -6175,17 +6967,46 @@ function buildSceneRow(sc, i) {
   const bridgePathText = document.createElement("span");
   bridgePathText.className = "hw-lbl";
   bridgePathText.innerHTML =
-    "过渡素材路径 <code>video</code>/<code>path</code>（系统选视频，可看预览）";
+    "素材根路径 + <code>video</code>/<code>path</code>（<strong>目录…</strong>项目内；<strong>浏览…</strong>系统选视频）";
   bridgePathLbl.appendChild(bridgePathText);
   const bridgePathRow = document.createElement("div");
-  bridgePathRow.className = "hw-media-path-row scene-bridge-path-row";
+  bridgePathRow.className =
+    "hw-media-path-row hw-media-path-row--with-base scene-bridge-path-row";
+  const bridgeBaseHost = document.createElement("div");
+  bridgeBaseHost.className = "hw-mat-base-host";
+  const bridgeBaseInline = document.createElement("div");
+  bridgeBaseInline.className = "hw-mat-base-inline";
+  const bridgeMatBase = document.createElement("input");
+  bridgeMatBase.type = "text";
+  bridgeMatBase.className = "scene-bridge-mat-base";
+  bridgeMatBase.placeholder = "素材根，如 material/项目";
+  bridgeMatBase.spellcheck = false;
+  bridgeMatBase.autocomplete = "off";
+  const bridgeBaseBrowse = document.createElement("button");
+  bridgeBaseBrowse.type = "button";
+  bridgeBaseBrowse.className = "btn-mini btn-mat-base-pick";
+  bridgeBaseBrowse.title = "在项目内选择目录填入素材根";
+  setButtonIconContent(bridgeBaseBrowse, UI_ICONS.folder, "目录…");
+  bridgeBaseInline.appendChild(bridgeMatBase);
+  bridgeBaseInline.appendChild(bridgeBaseBrowse);
+  bridgeBaseHost.appendChild(bridgeBaseInline);
   const bridgeVideoInp = document.createElement("input");
   bridgeVideoInp.type = "text";
   bridgeVideoInp.className = "scene-bridge-video";
   bridgeVideoInp.placeholder = "文件名或子路径，如 scene_001/bridge.mp4";
   bridgeVideoInp.spellcheck = false;
   bridgeVideoInp.autocomplete = "off";
-  bridgeVideoInp.value = bridgeVideo;
+  applyStoredMaterialBaseIfEmpty(bridgeMatBase);
+  if (bridgeVideo) {
+    const getBridgeBase = () => trimMaterialSlashes(bridgeMatBase.value || "");
+    const { base, rel } = splitMediaPathForForm(
+      String(bridgeVideo).trim(),
+      getBridgeBase
+    );
+    bridgeMatBase.value = base;
+    bridgeVideoInp.value = rel;
+  }
+  wireSceneBgmMaterialBase(bridgeMatBase);
   const bridgeBrowseBtn = document.createElement("button");
   bridgeBrowseBtn.type = "button";
   bridgeBrowseBtn.className = "btn-mini";
@@ -6196,6 +7017,7 @@ function buildSceneRow(sc, i) {
   bridgePicker.className = "hw-media-file-input";
   bridgePicker.setAttribute("accept", "video/*,.mkv,.mov,.webm,.mp4,.m4v,.avi");
   bridgePicker.tabIndex = -1;
+  bridgePathRow.appendChild(bridgeBaseHost);
   bridgePathRow.appendChild(bridgeVideoInp);
   bridgePathRow.appendChild(bridgeBrowseBtn);
   bridgePathRow.appendChild(bridgePicker);
@@ -6203,10 +7025,23 @@ function buildSceneRow(sc, i) {
   const bridgePathSub = document.createElement("span");
   bridgePathSub.className = "hw-lbl-sub scene-bgm-path-sub";
   bridgePathSub.innerHTML =
-    "优先写 <code>video</code>；保存后统一写入该键（兼容旧键 <code>path</code>）。";
+    "保存时将「素材根」与右侧拼接写入 <code>bridge_after.video</code>；右侧也可填相对项目根完整路径。优先写 <code>video</code>（兼容旧键 <code>path</code>）。";
   bridgePathLbl.appendChild(bridgePathSub);
   bridgeMediaMod.appendChild(bridgePathLbl);
-  wireMediaPathPickerElements(bridgeVideoInp, bridgeBrowseBtn, bridgePicker);
+  bridgeBaseBrowse.addEventListener("click", () =>
+    openWorkspacePathBrowser({
+      baseEl: bridgeMatBase,
+      relEl: null,
+      startPath: bridgeMatBase.value,
+    })
+  );
+  wireMediaPathPickerElements(
+    bridgeVideoInp,
+    bridgeBrowseBtn,
+    bridgePicker,
+    () => trimMaterialSlashes(bridgeMatBase.value || ""),
+    FSA_VIDEO_TYPES
+  );
   const bridgeSubLbl = document.createElement("label");
   bridgeSubLbl.className = "hw-fld";
   bridgeSubLbl.innerHTML =
@@ -6493,6 +7328,8 @@ function renderSingleSceneEditor() {
       '<p class="hint">该模版暂无 <code>scenes</code> 或为空。</p>';
     updateRenderSceneHint();
     fillSceneTitleFormFromCfg();
+    fillHooksDefaultsFormFromCfg();
+    fillBackgroundFormFromCfg();
     return;
   }
   if (selectedSceneIdx < 0 || selectedSceneIdx >= cfg.scenes.length) {
@@ -6505,6 +7342,8 @@ function renderSingleSceneEditor() {
   attachSceneRowTextareaAutoGrow(sceneRow);
   updateRenderSceneHint();
   fillSceneTitleFormFromCfg();
+  fillHooksDefaultsFormFromCfg();
+  fillBackgroundFormFromCfg();
 }
 
 function populateSceneSelect() {
@@ -6689,6 +7528,7 @@ async function loadTemplate() {
       ? 0
       : Math.max(0, Math.min(rememberedIdx, Math.max(0, cfg.scenes.length - 1)));
   syncRootTemplateFlagsFromCfg();
+  syncMinimaxVoiceSelectForCurrentTemplate();
   syncRenderContinueByToggle();
   populateSceneSelect();
   renderSingleSceneEditor();
@@ -6711,6 +7551,7 @@ async function persistTemplate(opts = {}) {
   }
   collectRootTemplateFlagsIntoCfg();
   collectCurrentSceneFromEditor();
+  collectBackgroundIntoCfg();
   if (
     cfg &&
     Array.isArray(cfg.scenes) &&
@@ -6760,7 +7601,16 @@ function init() {
   wireOpenDetailsLinks();
   installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
-  refreshTemplates()
+  const voiceSel = $("cfgMinimaxVoiceSelect");
+  if (voiceSel) {
+    voiceSel.addEventListener("change", () => {
+      setStoredMinimaxVoiceForTemplate(currentPath, voiceSel.value);
+    });
+  }
+  Promise.all([
+    refreshMinimaxVoiceOptions().catch(() => {}),
+    refreshTemplates(),
+  ])
     .then(() => {
       if (tryApplyRememberedTemplateSelection()) {
         return loadTemplate();
@@ -6783,7 +7633,133 @@ function init() {
   if (sceneTitleEn) {
     sceneTitleEn.addEventListener("change", () => syncSceneTitleTextareaDisabled());
   }
+  
+  const btnSaveHooksDefaults = $("btnSaveHooksDefaults");
+  if (btnSaveHooksDefaults) {
+    btnSaveHooksDefaults.addEventListener("click", () => {
+      try {
+        collectHooksDefaultsIntoCfg();
+        persistTemplate({ silent: true }).then(() => {
+          // 可以添加保存成功的提示
+        }).catch((e) => {
+          alert(e.message || e);
+        });
+      } catch (e) {
+        alert(e.message || e);
+      }
+    });
+  }
   initSoloSceneRenderToggleFromStorage();
+  
+  // 视频背景配置事件监听
+  const btnBackgroundMediaBaseBrowse = $("btnBackgroundMediaBaseBrowse");
+  const backgroundMediaBase = $("backgroundMediaBase");
+  if (btnBackgroundMediaBaseBrowse && backgroundMediaBase) {
+    btnBackgroundMediaBaseBrowse.addEventListener("click", () =>
+      openWorkspacePathBrowser({ 
+        baseEl: backgroundMediaBase, 
+        relEl: null, 
+        startPath: backgroundMediaBase.value 
+      })
+    );
+    
+    // 同步素材根到localStorage
+    const saveMaterialBase = () => {
+      try {
+        localStorage.setItem(CS_MATERIAL_BASE_KEY, String(backgroundMediaBase.value).trim());
+      } catch (e) {
+        /* ignore */
+      }
+    };
+    backgroundMediaBase.addEventListener("change", saveMaterialBase);
+    backgroundMediaBase.addEventListener("blur", saveMaterialBase);
+    
+    // 应用存储的素材根
+    applyStoredMaterialBaseIfEmpty(backgroundMediaBase);
+  }
+  
+  const btnSaveBackground = $("btnSaveBackground");
+  if (btnSaveBackground) {
+    btnSaveBackground.addEventListener("click", () => {
+      try {
+        collectBackgroundIntoCfg();
+        persistTemplate({ silent: true }).then(() => {
+          // 可以添加保存成功的提示
+        }).catch((e) => {
+          alert(e.message || e);
+        });
+      } catch (e) {
+        alert(e.message || e);
+      }
+    });
+  }
+  
+  const btnBrowseBackgroundMedia = $("btnBrowseBackgroundMedia");
+  const backgroundMediaPicker = $("backgroundMediaPicker");
+  if (btnBrowseBackgroundMedia && backgroundMediaPicker) {
+    btnBrowseBackgroundMedia.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const bgMediaInp = $("backgroundMedia");
+      if (!bgMediaInp) {
+        backgroundMediaPicker.value = "";
+        backgroundMediaPicker.click();
+        return;
+      }
+      void studioOpenFilePickerWithStartIn(
+        bgMediaInp,
+        backgroundMediaPicker,
+        getBackgroundMediaBaseFromUi,
+        FSA_MEDIA_TYPES
+      );
+    });
+    backgroundMediaPicker.addEventListener("change", (e) => {
+      const mediaInput = $("backgroundMedia");
+      if (mediaInput && e.target.files.length > 0) {
+        const file = e.target.files[0];
+        mediaInput.value = file.name;
+        const co = $("backgroundColorOnly");
+        if (co) co.checked = false;
+        syncBackgroundColorOnlyRowState();
+      }
+    });
+  }
+  const backgroundColorOnly = $("backgroundColorOnly");
+  const backgroundMedia = $("backgroundMedia");
+  if (backgroundColorOnly) {
+    backgroundColorOnly.addEventListener("change", () => {
+      if (backgroundColorOnly.checked) {
+        const b = $("backgroundMediaBase");
+        const m = $("backgroundMedia");
+        const s = $("backgroundMediaPlaybackSpeed");
+        if (b) b.value = "";
+        if (m) m.value = "";
+        if (s) s.value = "";
+      }
+      syncBackgroundColorOnlyRowState();
+    });
+  }
+  const uncheckBgColorOnlyIfHasJoinedPath = () => {
+    const co = $("backgroundColorOnly");
+    if (!co || !co.checked) return;
+    const joined = materialJoin(
+      getBackgroundMediaBaseFromUi(),
+      backgroundMedia && backgroundMedia.value != null
+        ? String(backgroundMedia.value).trim()
+        : ""
+    );
+    if (joined) {
+      co.checked = false;
+      syncBackgroundColorOnlyRowState();
+    }
+  };
+  if (backgroundMedia) {
+    backgroundMedia.addEventListener("input", uncheckBgColorOnlyIfHasJoinedPath);
+    backgroundMedia.addEventListener("change", uncheckBgColorOnlyIfHasJoinedPath);
+  }
+  if (backgroundMediaBase) {
+    backgroundMediaBase.addEventListener("input", uncheckBgColorOnlyIfHasJoinedPath);
+    backgroundMediaBase.addEventListener("change", uncheckBgColorOnlyIfHasJoinedPath);
+  }
   const sceneSel = $("sceneSelect");
   if (sceneSel) {
     sceneSel.addEventListener("change", () => {

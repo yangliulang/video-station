@@ -550,6 +550,28 @@ textarea::-webkit-scrollbar-thumb:hover {
   flex-shrink: 0;
 }
 
+.root-minimax-voice-row {
+  width: 100%;
+  margin-top: 0.15rem;
+}
+.root-minimax-voice-row label.grow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  max-width: 100%;
+  cursor: default;
+}
+.root-minimax-voice-row select {
+  width: 100%;
+  max-width: 100%;
+}
+p.hint.root-minimax-voice-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 .scene-title-card .scene-title-scene-hint {
   margin: 0.25rem 0 0.5rem;
   color: #8b949e;
@@ -1783,7 +1805,8 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
 }
 .hw-media-path-row--with-base > input#hwf_media,
 .hw-media-path-row--with-base > input#hookMgrVideo,
-.hw-media-path-row--with-base > input#hookInsertVideo {
+.hw-media-path-row--with-base > input#hookInsertVideo,
+.hw-media-path-row--with-base > input#backgroundMedia {
   flex: 1.4 1 140px;
 }
 .hw-mat-base-host--block {
@@ -2327,6 +2350,19 @@ dialog.hw-dlg:not(.hw-dlg--frame) .hw-dlg-form {
   min-width: 140px;
   margin-bottom: 0.55rem;
 }
+
+.hw-fld--third {
+  flex: 1 1 calc(33.333% - 0.5rem);
+  min-width: 120px;
+  margin-bottom: 0.55rem;
+}
+
+.hw-fld--two-thirds {
+  flex: 1 1 calc(66.667% - 0.5rem);
+  min-width: 240px;
+  margin-bottom: 0.55rem;
+}
+
 .hw-fld-row--check {
   align-items: center;
   margin-bottom: 0.45rem;

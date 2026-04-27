@@ -102,6 +102,25 @@
         </div>
         <div class="card__body" id="cardBodyHooksDefaults">
         <p class="hint">根级钩子默认配置。与分镜级 <code>scenes[].hooks</code> 浅合并，根级默认优先。用于正文内 <code>&lt;hook id="…"&gt;…&lt;/hook&gt;</code> 的文本/媒体叠层（drawtext 或图/视频）。</p>
+
+        <fieldset class="hw-fs">
+          <legend>叠层动效（文案与媒体共用）<code>hook_enter</code> · <code>hook_exit</code></legend>
+          <p class="hint">匹配到钩子时对叠层做入场/出场动画；预设与管线一致，见 <code>scripts/render/hook_overlay_motion.py</code>。</p>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">入场预设 <code>hook_enter</code></span>
+              <select id="hooksDefaultsHookEnter"></select>
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">出场预设 <code>hook_exit</code></span>
+              <select id="hooksDefaultsHookExit"></select>
+            </label>
+          </div>
+          <label class="hw-fld">
+            <span class="hw-lbl">入/出场时长（秒）<code>hook_anim_duration_sec</code></span>
+            <input type="number" id="hooksDefaultsHookAnimDur" step="any" min="0.08" max="2" placeholder="默认约 0.35" />
+          </label>
+        </fieldset>
         
         <fieldset class="hw-fs">
           <legend>纯文案钩子默认（drawtext）</legend>
@@ -805,6 +824,23 @@
           <textarea id="hookInsertInner" rows="3" spellcheck="false" placeholder="可选；纯文案时为叠字，图/视频可作说明"></textarea>
         </label>
       </fieldset>
+      <fieldset class="hw-fs">
+        <legend>叠层动效</legend>
+        <div class="hw-fld-row">
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">入场 <code>hook_enter</code></span>
+            <select id="hookInsertHookEnter"></select>
+          </label>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">出场 <code>hook_exit</code></span>
+            <select id="hookInsertHookExit"></select>
+          </label>
+        </div>
+        <label class="hw-fld">
+          <span class="hw-lbl">时长（秒）<code>hook_anim_duration_sec</code></span>
+          <input type="number" id="hookInsertHookAnimDur" step="any" min="0.08" max="2" placeholder="默认约 0.35" />
+        </label>
+      </fieldset>
       <fieldset id="hookInsertRowText" class="hw-fs hook-insert-text-fieldset" hidden>
         <legend>纯文案样式 · drawtext</legend>
         <p class="hint hook-mgr-block-hint">写入 <code>scenes[n].hooks[id]</code>，与根级 <code>hooks_defaults</code> 浅合并；留空项不落盘，沿用默认。打开弹窗时会用当前模版的 <code>hooks_defaults</code> 预填。</p>
@@ -928,6 +964,23 @@
           <label class="hw-kind-opt"><input type="radio" name="hookMgrKind" value="text" /> 纯文案 <span class="hw-kind-code">drawtext</span></label>
           <label class="hw-kind-opt"><input type="radio" name="hookMgrKind" value="media" checked /> 图/视频素材</label>
         </div>
+      </fieldset>
+      <fieldset class="hw-fs">
+        <legend>叠层动效</legend>
+        <div class="hw-fld-row">
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">入场 <code>hook_enter</code></span>
+            <select id="hookMgrHookEnter"></select>
+          </label>
+          <label class="hw-fld hw-fld--half">
+            <span class="hw-lbl">出场 <code>hook_exit</code></span>
+            <select id="hookMgrHookExit"></select>
+          </label>
+        </div>
+        <label class="hw-fld">
+          <span class="hw-lbl">时长（秒）<code>hook_anim_duration_sec</code></span>
+          <input type="number" id="hookMgrHookAnimDur" step="any" min="0.08" max="2" placeholder="默认约 0.35" />
+        </label>
       </fieldset>
       <div id="hookMgrBlockText" class="hook-mgr-block" hidden>
         <fieldset class="hw-fs">

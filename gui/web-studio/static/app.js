@@ -2961,11 +2961,14 @@ function fillHooksDefaultsFormFromCfg() {
   const mixinTimelineEl = $("hooksDefaultsMixinTimeline");
   const clearHotwordsEl = $("hooksDefaultsClearHotwords");
   const muteBgmEl = $("hooksDefaultsMuteBgm");
+  const hookEnterDefEl = $("hooksDefaultsHookEnter");
+  const hookExitDefEl = $("hooksDefaultsHookExit");
+  const hookAnimDurDefEl = $("hooksDefaultsHookAnimDur");
 
   if (!fontSizeEl || !fontColorEl || !yEl || !boxEl || !boxColorEl || 
       !borderWEl || !durationSecEl || !hookFontEl || !mediaFillCanvasEl || !mediaSizeScaleEl || 
       !muteVideoEl || !lowVolumeEl || !mediaPlaybackSpeedEl || !mixinTimelineEl || 
-      !clearHotwordsEl || !muteBgmEl) return;
+      !clearHotwordsEl || !muteBgmEl || !hookEnterDefEl || !hookExitDefEl || !hookAnimDurDefEl) return;
 
   if (!cfg || !cfg.hooks_defaults || typeof cfg.hooks_defaults !== "object") {
     fontSizeEl.value = "";
@@ -2984,6 +2987,9 @@ function fillHooksDefaultsFormFromCfg() {
     mixinTimelineEl.checked = false;
     clearHotwordsEl.checked = false;
     muteBgmEl.checked = false;
+    setHookMotionSelectValue(hookEnterDefEl, "none");
+    setHookMotionSelectValue(hookExitDefEl, "none");
+    hookAnimDurDefEl.value = "";
     return;
   }
 
@@ -3009,6 +3015,12 @@ function fillHooksDefaultsFormFromCfg() {
     mixinTimelineEl.checked = !!defaults.is_mixin_timeline;
     clearHotwordsEl.checked = !!defaults.is_clear_before_hotwords;
     muteBgmEl.checked = defaults.is_mute_bgm !== false;
+
+    setHookMotionSelectValue(hookEnterDefEl, hookMotionEnterFromCfg(defaults));
+    setHookMotionSelectValue(hookExitDefEl, hookMotionExitFromCfg(defaults));
+    const had = defaults.hook_anim_duration_sec;
+    hookAnimDurDefEl.value =
+      had != null && had !== "" && !Number.isNaN(Number(had)) ? String(had) : "";
   }
 }
 
@@ -3031,11 +3043,14 @@ function collectHooksDefaultsIntoCfg() {
   const mixinTimelineEl = $("hooksDefaultsMixinTimeline");
   const clearHotwordsEl = $("hooksDefaultsClearHotwords");
   const muteBgmEl = $("hooksDefaultsMuteBgm");
+  const hookEnterDefEl = $("hooksDefaultsHookEnter");
+  const hookExitDefEl = $("hooksDefaultsHookExit");
+  const hookAnimDurDefEl = $("hooksDefaultsHookAnimDur");
 
   if (!fontSizeEl || !fontColorEl || !yEl || !boxEl || !boxColorEl || 
       !borderWEl || !durationSecEl || !hookFontEl || !mediaFillCanvasEl || !mediaSizeScaleEl || 
       !muteVideoEl || !lowVolumeEl || !mediaPlaybackSpeedEl || !mixinTimelineEl || 
-      !clearHotwordsEl || !muteBgmEl) return;
+      !clearHotwordsEl || !muteBgmEl || !hookEnterDefEl || !hookExitDefEl || !hookAnimDurDefEl) return;
 
   const defaults = {};
 
@@ -3073,6 +3088,16 @@ function collectHooksDefaultsIntoCfg() {
   if (mixinTimelineEl.checked) defaults.is_mixin_timeline = true;
   if (clearHotwordsEl.checked) defaults.is_clear_before_hotwords = true;
   if (muteBgmEl.checked) defaults.is_mute_bgm = true;
+
+  const hEn = hookMotionReadSelect(hookEnterDefEl);
+  const hEx = hookMotionReadSelect(hookExitDefEl);
+  const hDurRaw = String(hookAnimDurDefEl.value || "").trim();
+  if (hEn) defaults.hook_enter = hEn;
+  if (hEx) defaults.hook_exit = hEx;
+  if (hDurRaw !== "") {
+    const n = parseFloat(hDurRaw);
+    if (!Number.isNaN(n)) defaults.hook_anim_duration_sec = n;
+  }
 
   cfg.hooks_defaults = defaults;
 }
@@ -3260,6 +3285,85 @@ function hookDrawtextBoxTruthy(v) {
   if (v === false || v === 0 || v === null || v === undefined) return false;
   if (typeof v === "string") return /^(1|true|yes|on)$/i.test(v.trim());
   return false;
+}
+
+/** 与 `scripts/render/hook_overlay_motion.py` 中预设 id 一致（供 Web 下拉框）。 */
+const HOOK_MOTION_PRESET_ENTRIES = [
+  ["none", "无"],
+  ["fade_in", "淡入"],
+  ["fade_out", "淡出"],
+  ["slide_up", "上滑入 / 下滑出"],
+  ["slide_down", "下滑入 / 上滑出"],
+  ["slide_left", "左滑入 / 右滑出"],
+  ["slide_right", "右滑入 / 左滑出"],
+  ["zoom_in", "缩放弹入（媒体为主）"],
+  ["pop_in", "弹入"],
+  ["paste", "贴纸落下"],
+];
+
+function ensureHookMotionSelectOptions(el) {
+  if (!el || el.getAttribute("data-hook-motion-options") === "1") return;
+  el.setAttribute("data-hook-motion-options", "1");
+  el.innerHTML = "";
+  for (const [val, label] of HOOK_MOTION_PRESET_ENTRIES) {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = label;
+    el.appendChild(o);
+  }
+}
+
+function setHookMotionSelectValue(el, raw) {
+  ensureHookMotionSelectOptions(el);
+  if (!el) return;
+  const want =
+    raw != null && String(raw).trim() !== "" ? String(raw).trim() : "none";
+  el.value = [...el.options].some((op) => op.value === want) ? want : "none";
+}
+
+function hookMotionReadSelect(el) {
+  if (!el) return "";
+  ensureHookMotionSelectOptions(el);
+  const v = el.value;
+  return v && v !== "none" ? v : "";
+}
+
+function hookMotionEnterFromCfg(d) {
+  if (!d || typeof d !== "object") return "";
+  const v = d.hook_enter ?? d.hook_enter_preset ?? d.enter_preset;
+  return v != null && String(v).trim() !== "" ? String(v).trim() : "";
+}
+
+function hookMotionExitFromCfg(d) {
+  if (!d || typeof d !== "object") return "";
+  const v = d.hook_exit ?? d.hook_exit_preset ?? d.exit_preset;
+  return v != null && String(v).trim() !== "" ? String(v).trim() : "";
+}
+
+/** 写入配置对象：仅非空 / 非 none 落盘。 */
+function applyHookMotionToCfgObject(o, enterId, exitId, durId) {
+  if (!o || typeof o !== "object") return;
+  const he = hookMotionReadSelect($(enterId));
+  const hx = hookMotionReadSelect($(exitId));
+  const durEl = $(durId);
+  const dRaw = durEl && String(durEl.value || "").trim();
+  if (he) o.hook_enter = he;
+  if (hx) o.hook_exit = hx;
+  if (dRaw !== "") {
+    const n = parseFloat(dRaw);
+    if (!Number.isNaN(n)) o.hook_anim_duration_sec = n;
+  }
+}
+
+function fillHookMotionFieldsFromCfg(d) {
+  setHookMotionSelectValue($("hookInsertHookEnter"), hookMotionEnterFromCfg(d));
+  setHookMotionSelectValue($("hookInsertHookExit"), hookMotionExitFromCfg(d));
+  const ad = $("hookInsertHookAnimDur");
+  if (ad) {
+    const x = d && d.hook_anim_duration_sec;
+    ad.value =
+      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
+  }
 }
 
 function removeHookMarkersForId(text, id) {
@@ -3544,6 +3648,7 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (cl) cl.checked = !!d.is_clear_before_hotwords;
   const hf = $("hookInsertHookFont");
   if (hf) hf.value = d.font != null ? String(d.font) : "";
+  fillHookMotionFieldsFromCfg(d);
 }
 
 /** 从插入弹窗收集纯文案 hook 配置（与 pipeline drawtext 一致）。 */
@@ -3602,6 +3707,12 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
   if ($("hookInsertClearHw") && $("hookInsertClearHw").checked) {
     o.is_clear_before_hotwords = true;
   }
+  applyHookMotionToCfgObject(
+    o,
+    "hookInsertHookEnter",
+    "hookInsertHookExit",
+    "hookInsertHookAnimDur"
+  );
   return o;
 }
 
@@ -3773,6 +3884,12 @@ async function commitHookInsert() {
       if (fullBleed) {
         o.is_clear_before_hotwords = true;
       }
+      applyHookMotionToCfgObject(
+        o,
+        "hookInsertHookEnter",
+        "hookInsertHookExit",
+        "hookInsertHookAnimDur"
+      );
       sc.hooks[id] = o;
     }
   }
@@ -3829,6 +3946,10 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (kb) kb.checked = false;
     if (hmf) hmf.checked = false;
     if (bx) bx.checked = false;
+    setHookMotionSelectValue($("hookMgrHookEnter"), "none");
+    setHookMotionSelectValue($("hookMgrHookExit"), "none");
+    const hmad = $("hookMgrHookAnimDur");
+    if (hmad) hmad.value = "";
     const mediaR = document.querySelector(
       'input[name="hookMgrKind"][value="media"]'
     );
@@ -3879,6 +4000,15 @@ function fillHookMgrForm(sceneIdx, hid) {
   }
   const boxCh = $("hookMgrBox");
   if (boxCh) boxCh.checked = hookDrawtextBoxTruthy(m.box);
+
+  setHookMotionSelectValue($("hookMgrHookEnter"), hookMotionEnterFromCfg(m));
+  setHookMotionSelectValue($("hookMgrHookExit"), hookMotionExitFromCfg(m));
+  const hmad = $("hookMgrHookAnimDur");
+  if (hmad) {
+    const hd = m.hook_anim_duration_sec;
+    hmad.value =
+      hd != null && hd !== "" && !Number.isNaN(Number(hd)) ? String(hd) : "";
+  }
 
   const ms = m.media_size && typeof m.media_size === "object" ? m.media_size : {};
   const hasMs = Object.keys(ms).length > 0;
@@ -4111,6 +4241,12 @@ async function commitHookMgrSave() {
     if ($("hookMgrClearHw") && $("hookMgrClearHw").checked) {
       o.is_clear_before_hotwords = true;
     }
+    applyHookMotionToCfgObject(
+      o,
+      "hookMgrHookEnter",
+      "hookMgrHookExit",
+      "hookMgrHookAnimDur"
+    );
     sc.hooks[hid] = o;
   } else {
     const pathErrs = validateHookMediaResourcePath(
@@ -4205,6 +4341,12 @@ async function commitHookMgrSave() {
         if (!Number.isNaN(x)) o.duration_sec = x;
       }
     }
+    applyHookMotionToCfgObject(
+      o,
+      "hookMgrHookEnter",
+      "hookMgrHookExit",
+      "hookMgrHookAnimDur"
+    );
     sc.hooks[hid] = o;
   }
   try {

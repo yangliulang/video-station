@@ -33,7 +33,7 @@
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
-  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -76,6 +76,12 @@ for _d in ("common", "render", "topic"):
         sys.path.insert(0, _p)
 
 from hook_markers import hook_layout_for_fingerprint, parse_hook_markers, strip_hook_markers
+from hook_overlay_motion import (
+    hook_drawtext_motion,
+    hook_media_chain_suffix,
+    hook_media_overlay_xy,
+    resolve_hook_motion_from_cfg,
+)
 
 from minimax.pipeline_05_minimax_voice import minimax_voice_setting_from_cfg
 
@@ -2489,15 +2495,21 @@ def append_scene_hooks_to_visual_bundle(
             _hk_pre = _hotword_overlay_video_speed_prefix(
                 vid_p, True, _hk_spd, canvas_fps
             )
+            _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
+            _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
+            _hk_ox, _hk_oy = hook_media_overlay_xy(st, en, win_dur, _hk_mot)
             # 叠层轨须对齐主时间轴：否则从 t=0 起播，到 enable 窗口 [st,en] 时已错帧/已过片，看起来像卡住不播
-            extra_parts.append(
+            _vchain = (
                 f"[{vin}:v]{_hk_pre}trim=start=0:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
-                f"setpts=PTS+{st:.6f}/TB,{vf_scale}[{scaled}]"
+                f"setpts=PTS+{st:.6f}/TB,{vf_scale}"
             )
+            if _hk_msfx:
+                _vchain += f",{_hk_msfx}"
+            extra_parts.append(f"{_vchain}[{scaled}]")
             nxt = f"hk{scene_idx}_{j}out"
             # 禁止 shortest=1：叠层轨经 trim 后比主轨短，会整条输出被截到叠层时长，成片在钩子处「突然结束」
             extra_parts.append(
-                f"[{cur}][{scaled}]overlay=x=(W-w)/2:y=(H-h)/2:format=auto:shortest=0:enable='{enable}'[{nxt}]"
+                f"[{cur}][{scaled}]overlay=x={_hk_ox}:y={_hk_oy}:format=auto:shortest=0:enable='{enable}'[{nxt}]"
             )
             cur = nxt
             continue
@@ -2509,11 +2521,15 @@ def append_scene_hooks_to_visual_bundle(
             scaled = f"hk{scene_idx}_{j}is"
             nxt = f"hk{scene_idx}_{j}out"
             vf_scale = _hook_overlay_media_scale_filters(cfg_h, width, height)
+            _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
+            _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
+            _hk_ox, _hk_oy = hook_media_overlay_xy(st, en, win_dur, _hk_mot)
+            _ichain = f"[{iin}:v]{vf_scale},setpts=PTS+{st:.6f}/TB"
+            if _hk_msfx:
+                _ichain += f",{_hk_msfx}"
+            extra_parts.append(f"{_ichain}[{scaled}]")
             extra_parts.append(
-                f"[{iin}:v]{vf_scale},setpts=PTS+{st:.6f}/TB[{scaled}]"
-            )
-            extra_parts.append(
-                f"[{cur}][{scaled}]overlay=x=(W-w)/2:y=(H-h)/2:format=auto:shortest=0:enable='{enable}'[{nxt}]"
+                f"[{cur}][{scaled}]overlay=x={_hk_ox}:y={_hk_oy}:format=auto:shortest=0:enable='{enable}'[{nxt}]"
             )
             cur = nxt
             continue
@@ -2534,10 +2550,16 @@ def append_scene_hooks_to_visual_bundle(
             bcol = str(cfg_h.get("boxcolor", "black@0.45")).strip() or "black@0.45"
             bbw = int(cfg_h.get("boxborderw", 10))
             box_part = f"box=1:boxcolor={bcol}:boxborderw={bbw}:"
+        _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
+        _hk_al, _hk_xe, _hk_ye = hook_drawtext_motion(
+            st, en, win_dur, _hk_mot, yexpr, "(w-text_w)/2"
+        )
         dt = (
             f"drawtext=textfile='{esc_tf}'{font_piece}:fontsize={fs}:fontcolor={fcol}:borderw={bw}:"
-            f"{box_part}x=(w-text_w)/2:y={yexpr}:enable='{enable}'"
+            f"{box_part}x={_hk_xe}:y={_hk_ye}:enable='{enable}'"
         )
+        if _hk_al is not None:
+            dt += f":alpha='{_hk_al}'"
         if fc:
             nxt = f"hk{scene_idx}_{j}dt"
             extra_parts.append(f"[{cur}]{dt}[{nxt}]")

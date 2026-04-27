@@ -1674,6 +1674,32 @@ def _hook_media_fill_canvas(cfg_h: dict) -> bool:
     return _hook_truthy_config(cfg_h.get("media_fill_canvas"))
 
 
+def _hook_media_size_specifies_overlay_box(cfg_h: dict) -> bool:
+    """合并配置里是否带有有效 ``media_size``（scale 或宽高），表示要小框叠层而非整幅铺满。"""
+    if not isinstance(cfg_h, dict):
+        return False
+    ms = cfg_h.get("media_size")
+    if not isinstance(ms, dict):
+        return False
+    for key in ("width", "height"):
+        v = ms.get(key)
+        if v is None:
+            continue
+        try:
+            if float(v) > 0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    sc = ms.get("scale")
+    if sc is not None:
+        try:
+            if float(sc) > 0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def _hook_should_mute_bgm(cfg_h: dict) -> bool:
     """叠层 ``[start,end]`` 内是否压低全局 BGM：显式 ``is_mute_bgm`` 优先；未写时 ``is_mixin_timeline`` 为真则默认压低。"""
     if "is_mute_bgm" in cfg_h:
@@ -2296,13 +2322,16 @@ def _hook_overlay_media_scale_filters(
 ) -> str:
     """钩子图/视频的 scale（及必要时 pad/crop）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
 
-    若 ``media_fill_canvas: true``：与热词全幅 media 一致，cover 铺满画布后居中 crop。
+    若 ``media_fill_canvas: true`` 且**未**写有效 ``media_size``：与热词全幅 media 一致，cover 铺满画布后居中 crop。
+    （根级 ``hooks_defaults`` 若打开铺满，而本条写了 ``media_size.scale`` 等，以画幅为准，避免 scale 被吞。）
 
     否则优先级：① `media_size.width` + `media_size.height` 均有效 → 缩放到不超过该框并 pad 至该像素；② 否则若
     `media_size.scale` 有效 → 按视窗宽度比例（>1 视为百分比如 50=50% 宽；≤1 视为占屏宽比例）；③ 仅宽或仅高 →
     单边约束；④ 否则 `overlay_width_fraction` / 默认 1/4 宽。
     """
-    if _hook_media_fill_canvas(cfg_h):
+    if _hook_media_fill_canvas(cfg_h) and not _hook_media_size_specifies_overlay_box(
+        cfg_h
+    ):
         tw = max(2, int(canvas_w))
         th = max(2, int(canvas_h))
         return (

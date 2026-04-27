@@ -3064,8 +3064,8 @@ function collectHooksDefaultsIntoCfg() {
   if (durationSecEl.value.trim()) defaults.duration_sec = parseFloat(durationSecEl.value);
   if (hookFontEl.value.trim()) defaults.font = hookFontEl.value.trim();
 
-  // 媒体钩子默认
-  if (mediaFillCanvasEl.checked) defaults.media_fill_canvas = true;
+  // 媒体钩子默认（未勾选须显式 false，否则与根级 true 合并后会吞掉子项 media_size）
+  defaults.media_fill_canvas = !!mediaFillCanvasEl.checked;
   if (mediaSizeScaleEl.value.trim()) {
     const scale = parseFloat(mediaSizeScaleEl.value);
     if (!isNaN(scale)) {
@@ -3846,6 +3846,7 @@ async function commitHookInsert() {
       if (fullBleed) {
         o.media_fill_canvas = true;
       } else {
+        o.media_fill_canvas = false;
         const scaleRaw =
           ($("hookInsertScale") && $("hookInsertScale").value) || "";
         const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
@@ -4267,6 +4268,7 @@ async function commitHookMgrSave() {
     if (fullBleed) {
       o.media_fill_canvas = true;
     } else {
+      o.media_fill_canvas = false;
       const msMode =
         document.querySelector('input[name="hookMgrMsMode"]:checked')?.value ||
         "scale";

@@ -1905,6 +1905,41 @@ def _open_inf_ecs_client(cfg: dict[str, Any]):
     return c
 
 
+def _inf_remote_job_running_for_upload(
+    ecs_cfg: dict[str, Any], upload_id: str
+) -> bool | None:
+    """核验 ECS 上是否仍有该 upload_id 对应的 InfiniteTalk 运行进程。
+
+    返回：
+    - True: 远端仍在运行
+    - False: 远端未运行
+    - None: 远端核验失败（网络/SSH/命令异常）
+    """
+    client = None
+    try:
+        client = _open_inf_ecs_client(ecs_cfg)
+        # upload_id 已由 _valid_inf_upload_id 校验，仅含安全字符；这里仍用 shlex.quote 做防护。
+        token = shlex.quote(str(upload_id).strip())
+        cmd = (
+            "ps -eo pid,args --no-headers -ww | "
+            "grep -F -- 'generate_infinitetalk.py' | "
+            f"grep -F -- {token} | "
+            "grep -v grep"
+        )
+        rc, out, _ = _inf_ssh_exec_text(client, cmd, timeout_sec=12)
+        if rc == 0 and out.strip():
+            return True
+        return False
+    except Exception:
+        return None
+    finally:
+        try:
+            if client:
+                client.close()
+        except Exception:
+            pass
+
+
 def _inf_ssh_exec_text(client, cmd: str, timeout_sec: int = 25) -> tuple[int, str, str]:
     """在 ECS 上执行命令并返回 (exit_code, stdout, stderr)。"""
     stdin, stdout, stderr = client.exec_command(cmd, timeout=timeout_sec)
@@ -1916,6 +1951,62 @@ def _inf_ssh_exec_text(client, cmd: str, timeout_sec: int = 25) -> tuple[int, st
     err = stderr.read().decode("utf-8", errors="replace")
     code = int(stdout.channel.recv_exit_status())
     return code, out, err
+
+
+def _inf_text_snippet(text: str, max_chars: int = 900) -> str:
+    s = (text or "").strip()
+    if len(s) <= max_chars:
+        return s
+    return s[:max_chars] + "...(truncated)"
+
+
+def _inf_collect_remote_failure_diagnostics(
+    client,
+    upload_id: str,
+    remote_job_dir: str | None,
+    append: Callable[[str], None],
+) -> None:
+    """失败时采集远端关键信息，帮助区分 OOM / 进程崩溃 / 通道异常。"""
+    try:
+        token = shlex.quote(str(upload_id).strip())
+        checks: list[tuple[str, str]] = [
+            (
+                "nvidia-smi(gpu)",
+                "nvidia-smi --query-gpu=name,memory.total,memory.used,utilization.gpu --format=csv,noheader,nounits",
+            ),
+            (
+                "nvidia-smi(compute-apps)",
+                "nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv,noheader,nounits",
+            ),
+            (
+                "ps(upload_id)",
+                "ps -eo pid,ppid,etimes,%cpu,%mem,args --no-headers -ww | "
+                "grep -F -- 'generate_infinitetalk.py' | "
+                f"grep -F -- {token} | grep -v grep",
+            ),
+            (
+                "dmesg(oom-tail)",
+                "dmesg -T 2>/dev/null | grep -Ei 'out of memory|oom-killer|killed process' | tail -n 40",
+            ),
+        ]
+        if remote_job_dir:
+            rdir = shlex.quote(remote_job_dir)
+            checks.append(
+                (
+                    "jobdir(ls-tail)",
+                    f"ls -lht {rdir} 2>/dev/null | head -n 20",
+                )
+            )
+        append("[infinitetalk] 失败诊断：开始采集远端状态快照 …")
+        for name, cmd in checks:
+            try:
+                rc, out, err = _inf_ssh_exec_text(client, cmd, timeout_sec=12)
+                body = _inf_text_snippet(out or err or "(empty)")
+                append(f"[infinitetalk] 诊断 {name} rc={rc}: {body}")
+            except Exception as e:
+                append(f"[infinitetalk] 诊断 {name} 采集失败: {e}")
+    except Exception as e:
+        append(f"[infinitetalk] 失败诊断流程异常: {e}")
 
 
 def _sftp_mkdir_p(sftp, remote_dir: str) -> None:
@@ -1982,6 +2073,8 @@ def _run_infinitetalk_remote_job(
     client = None
     sftp = None
     code = -1
+    upload_id = ""
+    remote_job_dir: str | None = None
     try:
         upload_id = body.upload_id.strip()
         if not _valid_inf_upload_id(upload_id):
@@ -2120,6 +2213,9 @@ def _run_infinitetalk_remote_job(
         last_byte_at = time.time()
         last_remote_line_at = time.time()
         last_heartbeat_at = time.time()
+        last_stale_check_at = 0.0
+        stale_miss_count = 0
+        remote_stale_abort = False
 
         def _emit_complete_lines(buf: str) -> str:
             nonlocal last_remote_line_at
@@ -2184,14 +2280,42 @@ def _run_infinitetalk_remote_job(
                 )
                 append("[infinitetalk] 等待远端输出中… " + hint)
                 last_heartbeat_at = now
+                # 熔断：长时间无字节时，主动核验 ECS 上该 upload_id 是否仍有渲染进程。
+                # 连续多次确认“已无进程”则结束本地等待，避免 SSH 通道异常导致无限卡住。
+                if quiet_b >= 300 and now - last_stale_check_at >= 60:
+                    last_stale_check_at = now
+                    remote_alive = _inf_remote_job_running_for_upload(ecs_cfg, upload_id)
+                    if remote_alive is False:
+                        stale_miss_count += 1
+                        append(
+                            "[infinitetalk] 远端存活核验：未发现该 upload_id 运行进程 "
+                            f"({stale_miss_count}/3)"
+                        )
+                        if stale_miss_count >= 3:
+                            append(
+                                "[infinitetalk] 连续 3 次核验远端已无进程，判定 SSH 通道/状态已陈旧；"
+                                "将结束当前任务并标记 exit_code=-3（remote_channel_stale）"
+                            )
+                            remote_stale_abort = True
+                            break
+                    elif remote_alive is True:
+                        if stale_miss_count > 0:
+                            append("[infinitetalk] 远端存活核验：检测到进程仍在运行，重置熔断计数")
+                        stale_miss_count = 0
+                    else:
+                        append("[infinitetalk] 远端存活核验失败（网络/SSH 异常），本轮不计入熔断")
             time.sleep(0.1)
-        code = chan.recv_exit_status()
+        if remote_stale_abort:
+            code = -3
+        else:
+            code = chan.recv_exit_status()
         append(f"[infinitetalk] 远端 shell 退出码: {code}")
         if code != 0:
             append(
                 "[infinitetalk] 渲染失败（非零退出码）。"
                 f"远端成片路径（若已生成）: {remote_output_stem}.mp4"
             )
+            _inf_collect_remote_failure_diagnostics(client, upload_id, remote_job_dir, append)
         if code == 0:
             remote_result = remote_output_stem + ".mp4"
             append("[infinitetalk] 下载成片到本地缓存 …")
@@ -2203,6 +2327,11 @@ def _run_infinitetalk_remote_job(
                 append("[infinitetalk] 远端返回成功，但本地成片未找到")
     except Exception as e:
         append(f"[infinitetalk] 异常: {e}")
+        if client is not None:
+            try:
+                _inf_collect_remote_failure_diagnostics(client, upload_id, remote_job_dir, append)
+            except Exception:
+                pass
     finally:
         try:
             if sftp:
@@ -2565,10 +2694,48 @@ def start_infinitetalk_render(body: InfiniteTalkRenderBody) -> dict[str, str]:
         ecs_cfg = dict(_inf_ecs_cfg) if _inf_ecs_cfg else None
     if not ecs_cfg:
         raise HTTPException(status_code=400, detail="请先点击“连接ECS”并连接成功")
+    stale_persist: dict[str, Any] | None = None
     with _jobs_lock:
         cur = _jobs.get(job_id)
         if cur and cur.get("status") == "running":
-            raise HTTPException(status_code=409, detail="该 upload_id 已有运行中的渲染任务")
+            remote_running = _inf_remote_job_running_for_upload(ecs_cfg, upload_id)
+            if remote_running is True:
+                raise HTTPException(
+                    status_code=409, detail="该 upload_id 已有运行中的渲染任务（远端核验仍在运行）"
+                )
+            if remote_running is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="该 upload_id 本地记录为运行中，且远端核验失败；请稍后重试或刷新连接",
+                )
+            # 远端确认未运行：将本地残留 running 任务标记为 stale error，再放行重提。
+            now = time.time()
+            lg = cur.get("log")
+            if isinstance(lg, list):
+                lg.append("[web-studio] 远端核验未发现该 upload_id 进程，本地 running 记录已标记为 stale")
+            cur["status"] = "error"
+            cur["exit_code"] = -2
+            cur["finished_at"] = now
+            cur["updated_at"] = now
+            st = cur.get("started_at")
+            if isinstance(st, (int, float)):
+                cur["duration_sec"] = max(0.0, round(now - float(st), 3))
+            stale_persist = dict(cur)
+    if isinstance(stale_persist, dict):
+        stale_persist.update(
+            {
+                "job_id": job_id,
+                "kind": "infinitetalk",
+                "remote": True,
+                "log_lines": len(stale_persist.get("log") or []),
+            }
+        )
+        stale_persist.pop("cmd", None)
+        stale_persist.pop("studio_debug", None)
+        try:
+            _write_inf_job_meta(job_id, stale_persist)
+        except Exception:
+            pass
     t = threading.Thread(
         target=_run_infinitetalk_remote_job,
         args=(job_id, body, upload_dir, ecs_cfg),

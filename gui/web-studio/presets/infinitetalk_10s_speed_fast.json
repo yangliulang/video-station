@@ -1,0 +1,22 @@
+{
+  "kind": "infinitetalk_runtime",
+  "title": "10秒口播·极速档",
+  "description": "优先提速，适合快速看口型节奏与流程冒烟。质量可能略降。",
+  "values": {
+    "mode": "clip",
+    "size": "infinitetalk-480",
+    "sample_steps": 8,
+    "frame_num": 161,
+    "max_frame_num": 161,
+    "motion_frame": 9,
+    "num_persistent_param_in_dit": 0,
+    "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
+    "sample_text_guide_scale": 6.0,
+    "sample_audio_guide_scale": 2.7,
+    "base_seed": 42,
+    "offload_model": true,
+    "use_teacache": true,
+    "use_apg": false,
+    "scene_seg": false
+  }
+}

@@ -1,51 +1,26 @@
-// 中美科技实力对比口播全部分镜（围绕中国科技发展、美国优势、关键突破、公司强项）
-// 各镜已配置 assets（主轨 + 部分镜 broll）；根级 default_assets 作兜底；全局 bgm；分镜 scene_title 仅写 text（样式见根级 scene_title_defaults）与 hotwords。
-// 热词：根级 hotwords_defaults 与 scene/test_hotwords_video.json5 定型一致（left_stack_center + paper_slip + paste）；可改 spider_web 等见 docs/pipeline_scene_template.usage.md §13。
-// 仅渲染（各镜已有 scenes[].audio）：python3 scripts/render/pipeline_07_render_video.py scene/.<stem>.pipeline.json
-// 全流程（MiniMax 分镜 T2A + 渲染；voice_id 见 account/minimax.env 的 MINIMAX_TTS_VOICE_ID）：python3 scripts/render_from_template.py scene/pipeline_scene_template.json5
-// （同义）python3 scripts/minimax/pipeline_06_minimax_tts_render.py scene/pipeline_scene_template.json5
 {
   "output_name": "2026-04-15/优化剪辑效果/video.mp4",
-  // render_debug：true 时不走增量渲染缓存（等同 RENDER_CACHE=0 / --no-cache），便于调热词/滤镜；日常合成可 false
   "render_debug": true,
   "canvas": {
     "width": 1280,
     "height": 720,
     "fps": 30
   },
-  // local_tts_debug：true 时跳过 MiniMax，本机 TTS（默认 say）；键删掉或注释掉后为 false，走 MiniMax T2A
-// 改此项后必须重新跑 pipeline_06 / render_from_template，才会重写 voice/*.mp3 与 .pipeline.json；只跑 pipeline_07 仍用旧旁白文件
-  // 若曾用本机 TTS 生成过 m4a，改回 MiniMax 后建议加 --no-minimax-cache 或暂时 minimax.cache.enabled:false，避免 T2A 缓存仍命中旧逻辑误以为「只有标题换了」
-  // "local_tts_debug": true,
   "minimax": {
     "model": "speech-2.8-hd",
-    // 与开放平台 t2a_v2 的 voice_setting 一致（可选）：语速 0.5～2、音量 (0,10]、音调约 -12～12、情绪枚举见文档
     "speed": 1.08,
-    // "vol": 1,
-    // "pitch": 0,
-    // minimax.emotion（可选，对应 voice_setting.emotion；不写则按文案自动选）：
-    //   happy      开心、轻快
-    //   sad        悲伤、低落
-    //   angry      愤怒、质问感
-    //   fearful    害怕、紧张
-    //   disgusted  厌恶、反感
-    //   surprised  惊讶、意外
-    //   calm       平静、克制
-    //   fluent     流利顺畅（部分模型；与 2.6 系列文档说明一致）
-    //   whisper    耳语、气声（仅部分模型；speech-2.8-hd / turbo 不支持）
     "emotion": "happy",
     "cache": {
       "enabled": true,
       "dir": "voice/_cache"
     }
   },
-  // 字幕配置项
   "subtitles": {
     "font_name": "Source Han Sans CN Heavy",
-    "font_size": 48,
-    "margin_v": 20,
+    "font_size": 52,
+    "margin_v": 35,
     "side_margin": 96,
-    "italic": true,
+    "italic": false,
     "strip_punctuation": true,
     "min_display_units": 8,
     "bridge_font_name": "PingFang SC",
@@ -54,7 +29,6 @@
     "bridge_italic": false,
     "bridge_underline": true
   },
-  // 左上角版权配置
   "disclaimer": {
     "enabled": true,
     "text": "涉及时事热点，观点仅供参考，请理性看待。",
@@ -64,7 +38,6 @@
     "margin_h": 20,
     "margin_v": 22
   },
-  // 左下角LOGO
   "global_brand": {
     "enabled": true,
     "image": "brand/poster_video.mp4",
@@ -73,45 +46,34 @@
     "margin_h": 20,
     "margin_v": 22,
     "scale": 0.107,
-    "opacity": 1.0
+    "opacity": 1
   },
-  // 分镜过渡：镜内淡出 / 素材 xfade 时长；非尾镜口播后的默认静音
   "scene_transition": {
     "crossfade_seconds": 0.5,
     "inter_scene_gap_seconds": 0.18
   },
-  // 渲染配置
   "render": {
     "workers": 2,
     "cache": {
       "enabled": true,
       "dir": ".render_cache"
     },
-    // 分轨导出（可选）：默认只导出口播 sidecar（*_spoken.*）
     "audio_tracks": {
-      // true：启用口播分轨导出（默认导出 *_spoken.*）
       "enabled": true,
-      // sidecar 格式：m4a / wav
       "sidecar_format": "wav",
-      // narration_only（默认）：仅 *_spoken.*；all：再导出 *_full_mix.* / *_other.*
       "sidecar_scope": "narration_only",
-      // 是否把 full_mix/spoken/other 三条音轨写入同一个 mp4（默认 false）
       "mux_multi_track": false,
-      // 是否导出 sidecar 音频文件（默认 true）
       "export_sidecars": true
     }
   },
-  // 预览配置
   "preview": {
     "enabled": true,
     "image": "brand/poster.png",
-    // 默认 true：成片主视频轨首帧时间段叠满预览图（像素）；设为 false 则仅侧栏/内嵌封面
     "first_frame": true,
     "last_frame": true,
     "filename_suffix": "_poster",
     "embed_in_mp4": true
   },
-  // 背景音乐配置
   "bgm": {
     "enabled": true,
     "global": {
@@ -125,33 +87,26 @@
     "ducking": {
       "enabled": true,
       "threshold": 0.03,
-      "ratio": 8.0,
+      "ratio": 8,
       "attack_ms": 20,
       "release_ms": 280,
-      "makeup": 1.0,
+      "makeup": 1,
       "knee": 2.828
     },
     "segment_crossfade_sec": 0
   },
-  // 主轨无素材或 default_assets 未写 image/video 时，整镜铺满此处（color 与可选 media；兼容旧字段 image / image_path）
   "background": {
     "enabled": true,
     "color": "#081018",
     "media": "brand/sence_loading.mp4",
-    // 底视频倍速（仅视频底）：1.0=与原片一致；>1 更快，<1 更慢。勿写过小（如 0.1≈十分之一速，会像严重慢动作/卡顿）
     "media_playback_speed": 0.3
   },
-  // 可无 image/video：仅 mute_video、motion 等会并入无主素材的分镜；画面走上面的 background
   "default_assets": {
-    // "image": "material/us_china_tech/07_robot.jpg",
     "mute_video": true,
     "motion": "static"
   },
   "hotwords_defaults": {
-    // spoken_text：按口播稿中词出现时刻对齐（默认）；若需固定为 hotwords[] 数组顺序可用 array_order
     "timing_mode": "spoken_text",
-    // 与 scene/test_hotwords_video.json5 定型一致；另可改 spider_web / ripple / spiral（中心外扩）
-    // bottom_stack_center：底部横向居中条带，总宽超「画布宽×bottom_stack_max_width_fraction」时从最左淘汰（逻辑同左列限高）
     "layout": "bottom_stack_center",
     "font_size": 46,
     "uniform_font_size": 46,
@@ -162,18 +117,12 @@
     "enter_preset": "paste",
     "enter_duration_sec": 0.26,
     "duration_sec": 0.82,
-    // 仅 layout=left_stack_center 时生效：左右边距、列垂直可用区、条间距、整列垂直过渡时长（秒）
     "left_stack_margin_px": 56,
     "left_stack_v_margin_px": 48,
-    // layout=bottom_stack_center：bottom_stack_margin_px 距底边；bottom_stack_max_width_fraction 默认 0.75；bottom_stack_width_cap_enabled 默认同左列限高
     "bottom_stack_margin_px": 80,
     "stack_gap_px": 12,
     "stack_vertical_transition_sec": 0.48,
     "media_fill_canvas": true,
-    // 热词 media 为视频时：相对播放倍速（与根级 background.media_playback_speed 一致；>1 更快、<1 更慢；静图忽略）。同义 playback_speed。单条热词可覆盖。
-    // "media_playback_speed": 1.0,
-    // media_placement：center（默认，画中）| left_stack（左列小图）
-    // "media_placement": "center",
     "randomize_visual": true,
     "random_font_size_min": 40,
     "random_font_size_max": 54,
@@ -194,24 +143,20 @@
     "sfx": "click/mixkit-classic-click-1117.wav",
     "sfx_gain_db": -14,
     "sfx_max_duration_sec": 0.32,
-    // 互斥截断（clear_text_when_follow_media）仅缩短时间窗，无 fade/左移/退场音效窗；下列键保留兼容，当前成片不触发
     "clear_timeline_exit_sfx": "audio/click/mixkit-typewriter-hit-1362.wav",
     "clear_timeline_exit_sfx_gain_db": -14,
     "clear_timeline_exit_sfx_max_duration_sec": 0.35,
     "clear_center_media_timeline_exit_pendulum": true,
-    // media_group_*（画中、media_fill_canvas:false）：单条小框与 media_group 共用；格间间隙 / 错开入场 / 滑入时长 / 强度(0~0.62)；media_group_entry_anim_enabled=false 时多格回退 hstack、单条回退旧小框 overlay
     "media_group_gap_px": 16,
     "media_group_stagger_sec": 0.14,
     "media_group_enter_duration_sec": 0.34,
     "media_group_entry_slide_strength": 0.38,
     "media_group_entry_anim_enabled": true
   },
-  // 分镜 scene_title 与根级 scene_title_defaults 浅合并（分镜覆盖）；通常各镜只写 text
   "scene_title_defaults": {
     "speak_before_body": true,
     "hold_assets_until_body": true,
     "pause_after_title_sec": 0,
-    // pause_before_body_extra_sec：在 pause_after_title 之后、正文口播之前再追加静音（秒）；与成片 _scene_speech_intro_sec、热词起始对齐
     "pause_before_body_extra_sec": 0.5,
     "typewriter": true,
     "typewriter_anim_fraction": 0.46,
@@ -235,52 +180,32 @@
         "text": "嗨！大家好，我是六郎。"
       },
       "gap_after_sec": 0.16,
-      // render_break：为 true 时仅保留本分镜及之前分镜参与 MiniMax 与成片，后续分镜丢弃（多镜标记取最先出现的分镜）
-      // render_continue：为 true 时跳过本分镜（不写该镜 T2A/音画/时间线；pipeline_06 亦不复刻该镜）。须至少一镜未标记。勿与仅保留首镜的 render_break 同镜误用致成片为空
-      // "render_continue": true,
       "text": "我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场动画。<hook id='hook_1'>这里是演示视频</hook>这个开场动画是AI生成的，以后有能力了，可以单独制作一版。像热词、热词组、钩子功能、都已完成，不必再和手剪对齐死磕。另一个常见坑，是热词和叠层抢画面，这样一来，层次会干净很多。<hook id='hook_2'>演示</hook>经过两周的打磨调试，目前自动化渲染成片流程已经跑通，后面只要专心写文案，配音，就可以快速产出视频了。<hook id='hook_3'>演示</hook>没想到前三期试错视频在抖音平台收获一万多浏览量，后面我会持续更新自己的视频，希望大家多多关注！",
       "hooks": {
         "hook_1": {
-          // "text": "hahahah~",
-          // "duration_sec": 5,
-          // "image": "brand/poster_video.mp4",
           "video": "brand/poster_video.mp4",
-          // media_size 仅作用于 image/video；纯 text 钩子无效。① width+height：按像素框叠入 ② scale：按视窗宽度比例（50=50% 屏宽；≤1 为小数比例）
-          // "media_size": {
-          //   "width": 500,
-          //   "height": 500,
-          // },
           "media_size": {
             "scale": 100
           },
-          // is_mixin_timeline：仅 video；video 须相对项目根存在，否则渲染会报错（不再静默退回）。把素材时长插入口播时间线，播完再播钩后正文。为 true 时默认在叠层时段压低全局 BGM；勿压低可写 is_mute_bgm: false
           "is_mixin_timeline": true,
-          "is_clear_before_hotwords": true,
-          // mute_video：true = 本条视频**原声**不混入成片**音轨** amix（仍叠画面）；≠ is_mixin_timeline（后者管口播/插静音时间线）；≠ is_mute_bgm（全局 bed）
-          // "mute_video": true,
-          // "path": "brand/poster_video.mp4",
+          "is_clear_before_hotwords": true
         },
         "hook_2": {
           "video": "brand/poster_video.mp4",
           "media_size": {
             "scale": 60
           },
-          // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
-          "low_volume": 0.6,
+          "low_volume": 0.6
         },
         "hook_3": {
           "video": "brand/poster_video.mp4",
           "media_size": {
             "scale": 20
           },
-          // low_volume：叠入本条钩视频原声时的线性比例；如 "50%"、0.5、50 均表示保留 50% 响度（未写则全音量）
-          "low_volume": 0.6,
-        },
+          "low_volume": 0.6
+        }
       },
       "hotwords": [
-        // 本分镜正文见本 scene.text；顺序兼顾口播先后与画中互斥（先出现的画中条目标靠前）。
-        // 左列纸条：left_stack_center + spoken_text + paper_slip + paste
-        // 热词自 scene.text 重提：与字幕对齐字段须为正文连续子串。
         {
           "text": "从脚本到成片",
           "subtitle_match": "从脚本到成片",
@@ -290,7 +215,7 @@
         {
           "text": "一整条自动化流程",
           "subtitle_match": "一整条自动化流程",
-          "duration_sec": 0.80,
+          "duration_sec": 0.8,
           "sfx_max_duration_sec": 0.32
         },
         {
@@ -312,15 +237,9 @@
           "sfx_max_duration_sec": 0.32
         },
         {
-          "text": "热词，热词组",
-          "subtitle_match": "热词，热词组",
-          "duration_sec": 0.72,
-          "sfx_max_duration_sec": 0.32
-        },
-        {
           "text": "钩子功能",
           "subtitle_match": "钩子功能",
-          "duration_sec": 0.70,
+          "duration_sec": 0.7,
           "sfx_max_duration_sec": 0.32
         },
         {
@@ -350,7 +269,7 @@
         {
           "text": "自动化渲染成片",
           "subtitle_match": "自动化渲染成片",
-          "duration_sec": 0.80,
+          "duration_sec": 0.8,
           "sfx_max_duration_sec": 0.32
         },
         {
@@ -377,88 +296,16 @@
           "duration_sec": 0.72,
           "sfx_max_duration_sec": 0.32
         },
-        // 画中 media_group：父级不写 subtitle_match；子项口播对齐；media_group_* / gap / rgba 底 / 子项互不截断 / clear_exit + 逐格 pendulum / 子项 sfx
-        // {
-        //   "media_group": [
-        //     {
-        //       "path": "material/us_china_tech/09_earth.jpg",
-        //       "center_media_max_w_px": 273,
-        //       "center_media_max_h_px": 500,
-        //       "subtitle_match": "高科技天花板"
-        //     },
-        //     {
-        //       "path": "material/us_china_tech/video/themed_finance_tech/coverr_finance_stats_meeting_720p.mp4",
-        //       "center_media_max_w_px": 473,
-        //       "center_media_max_h_px": 692,
-        //       "subtitle_match": "制造厉害"
-        //     },
-        //     {
-        //       "path": "material/us_china_tech/08_circuit.jpg",
-        //       "center_media_max_w_px": 373,
-        //       "center_media_max_h_px": 492,
-        //       "subtitle_match": "应用厉害"
-        //     }
-        //   ],
-        //   "media_fill_canvas": false
-        // },
-        // {
-        //   "text": "下一代技术底座",
-        //   "subtitle_match": "下一代技术底座",
-        //   "duration_sec": 0.82,
-        //   "sfx_max_duration_sec": 0.32
-        // },
-        // 画中 media_group（对照）：父级写 subtitle_match 对齐整组；子项不写 subtitle_match → 整组同一时间窗 stagger 入场、单笔热词 sfx、子项口播窗不参与逐条对齐
-        // {
-        //   "subtitle_match": "成本优势",
-        //   "media_group": [
-        //     {
-        //       "path": "material/us_china_tech/10_network.jpg",
-        //       "center_media_max_w_px": 280,
-        //       "center_media_max_h_px": 360
-        //     },
-        //     {
-        //       "path": "material/us_china_tech/07_robot.jpg",
-        //       "center_media_max_w_px": 280,
-        //       "center_media_max_h_px": 360
-        //     }
-        //   ],
-        //   "media_fill_canvas": false
-        // },
-        // 画中单条小框：与 media_group 共用逐格链（1 格）
-        // {
-        //   "media": "material/us_china_tech/05_solar.jpg",
-        //   "subtitle_match": "说白了",
-        //   "media_fill_canvas": false,
-        //   "center_media_max_w_px": 520,
-        //   "center_media_max_h_px": 292
-        // },
-        // // 画中全幅：cover；不叠热词 defaults.sfx
-        // {
-        //   "media": "material/us_china_tech/video/themed_finance_tech/coverr_tech_coding_laptop_720p.mp4",
-        //   "subtitle_match": "今天这条视频",
-        //   "media_fill_canvas": true,
-        //   // "media_playback_speed": 1.0
-        // },
-        // {
-        //   "text": "掰开说清楚",
-        //   "subtitle_match": "掰开说清楚",
-        //   "duration_sec": 0.78,
-        //   "sfx_max_duration_sec": 0.32
-        // }
-      ],
-      // "bridge_after": {
-      //   "video": "brand/poster_video.mp4",
-      //   "subtitle": "欢迎大家来到我的频道，我是六郎。",
-      //   "use_video_audio": true,
-      //   // mix_tts_with_video_audio 默认 true：复刻与素材 amix；mix_tts_gain_db / mix_video_gain_db 调两路响度（默认口播 +9dB、素材 -3dB）
-      //   // stretch：整幅拉伸铺满画布（不裁切、非 cover 放大）；要完整画面可留边请用 contain
-      //   "fit_mode": "stretch"
-      // }
+        {
+          "text": "热词，热词组",
+          "subtitle_match": "热词，热词组",
+          "duration_sec": 0.72,
+          "sfx_max_duration_sec": 0.32
+        }
+      ]
     },
     {
       "text": "先把结论亮出来，省得大家听到最后还云里雾里。我的判断就一句话，美国最强的是源头创新、底层架构和全球生态；中国最强的是工程化、产业化、供应链整合，还有超大规模落地。这个差别非常关键。因为科技竞争，早就不只是比谁先把东西做出来，还要比谁能把它做成标准、做成市场、做成大家都离不开的基础设施。美国的长板是把天花板抬高，中国的长板是把门槛压低，这就是现在最值得重估的地方。",
-      // "emotion_tag": "neutral_explainer",
-      // "emotion_intensity": "low",
       "scene_title": {
         "text": "一句话看懂中美科技"
       },
@@ -515,8 +362,6 @@
           "material/us_china_tech/companies/extra_cloud_security.jpg"
         ]
       },
-      // "emotion_tag": "important_signal",
-      // "emotion_intensity": "mid",
       "scene_title": {
         "text": "美国强在哪"
       },
@@ -567,8 +412,6 @@
           "material/us_china_tech/03_ev.jpg"
         ]
       },
-      // "emotion_tag": "neutral_explainer",
-      // "emotion_intensity": "low",
       "scene_title": {
         "text": "中国真正的强项"
       },
@@ -619,8 +462,6 @@
           "material/us_china_tech/04_battery.jpg"
         ]
       },
-      // "emotion_tag": "important_signal",
-      // "emotion_intensity": "mid",
       "scene_title": {
         "text": "新能源车和电池，中国太强了"
       },
@@ -671,8 +512,6 @@
           "material/us_china_tech/07_robot.jpg"
         ]
       },
-      // "emotion_tag": "warning_risk",
-      // "emotion_intensity": "mid",
       "scene_title": {
         "text": "中国还有哪些硬实力"
       },
@@ -726,8 +565,6 @@
           "material/us_china_tech/companies/tencent_digital_lifestyle.jpg"
         ]
       },
-      // "emotion_tag": "urgent_alert",
-      // "emotion_intensity": "mid",
       "scene_title": {
         "text": "中国公司各自强在哪"
       },
@@ -780,13 +617,9 @@
           "material/us_china_tech/companies/apple_mobile_product.jpg"
         ]
       },
-      // "emotion_tag": "reassuring_calm",
-      // "emotion_intensity": "low",
       "scene_title": {
         "text": "美国公司为什么还是强"
       },
-      // "fit_mode": "contain",
-      // "foreground_scale": 0.92,
       "gap_after_sec": 0.24,
       "hotwords": [
         {
@@ -839,8 +672,6 @@
           "material/us_china_tech/05_solar.jpg"
         ]
       },
-      // "emotion_tag": "neutral_explainer",
-      // "emotion_intensity": "low",
       "scene_title": {
         "text": "到底谁更强"
       },
@@ -891,8 +722,6 @@
           "material/us_china_tech/02_server.jpg"
         ]
       },
-      // "emotion_tag": "suspense_transition",
-      // "emotion_intensity": "mid",
       "scene_title": {
         "text": "结论：美国定义未来，中国制造未来",
         "font_size": 44
@@ -940,8 +769,6 @@
         "mute_video": true,
         "motion": "static"
       },
-      // "emotion_tag": "reassuring_calm",
-      // "emotion_intensity": "low",
       "scene_title": {
         "text": "感谢收看本期视频，我们下期再见"
       }

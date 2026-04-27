@@ -10454,6 +10454,7 @@ def _append_background_visual_input(
     scene_duration: float,
     filter_out_label: str,
     media_playback_speed: float = 1.0,
+    source_start_sec: float = 0.0,
 ) -> None:
     """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。
 
@@ -10468,6 +10469,8 @@ def _append_background_visual_input(
         vlen = ffprobe_duration(media_path)
         if vlen + 0.05 < scene_duration:
             cmd.extend(["-stream_loop", "-1"])
+        if source_start_sec > 1e-6:
+            cmd.extend(["-ss", f"{max(0.0, float(source_start_sec)):.4f}"])
         cmd.extend(["-i", str(media_path)])
     parts: list[str] = []
     if background_is_video:
@@ -10491,6 +10494,22 @@ def _append_background_visual_input(
         ]
     )
     fc_parts.append(f"[0:v]{','.join(parts)}[{filter_out_label}]")
+
+
+def apply_background_source_offset_to_plan(plan: list[dict], scene_start_sec: float) -> list[dict]:
+    """让 background-only / intro-hold 分段按全片累计时间取 background.media。"""
+    base = max(0.0, float(scene_start_sec))
+    out: list[dict] = []
+    for item in plan:
+        copied = dict(item)
+        if copied.get("background_only") or copied.get("intro_hold"):
+            rel = float(copied.get("timeline_start_sec", 0.0) or 0.0)
+            copied["source_start_sec"] = max(
+                0.0,
+                base + rel,
+            )
+        out.append(copied)
+    return out
 
 
 def render_media_to_duration(
@@ -10872,6 +10891,7 @@ def render_intro_hold_background(
     height: int,
     fps: int,
     background_cfg: dict | None,
+    source_start_sec: float = 0.0,
 ) -> None:
     """仅铺底（与主轨 composite 相同的底色/背景图），无前景素材。"""
     if duration <= 1e-6:
@@ -10897,6 +10917,7 @@ def render_intro_hold_background(
             scene_duration=duration,
             filter_out_label="outv",
             media_playback_speed=bg_speed,
+            source_start_sec=source_start_sec,
         )
     else:
         cmd.extend(
@@ -10972,6 +10993,7 @@ def render_scene_visual_plan(
                 height,
                 fps,
                 background_cfg,
+                float(item.get("source_start_sec", 0.0)),
             )
             continue
         if item.get("background_only"):
@@ -10982,6 +11004,7 @@ def render_scene_visual_plan(
                 height,
                 fps,
                 background_cfg,
+                float(item.get("source_start_sec", 0.0)),
             )
             continue
         if bool(item["is_image"]):
@@ -12048,6 +12071,7 @@ def main() -> None:
             raise SystemExit(f"场景 {i + 1}: 音轨生成失败")
         if visual_plan is None:
             raise SystemExit(f"场景 {i + 1}: 画面计划生成失败")
+        visual_plan = apply_background_source_offset_to_plan(visual_plan, t_cursor)
         v_payload = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,

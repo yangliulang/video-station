@@ -21,3 +21,5 @@ __pycache__/
 # gui/web-studio 本地运行态与凭据
 gui/web-studio/.runtime/
 gui/web-studio/ecs.env
+face/
+account/

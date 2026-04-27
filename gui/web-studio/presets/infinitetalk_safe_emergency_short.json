@@ -1,0 +1,22 @@
+{
+  "kind": "infinitetalk_runtime",
+  "title": "应急防炸卡（超保守）",
+  "description": "显存紧张时优先保命。先用 3 秒左右片段确认流程可跑通，再逐步升参数。",
+  "values": {
+    "mode": "clip",
+    "size": "infinitetalk-480",
+    "sample_steps": 12,
+    "frame_num": 49,
+    "max_frame_num": 49,
+    "motion_frame": 9,
+    "num_persistent_param_in_dit": 0,
+    "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
+    "sample_text_guide_scale": 6.0,
+    "sample_audio_guide_scale": 2.8,
+    "base_seed": 42,
+    "offload_model": true,
+    "use_teacache": false,
+    "use_apg": false,
+    "scene_seg": false
+  }
+}

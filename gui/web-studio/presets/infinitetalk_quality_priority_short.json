@@ -1,0 +1,22 @@
+{
+  "kind": "infinitetalk_runtime",
+  "title": "质感优先（更清晰）",
+  "description": "在 480 下尽量提升细节稳定性。显存与耗时会明显高于平衡款。",
+  "values": {
+    "mode": "clip",
+    "size": "infinitetalk-480",
+    "sample_steps": 28,
+    "frame_num": 81,
+    "max_frame_num": 81,
+    "motion_frame": 9,
+    "num_persistent_param_in_dit": 0,
+    "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
+    "sample_text_guide_scale": 6.8,
+    "sample_audio_guide_scale": 3.2,
+    "base_seed": 42,
+    "offload_model": true,
+    "use_teacache": false,
+    "use_apg": false,
+    "scene_seg": false
+  }
+}

@@ -44,17 +44,96 @@ let selectedSceneIdx = 0;
 const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
 const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
+const CS_SOLO_SCENE_RENDER_TOGGLE_KEY = "configStudio.soloSceneRenderToggle";
+const CS_THEME_MODE_KEY = "configStudio.themeMode";
 const DEV_RELOAD_POLL_MS = 1200;
 let devReloadTimer = null;
 let devReloadToken = "";
 let devReloadBusy = false;
 let devReloadEnabled = null;
+let _themeMediaQuery = null;
+let _themeMode = "auto";
+const THEME_TOGGLE_ICON_PATHS = {
+  auto:
+    '<rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 20h8"></path><path d="M12 17v3"></path>',
+  light:
+    '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="M4.93 4.93l1.41 1.41"></path><path d="M17.66 17.66l1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="M4.93 19.07l1.41-1.41"></path><path d="M17.66 6.34l1.41-1.41"></path>',
+  dark:
+    '<path d="M21 12.79A9 9 0 1 1 11.21 3c0 4.97 4.03 9 9 9 .27 0 .53-.01.79-.05z"></path>',
+};
 const _nativeAlert =
   typeof window !== "undefined" && typeof window.alert === "function"
     ? window.alert.bind(window)
     : null;
 let _siteDialogUi = null;
 let _siteDialogQueue = Promise.resolve();
+
+function getEffectiveTheme(mode) {
+  if (mode === "light" || mode === "dark") return mode;
+  const preferDark =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return preferDark ? "dark" : "light";
+}
+
+function updateThemeToggleLabel() {
+  const btn = $("themeToggleBtn");
+  if (!btn) return;
+  const effective = getEffectiveTheme(_themeMode);
+  const modeText =
+    _themeMode === "auto" ? `跟随系统（当前${effective === "dark" ? "深色" : "浅色"}）` : _themeMode === "dark" ? "深色" : "浅色";
+  const iconPaths =
+    THEME_TOGGLE_ICON_PATHS[_themeMode] || THEME_TOGGLE_ICON_PATHS.auto;
+  setButtonIconContent(btn, iconPaths, "主题： " + modeText);
+  btn.title = "切换主题：跟随系统 / 浅色 / 深色";
+  btn.setAttribute("aria-label", "切换主题，当前：" + modeText);
+}
+
+function applyThemeMode(mode, { persist = false } = {}) {
+  _themeMode = mode === "light" || mode === "dark" ? mode : "auto";
+  const effective = getEffectiveTheme(_themeMode);
+  const root = document.documentElement;
+  root.setAttribute("data-theme-mode", _themeMode);
+  root.setAttribute("data-theme", effective);
+  if (persist) {
+    try {
+      localStorage.setItem(CS_THEME_MODE_KEY, _themeMode);
+    } catch (_) {}
+  }
+  updateThemeToggleLabel();
+}
+
+function initThemeToggle() {
+  const btn = $("themeToggleBtn");
+  if (!btn) return;
+  let saved = "auto";
+  try {
+    const raw = localStorage.getItem(CS_THEME_MODE_KEY) || "";
+    if (raw === "light" || raw === "dark" || raw === "auto") saved = raw;
+  } catch (_) {}
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    _themeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemThemeChange = () => {
+      if (_themeMode === "auto") applyThemeMode("auto");
+    };
+    if (typeof _themeMediaQuery.addEventListener === "function") {
+      _themeMediaQuery.addEventListener("change", onSystemThemeChange);
+    } else if (typeof _themeMediaQuery.addListener === "function") {
+      _themeMediaQuery.addListener(onSystemThemeChange);
+    }
+  }
+  applyThemeMode(saved);
+  btn.addEventListener("click", () => {
+    const next =
+      _themeMode === "auto"
+        ? (getEffectiveTheme("auto") === "dark" ? "light" : "dark")
+        : _themeMode === "light"
+          ? "dark"
+          : "auto";
+    applyThemeMode(next, { persist: true });
+  });
+}
 
 function _ensureSiteDialogUi() {
   if (_siteDialogUi) return _siteDialogUi;
@@ -577,6 +656,132 @@ let infDeleteBusy = false;
 let infDownloadBusy = false;
 let infProcCheckBusy = false;
 let infUploadSource = "unknown"; // unknown | uploaded | reused
+let infPresetCatalog = [];
+let infPresetMeta = {};
+
+function _setInputValueIfPresent(id, v) {
+  const el = $(id);
+  if (!el) return;
+  el.value = v == null ? "" : String(v);
+}
+
+function _setCheckboxValueIfPresent(id, v) {
+  const el = $(id);
+  if (!el || typeof v !== "boolean") return;
+  el.checked = !!v;
+}
+
+function _extractInfiniteTalkPresetConfig(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.kind === "infinitetalk_runtime" && raw.values && typeof raw.values === "object") {
+    return raw.values;
+  }
+  if (raw.infinitetalk && typeof raw.infinitetalk === "object") {
+    return raw.infinitetalk;
+  }
+  return raw;
+}
+
+function applyInfiniteTalkPresetValues(values) {
+  if (!values || typeof values !== "object") return false;
+
+  if (Object.prototype.hasOwnProperty.call(values, "mode")) _setInputValueIfPresent("infMode", values.mode);
+  if (Object.prototype.hasOwnProperty.call(values, "size")) _setInputValueIfPresent("infSize", values.size);
+  if (Object.prototype.hasOwnProperty.call(values, "sample_steps")) _setInputValueIfPresent("infSampleSteps", values.sample_steps);
+  if (Object.prototype.hasOwnProperty.call(values, "frame_num")) _setInputValueIfPresent("infFrameNum", values.frame_num);
+  if (Object.prototype.hasOwnProperty.call(values, "max_frame_num")) _setInputValueIfPresent("infMaxFrames", values.max_frame_num);
+  if (Object.prototype.hasOwnProperty.call(values, "motion_frame")) _setInputValueIfPresent("infMotionFrame", values.motion_frame);
+  if (Object.prototype.hasOwnProperty.call(values, "num_persistent_param_in_dit")) _setInputValueIfPresent("infNumPersistent", values.num_persistent_param_in_dit);
+  if (Object.prototype.hasOwnProperty.call(values, "prompt")) _setInputValueIfPresent("infPrompt", values.prompt);
+
+  if (Object.prototype.hasOwnProperty.call(values, "sample_shift")) _setInputValueIfPresent("infSampleShift", values.sample_shift);
+  if (Object.prototype.hasOwnProperty.call(values, "sample_text_guide_scale")) _setInputValueIfPresent("infTextGuide", values.sample_text_guide_scale);
+  if (Object.prototype.hasOwnProperty.call(values, "sample_audio_guide_scale")) _setInputValueIfPresent("infAudioGuide", values.sample_audio_guide_scale);
+  if (Object.prototype.hasOwnProperty.call(values, "base_seed")) _setInputValueIfPresent("infBaseSeed", values.base_seed);
+  if (Object.prototype.hasOwnProperty.call(values, "teacache_thresh")) _setInputValueIfPresent("infTeacacheThresh", values.teacache_thresh);
+  if (Object.prototype.hasOwnProperty.call(values, "apg_momentum")) _setInputValueIfPresent("infApgMomentum", values.apg_momentum);
+  if (Object.prototype.hasOwnProperty.call(values, "apg_norm_threshold")) _setInputValueIfPresent("infApgNormThreshold", values.apg_norm_threshold);
+  if (Object.prototype.hasOwnProperty.call(values, "color_correction_strength")) _setInputValueIfPresent("infColorCorrection", values.color_correction_strength);
+  if (Object.prototype.hasOwnProperty.call(values, "quant")) _setInputValueIfPresent("infQuant", values.quant);
+  if (Object.prototype.hasOwnProperty.call(values, "quant_dir")) _setInputValueIfPresent("infQuantDir", values.quant_dir);
+  if (Object.prototype.hasOwnProperty.call(values, "lora_dir")) _setInputValueIfPresent("infLoraDir", values.lora_dir);
+  if (Object.prototype.hasOwnProperty.call(values, "lora_scale")) _setInputValueIfPresent("infLoraScale", values.lora_scale);
+
+  if (Object.prototype.hasOwnProperty.call(values, "offload_model")) _setCheckboxValueIfPresent("infOffloadModel", values.offload_model);
+  if (Object.prototype.hasOwnProperty.call(values, "use_teacache")) _setCheckboxValueIfPresent("infUseTeacache", values.use_teacache);
+  if (Object.prototype.hasOwnProperty.call(values, "use_apg")) _setCheckboxValueIfPresent("infUseApg", values.use_apg);
+  if (Object.prototype.hasOwnProperty.call(values, "scene_seg")) _setCheckboxValueIfPresent("infSceneSeg", values.scene_seg);
+  return true;
+}
+
+async function refreshInfiniteTalkPresets() {
+  const sel = $("infPresetSelect");
+  if (!sel) return;
+  try {
+    const data = await api("/api/presets");
+    const presets = Array.isArray(data && data.presets) ? data.presets : [];
+    const names = [];
+    for (const p of presets) {
+      const name = p && p.name ? String(p.name) : "";
+      if (!name) continue;
+      if (!/^infinitetalk[-_]/i.test(name)) continue;
+      names.push(name);
+    }
+    names.sort((a, b) => a.localeCompare(b, "zh-CN"));
+    infPresetCatalog = names;
+    infPresetMeta = {};
+    // 读取每个预设标题，供下拉展示中文名（文件名仍保持兼容的英文/下划线）。
+    const rows = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const raw = await api("/api/preset/" + encodeURIComponent(name));
+          const title =
+            raw && typeof raw === "object" && typeof raw.title === "string"
+              ? raw.title.trim()
+              : "";
+          return { name, title };
+        } catch (_) {
+          return { name, title: "" };
+        }
+      })
+    );
+    rows.forEach((r) => {
+      infPresetMeta[r.name] = { title: r.title || "" };
+    });
+    const prev = String(sel.value || "").trim();
+    sel.innerHTML = '<option value="">（选择预设）</option>';
+    names.forEach((name) => {
+      const op = document.createElement("option");
+      op.value = name;
+      const title = infPresetMeta[name] && infPresetMeta[name].title ? infPresetMeta[name].title : "";
+      op.textContent = title ? `${title}（${name}）` : name;
+      sel.appendChild(op);
+    });
+    if (prev && names.includes(prev)) sel.value = prev;
+  } catch (_) {
+    // 预设加载失败不影响主流程
+  }
+}
+
+async function applyInfiniteTalkPresetByName(name) {
+  const presetName = String(name || "").trim();
+  if (!presetName) {
+    alert("请先选择一个预设");
+    return;
+  }
+  if (infPresetCatalog.length && !infPresetCatalog.includes(presetName)) {
+    alert("当前预设列表中未找到：" + presetName);
+    return;
+  }
+  const data = await api("/api/preset/" + encodeURIComponent(presetName));
+  const values = _extractInfiniteTalkPresetConfig(data);
+  if (!values || typeof values !== "object") {
+    throw new Error("预设格式无效：缺少可应用的参数对象");
+  }
+  applyInfiniteTalkPresetValues(values);
+  syncInfiniteTalkRunEnabled();
+  setInfiniteTalkStatus("已导入参数预设：" + presetName, "success");
+}
 
 function infInfiniteTalkFlowActivated() {
   const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
@@ -881,6 +1086,30 @@ function cfgUsesSoloSceneRenderContinue() {
   );
 }
 
+function isSoloSceneRenderEnabled() {
+  const el = $("soloSceneRenderToggle");
+  return !!(el && el.checked);
+}
+
+function syncRenderContinueByToggle() {
+  if (!cfg || !Array.isArray(cfg.scenes)) return;
+  if (isSoloSceneRenderEnabled()) {
+    applyRenderContinueForSelection();
+  } else {
+    stripRenderContinueFromAllScenes();
+  }
+}
+
+function initSoloSceneRenderToggleFromStorage() {
+  const el = $("soloSceneRenderToggle");
+  if (!el) return;
+  let enabled = false;
+  try {
+    enabled = localStorage.getItem(CS_SOLO_SCENE_RENDER_TOGGLE_KEY) === "1";
+  } catch (_) {}
+  el.checked = enabled;
+}
+
 /** 提交当前磁盘模版的全流程渲染任务（不弹确认）。 */
 async function executeFullPipelineRender(opts = {}) {
   stopRenderPoll();
@@ -1098,6 +1327,13 @@ function setInfiniteTalkProcDetails(detailObj) {
 function summarizeRemoteProcessCheck(data) {
   if (!data || typeof data !== "object") return "远程进程检查结果无效";
   const procs = Array.isArray(data.processes) ? data.processes : [];
+  const gpuApps = Array.isArray(data.gpu_processes) ? data.gpu_processes : [];
+  const cpuCountRaw = Number(data.running_count);
+  const cpuCount =
+    Number.isFinite(cpuCountRaw) && cpuCountRaw >= 0
+      ? Math.floor(cpuCountRaw)
+      : procs.length;
+  const gpuCount = gpuApps.length;
   const gpus = Array.isArray(data.gpu_overview) ? data.gpu_overview : [];
   const gpuMsg =
     gpus.length > 0
@@ -1120,15 +1356,40 @@ function summarizeRemoteProcessCheck(data) {
           })
           .join("；")
       : "未获取到 GPU 概览";
-  if (procs.length === 0) return "未发现 InfiniteTalk 相关运行进程（" + gpuMsg + "）";
-  const tops = procs
+  if (gpuCount === 0 && cpuCount === 0) {
+    return "未发现 InfiniteTalk 相关运行进程（GPU计算进程 0，相关CPU进程 0；" + gpuMsg + "）";
+  }
+  const gpuTops = gpuApps
+    .slice(0, 3)
+    .map((p) => {
+      const mem = Number.isFinite(Number(p.used_gpu_memory_mib))
+        ? Number(p.used_gpu_memory_mib) + "MiB"
+        : "显存未知";
+      return "PID " + p.pid + "（" + mem + "）";
+    })
+    .join("，");
+  const cpuTops = procs
     .slice(0, 3)
     .map((p) => {
       const sec = Number.isFinite(Number(p.elapsed_sec)) ? Number(p.elapsed_sec) : 0;
       return "PID " + p.pid + "（已运行 " + sec + "s）";
     })
     .join("，");
-  return "检测到 " + procs.length + " 个相关进程：" + tops + "（" + gpuMsg + "）";
+  const detailParts = [];
+  if (gpuCount > 0) detailParts.push("GPU: " + gpuTops);
+  if (cpuCount > 0) detailParts.push("CPU: " + cpuTops);
+  const detail = detailParts.length ? "；" + detailParts.join("；") : "";
+  return (
+    "检测到 GPU计算进程 " +
+    gpuCount +
+    " 个，相关CPU进程 " +
+    cpuCount +
+    " 个" +
+    detail +
+    "（" +
+    gpuMsg +
+    "）"
+  );
 }
 
 async function checkInfiniteTalkRemoteProcesses(opts = {}) {
@@ -1139,7 +1400,13 @@ async function checkInfiniteTalkRemoteProcesses(opts = {}) {
     const data = await api("/api/infinitetalk/remote-processes");
     setInfiniteTalkProcDetails(data);
     if (!silent) {
-      const type = data && data.busy ? "warn" : "success";
+      const gpuCount = Array.isArray(data && data.gpu_processes) ? data.gpu_processes.length : 0;
+      const cpuCount = Number.isFinite(Number(data && data.running_count))
+        ? Number(data.running_count)
+        : Array.isArray(data && data.processes)
+          ? data.processes.length
+          : 0;
+      const type = gpuCount > 0 || cpuCount > 0 ? "warn" : "success";
       setInfiniteTalkStatus(summarizeRemoteProcessCheck(data), type);
     }
     return data;
@@ -6422,11 +6689,7 @@ async function loadTemplate() {
       ? 0
       : Math.max(0, Math.min(rememberedIdx, Math.max(0, cfg.scenes.length - 1)));
   syncRootTemplateFlagsFromCfg();
-  if (cfgUsesSoloSceneRenderContinue()) {
-    applyRenderContinueForSelection();
-  } else {
-    stripRenderContinueFromAllScenes();
-  }
+  syncRenderContinueByToggle();
   populateSceneSelect();
   renderSingleSceneEditor();
   syncPreviewFromCfg();
@@ -6460,7 +6723,7 @@ async function persistTemplate(opts = {}) {
       reorderSceneHotwordsByBodyText(sc, t);
     }
   }
-  if (applyRc) applyRenderContinueForSelection();
+  if (applyRc) syncRenderContinueByToggle();
   await api("/api/config", {
     method: "PUT",
     body: JSON.stringify({ path: currentPath, config: cfg }),
@@ -6490,6 +6753,7 @@ async function save() {
 }
 
 function init() {
+  initThemeToggle();
   applyConfigStudioButtonIcons();
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
@@ -6519,6 +6783,7 @@ function init() {
   if (sceneTitleEn) {
     sceneTitleEn.addEventListener("change", () => syncSceneTitleTextareaDisabled());
   }
+  initSoloSceneRenderToggleFromStorage();
   const sceneSel = $("sceneSelect");
   if (sceneSel) {
     sceneSel.addEventListener("change", () => {
@@ -6529,15 +6794,40 @@ function init() {
           alert(e.message || e);
           return;
         }
-        const wasSoloMode = cfgUsesSoloSceneRenderContinue();
         selectedSceneIdx = parseInt(sceneSel.value, 10);
         if (Number.isNaN(selectedSceneIdx)) selectedSceneIdx = 0;
         rememberSceneIdx(currentPath, selectedSceneIdx);
-        if (wasSoloMode) {
-          applyRenderContinueForSelection();
-        }
+        syncRenderContinueByToggle();
         renderSingleSceneEditor();
-        if (wasSoloMode && currentPath) {
+        if (currentPath) {
+          try {
+            await persistTemplate({ silent: true });
+          } catch (e) {
+            alert(e.message || e);
+          }
+        }
+      })();
+    });
+  }
+  const soloSceneRenderToggle = $("soloSceneRenderToggle");
+  if (soloSceneRenderToggle) {
+    soloSceneRenderToggle.addEventListener("change", () => {
+      void (async () => {
+        try {
+          collectCurrentSceneFromEditor();
+        } catch (e) {
+          alert(e.message || e);
+          return;
+        }
+        try {
+          localStorage.setItem(
+            CS_SOLO_SCENE_RENDER_TOGGLE_KEY,
+            soloSceneRenderToggle.checked ? "1" : "0"
+          );
+        } catch (_) {}
+        syncRenderContinueByToggle();
+        renderSingleSceneEditor();
+        if (currentPath) {
           try {
             await persistTemplate({ silent: true });
           } catch (e) {
@@ -6618,6 +6908,14 @@ function init() {
       checkInfiniteTalkRemoteProcesses().catch((e) => alert(e.message || e))
     );
   }
+  const btnInfApplyPreset = $("btnInfApplyPreset");
+  if (btnInfApplyPreset) {
+    btnInfApplyPreset.addEventListener("click", () =>
+      applyInfiniteTalkPresetByName($("infPresetSelect")?.value || "").catch((e) =>
+        alert(e.message || e)
+      )
+    );
+  }
   const btnInfUploadOnly = $("btnInfiniteTalkUploadOnly");
   if (btnInfUploadOnly) {
     btnInfUploadOnly.addEventListener("click", () =>
@@ -6667,6 +6965,7 @@ function init() {
     );
   }
   syncInfiniteTalkRunEnabled();
+  void refreshInfiniteTalkPresets();
   void refreshInfiniteTalkEcsState();
   void refreshInfiniteTalkEcsPowerState();
   syncInfiniteTalkEcsPowerToggle();

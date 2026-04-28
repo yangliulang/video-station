@@ -21,19 +21,21 @@
   - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`proportional_display`（按显示宽度加权）等
   - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；默认 `first_frame` / `last_frame` 为 true 时在成片**主视频轨**首帧与末帧各一帧时间段叠满预览图（不改变总时长）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
-  - `scenes[].bridge_after`：在非最后一镜可写，在该镜与下一镜之间插入一段过渡视频（先播完本镜，再播 `video`/`path`，再进入下一镜）；`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
+  - `scenes[].bridge_after`：写在**哪一镜**就在**该镜片尾**（口播与主画面段结束后）接一段过渡视频，再进入下一镜；**最后一镜**也可写，过渡接在全片末尾。`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段；最后一镜时即为全片末尾黑场）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
   - `scenes[].scene_title`：可选，在画面上叠加分镜标题或短时金句（drawtext + enable 时间窗）。对象内可写 `sfx`（或 `sfx_path`/`audio`）及 `sfx_gain_db`、`sfx_max_duration_sec`，在标题出现时刻（默认 `start`，可用 `sfx_start_sec` 覆盖）叠短音效。另可设 `speak_before_body`（或 `narrate_title_first`）为 true：先按同一 TTS 合成朗读 `text`，再 `pause_after_title_sec`（默认约 1.5s， clamp 0.5～3）静音，可选 `pause_before_body_extra_sec` 追加静音，最后合成 `scenes[].text` 正文口播；打字机可调 `typewriter_anim_fraction` 等。字幕与热词时间轴相对正文段平移。`hold_assets_until_body`（默认 true）：该段时长内仅铺全局 `background` 底色/底图，不展示本分镜 `assets` 主轨与 broll，正文开始后再按原逻辑展示素材，见 docs/SHORT_VIDEO_STYLE_RESEARCH.md 第三节。（旧键 `overlay_text` 仍兼容读取，新稿请只用 `scene_title`。）
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
   - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按 `1.0`；静图/纯色底忽略
-  - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用
+  - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用。另可写 **`continuous_timeline`: true**（可仅在根级 `default_assets` 或并入后的 `assets`）：当本分镜主轨视频路径与根级 `default_assets` 中声明的 `video`/`media`/`primary`/`main` 为**同一文件**（解析后路径一致）时，主轨 **`label` 为 primary 的视频段**按**全片累计时间** `seek`（`source_start_sec = 本镜在全片起点 + 段内 timeline_start_sec`），便于多镜共用一条长口播 MP4 对口型；某镜改用其它主素材则自动不套该逻辑。`assets.continuous_timeline: false` 可覆盖关闭
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
-    - `hotwords_defaults` / `hotword_defaults`（根级）：全片热词默认（`timing_mode`（`spoken_text` 按口播稿定位；`array_order` / `list_order` / `script_order` 按 `hotwords[]` 数组顺序在正文时间窗内顺排，与各条 `duration_sec` 成比例压缩）、`layout`（如 `spider_web`、`left_stack_center` / `bottom_stack_center`；左列可选 `left_stack_height_cap_enabled`+`left_stack_max_height_fraction` 限高淘汰、`stack_vertical_transition_sec` 在关闭限高时平滑整列）、`paper_fill_alpha`（纸条底色透明度）、`randomize_visual`（字号/颜色确定性伪随机）、`paper_slip`/`box_style`（小纸条彩色底+字影+倾角）、`enter_preset`（含 `paste` 贴附入场）、词级 `sfx`；热词 **media 为视频**时可写 `media_playback_speed`（同义 `playback_speed`，默认 `1.0`，与 `background.media_playback_speed` 语义一致；静图忽略）；**单格**视频还可写 `mute_video`（默认 true，与 `assets.mute_video` 一致；false 且素材含音轨时按热词时间窗把原声 amix 进口播时间线；`media_group` 多格另论）；`clear_text_when_follow_media` 为 true（默认）时仅**缩短**下游画中/左列 media 互斥条目的时间窗，**无**截断 fade/左移/整幅 pendulum；`clear_timeline_exit_sfx*`、`clear_center_media_timeline_exit_pendulum` 键保留兼容、当前默认不触发）；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
+    - `hotwords_defaults` / `hotword_defaults`（根级）：**仅 `text`、未声明 `media`/`media_group` 的纯文案热词**在烧录字幕**同一行 Dialogue** 内高亮（匹配子串、`font_size`/`uniform_font_size`、`ink_color`/`font_color`），高亮时长与该行字幕一致。热词片段字号为 ``max(显式 uniform_font_size/font_size, 本行字幕字号×emphasis_scale+emphasis_boost_px)``；未写 ``emphasis_scale`` 时默认 **1.1**；``emphasis_scale: 1`` 且不写 boost 时仅取显式字号与基准的 max。烧录色自 `subtitles.font_color`（Bridge 为 `bridge_font_color`）。可选 **`ink_progress`** / **`ink_progress_duration_sec`**、词级 `sfx` 等。声明了 media 的热词仍走叠层与音效。热词 **media 为视频**时可写 `media_playback_speed` 等；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
+    - **口播对齐染色**（默认开）：`subtitle_ink_sync_speech` 未写或为 true 时，`instant` / `karaoke` / `smooth` 的 ASS 时间轴按**本行字幕时长 × 热词在该行规范化文案中的 timing 单位占比**插值（与同镜 `estimate_hotword_span_from_spoken` 一致，非 ASR 音素）；口播未到热词前热词字形与常文**同色、同基准字号**（不提前应用 ``emphasis_scale`` 放大），进入窗口后再与染色同步过渡到强调字号/高亮色。写 **`subtitle_ink_sync_speech: false`** 则恢复旧行为（自该行 0ms 起整行窗渐变/瞬时高亮，扫色字元自始即强调字号）。
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
-  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
+  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与主轨 ``default_assets`` / ``assets`` 口播 **video/media** 同源，可写 ``video`` 覆盖）。对象内 ``enabled: true`` 时生效；可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（``top_left`` / ``top_right`` / ``bottom_left`` / ``bottom_right``，默认左上）、``margin_px``、``inner_scale``（>1 放大裁切以调整主播占比）、``inner_offset_x`` / ``inner_offset_y``（裁切平移，像素）、``circle_feather_px``（圆边**羽化**宽度，抗锯齿；默认按直径自动约 **2%** 且夹在 2～8px）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -523,6 +525,16 @@ def apply_preview_edge_frame_overlays(
     tmp.replace(video_path)
 
 
+def bridge_after_config_resolves_to_file(bridge: Any, root: Path) -> bool:
+    """``bridge_after`` 含有效 ``video``/``path`` 且文件存在于项目根下。"""
+    if not isinstance(bridge, dict):
+        return False
+    rel = str(bridge.get("video", bridge.get("path", ""))).strip()
+    if not rel:
+        return False
+    return (root / rel).resolve().is_file()
+
+
 def bridge_pause_after_sec(bridge: dict) -> float:
     """过渡段末尾追加的黑场+静音（秒），不参与过渡字幕窗。"""
     raw = bridge.get("pause_after_sec")
@@ -580,7 +592,7 @@ def render_bridge_after_segment(
     background_cfg,
 ) -> tuple[Path, Path, float]:
     """
-    分镜 scene_idx 与下一镜之间的过渡视频：画面缩放进画布，时长默认取源视频（可 max_duration_sec）。
+    分镜 scene_idx **片尾**过渡视频（再接下一镜或全片结束）：画面缩放进画布，时长默认取源视频（可 max_duration_sec）。
     默认 motion=static；fit_mode stretch 时为整幅拉伸至 WxH（不裁切、与 cover 的放大裁切不同）。
     音频：若有 `_pipeline_bridge_tts_mp3` 且 `use_video_audio` 为 true 且素材有音轨，默认 **amix 叠播** 复刻口播与素材原声（`mix_tts_with_video_audio` 默认 true）；仅 TTS、仅素材、或静音见分支。BGM 拼接时该段沿用 scene_idx 对应分镜的 bgm 配置。
     """
@@ -1232,6 +1244,15 @@ def build_subtitle_entries(
 ) -> list[dict]:
     out: list[dict] = []
     for scene in scene_entries:
+        sub_hw_meta = {
+            "_hw_scene_idx": scene.get("_hw_scene_idx"),
+            "_scene_global_start": float(
+                scene.get("_scene_global_start", scene["start"])
+            ),
+            "_hotword_resolve_duration_sec": float(
+                scene.get("_hotword_resolve_duration_sec") or 0.0
+            ),
+        }
         local = scene.get("_subtitle_local_entries")
         if isinstance(local, list) and len(local) > 0:
             scene_start = float(scene["start"])
@@ -1244,6 +1265,7 @@ def build_subtitle_entries(
                         "end": scene_start + float(entry["end"]),
                         "text": str(entry.get("text", "")),
                         "ass_style": ass_style,
+                        **sub_hw_meta,
                     }
                 )
             continue
@@ -1269,7 +1291,13 @@ def build_subtitle_entries(
             else:
                 end = cursor + scene_duration * (units / total_units)
             out.append(
-                {"start": cursor, "end": end, "text": chunk["display"], "ass_style": ass_style}
+                {
+                    "start": cursor,
+                    "end": end,
+                    "text": chunk["display"],
+                    "ass_style": ass_style,
+                    **sub_hw_meta,
+                }
             )
             cursor = end
     return out
@@ -1528,19 +1556,31 @@ def merge_root_hotwords_defaults_into_scenes(cfg: dict, scenes: list[dict]) -> N
             sc["hotwords_defaults"] = dict(root_hw)
 
 
+def _hooks_defaults_spread_into_scene_hooks(root: dict[str, Any]) -> dict[str, Any]:
+    """``hooks_defaults`` 里与 ``sc['hooks']`` 合并时用的副本。
+
+    ``narration_pip`` 为**整块对象**（与 ``hook_1`` 等 id 并列时不是「单个钩」配置），必须保留在根级
+    ``cfg['hooks_defaults']``，由 ``_hooks_defaults_narration_pip`` 读取；若用 ``{**root, **cur}`` 原样展平，
+    会把 ``narration_pip`` 塞进 ``hooks`` 顶层，易与分镜钩 id 混淆，且与 ``narration_pip: true`` 的
+    浅合并语义不一致。
+    """
+    return {k: v for k, v in root.items() if k != "narration_pip"}
+
+
 def merge_root_hooks_defaults_into_scenes(cfg: dict, scenes: list[dict]) -> None:
     """根级 `hooks_defaults` 并入各镜 `hooks`；分镜覆盖根级。"""
     root = cfg.get("hooks_defaults")
     if not isinstance(root, dict) or not root:
         return
+    spread = _hooks_defaults_spread_into_scene_hooks(root)
     for sc in scenes:
         if not isinstance(sc, dict):
             continue
         cur = sc.get("hooks")
         if isinstance(cur, dict) and cur:
-            sc["hooks"] = {**root, **cur}
+            sc["hooks"] = {**spread, **cur}
         else:
-            sc["hooks"] = dict(root)
+            sc["hooks"] = dict(spread)
 
 
 def _resolve_hook_overlay_window_sec(cfg: dict, root: Path) -> float:
@@ -2115,6 +2155,102 @@ def _hook_audio_mix_item(
     return item
 
 
+def _hook_is_clear_before_hooks_flag(cfg_h: dict) -> bool:
+    """钩子 ``is_clear_before_hooks``：本钩进入时结束时间轴上仍显示的旧钩，且不为其播放离场音效。"""
+    v = cfg_h.get("is_clear_before_hooks")
+    if v is True:
+        return True
+    if v is False or v is None:
+        return False
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "on")
+    return bool(v)
+
+
+def _rebuild_hook_overlay_audio_mix(
+    plan: list[dict[str, Any]], duration: float, root: Path
+) -> list[dict[str, Any]]:
+    """由最终 ``_hook_overlay_plan`` 生成钩子视频音轨混入项（截断后时长须与此一致）。"""
+    out: list[dict[str, Any]] = []
+    root = Path(root)
+    d = float(duration)
+    for hk in plan:
+        if not isinstance(hk, dict):
+            continue
+        raw_cfg = hk.get("cfg")
+        cfg_h: dict[str, Any] = raw_cfg if isinstance(raw_cfg, dict) else {}
+        try:
+            t0 = float(hk.get("start", 0.0))
+            t1 = min(d, float(hk.get("end", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if t1 <= t0 + 1e-4:
+            continue
+        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+        vp = (root / vkey).resolve() if vkey else None
+        if (
+            vp is not None
+            and vp.is_file()
+            and not is_image_file(vp)
+            and not bool(cfg_h.get("mute_video", False))
+            and ffprobe_has_audio(vp)
+        ):
+            out.append(_hook_audio_mix_item(vp, t0, t1 - t0, cfg_h))
+    return out
+
+
+def _finalize_hook_overlay_plan_and_audio_mix(
+    scene: dict,
+    plan: list[dict[str, Any]],
+    duration: float,
+    root: Path,
+) -> None:
+    """排序、按 ``is_clear_before_hooks`` 截断旧叠层（并标记不播离场音）、去掉零时长窗、写回 plan 与 audio_mix。"""
+    if not plan:
+        scene["_hook_overlay_plan"] = []
+        scene["_hook_audio_mix"] = []
+        return
+    plan.sort(key=lambda x: float(x.get("start", 0.0)))
+    d = float(duration)
+    for i, hk in enumerate(plan):
+        if not isinstance(hk, dict):
+            continue
+        cfg = hk.get("cfg")
+        if not isinstance(cfg, dict) or not _hook_is_clear_before_hooks_flag(cfg):
+            continue
+        try:
+            t_cut = float(hk.get("start", 0.0))
+        except (TypeError, ValueError):
+            continue
+        for j in range(i):
+            hj = plan[j]
+            if not isinstance(hj, dict):
+                continue
+            try:
+                sj = float(hj.get("start", 0.0))
+                ej = float(hj.get("end", 0.0))
+            except (TypeError, ValueError):
+                continue
+            if sj >= t_cut - 1e-9:
+                continue
+            if ej <= t_cut + 1e-9:
+                continue
+            old_end = ej
+            hj["end"] = min(d, t_cut)
+            if old_end > float(hj["end"]) + 1e-6:
+                hj["_suppress_hook_exit_sfx"] = True
+    plan[:] = [
+        hk
+        for hk in plan
+        if isinstance(hk, dict)
+        and float(hk.get("end", 0.0)) > float(hk.get("start", 0.0)) + 1e-4
+    ]
+    scene["_hook_overlay_plan"] = plan
+    scene["_hook_audio_mix"] = _rebuild_hook_overlay_audio_mix(plan, d, root)
+
+
 def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict) -> None:
     """按正文声部比例将钩子叠层钉在分镜时间轴（B：不拉长口播时长）；若已写入 ``_hook_mixin_overlay_windows`` 则优先。
 
@@ -2123,6 +2259,9 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
     才能与 ``apath`` 时间对齐（字幕 mixin 分支已对字幕做同样平移）。
 
     同一镜可混用：仅部分钩写 ``is_mixin_timeline`` 时，其余钩仍按去钩稿位置叠入（不插入口播静音）。
+
+    若某钩 ``is_clear_before_hooks`` 为真，在其 ``start`` 时刻将此前已开始且仍在显示的旧钩叠层截断至该时刻，
+    被截断的旧钩不播放离场音效（``sfx_exit``）；钩子视频音轨混入时长与截断后的窗一致。
     """
     win_pre = scene.get("_hook_mixin_overlay_windows")
     if isinstance(win_pre, list) and win_pre:
@@ -2137,7 +2276,6 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
         if not isinstance(scene_hooks, dict):
             scene_hooks = {}
         plan: list[dict[str, Any]] = []
-        audio_mix: list[dict[str, Any]] = []
         for w in win_pre:
             hid_w = str(w.get("id", "")).strip()
             w_cfg = w.get("cfg") if isinstance(w.get("cfg"), dict) else {}
@@ -2155,23 +2293,6 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                     "cfg": cfg_h,
                 }
             )
-            vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-            vp = (Path(root) / vkey).resolve() if vkey else None
-            if (
-                vp is not None
-                and vp.is_file()
-                and not is_image_file(vp)
-                and not bool(cfg_h.get("mute_video", False))
-                and ffprobe_has_audio(vp)
-            ):
-                audio_mix.append(
-                    _hook_audio_mix_item(
-                        vp,
-                        float(t0),
-                        float(min(float(duration), t1) - t0),
-                        cfg_h,
-                    )
-                )
         metas = scene.get("_hook_metas") or []
         for hm in metas:
             hid = str(hm.get("id", "")).strip()
@@ -2194,21 +2315,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                     "cfg": cfg_h,
                 }
             )
-            vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-            vp = (root / vkey).resolve() if vkey else None
-            if (
-                vp is not None
-                and vp.is_file()
-                and not is_image_file(vp)
-                and not bool(cfg_h.get("mute_video", False))
-                and ffprobe_has_audio(vp)
-            ):
-                audio_mix.append(
-                    _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
-                )
-        plan.sort(key=lambda x: float(x.get("start", 0.0)))
-        scene["_hook_overlay_plan"] = plan
-        scene["_hook_audio_mix"] = audio_mix
+        _finalize_hook_overlay_plan_and_audio_mix(scene, plan, float(duration), Path(root))
         return
 
     metas = scene.get("_hook_metas") or []
@@ -2224,7 +2331,6 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
     L = max(1, len(stripped))
     t_line, speech_w = hotword_body_timeline_window(scene, duration)
     plan: list[dict[str, Any]] = []
-    audio_mix: list[dict[str, Any]] = []
     for hm in metas:
         hid = str(hm.get("id", "")).strip()
         if not hid:
@@ -2245,20 +2351,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
                 "cfg": cfg_h,
             }
         )
-        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-        vp = (root / vkey).resolve() if vkey else None
-        if (
-            vp is not None
-            and vp.is_file()
-            and not is_image_file(vp)
-            and not bool(cfg_h.get("mute_video", False))
-            and ffprobe_has_audio(vp)
-        ):
-            audio_mix.append(
-                _hook_audio_mix_item(vp, float(t0), float(t1 - t0), cfg_h)
-            )
-    scene["_hook_overlay_plan"] = plan
-    scene["_hook_audio_mix"] = audio_mix
+    _finalize_hook_overlay_plan_and_audio_mix(scene, plan, float(duration), Path(root))
 
 
 def append_hotword_video_audio_mix_items(
@@ -2450,6 +2543,308 @@ def mix_hook_overlay_audio_into_timeline(
     return cur
 
 
+def _hotword_op_is_timeline_media(o: dict) -> bool:
+    return o.get("kind") in ("media", "media_group")
+
+
+def _filter_hotword_ops_for_emit(
+    ops: list[dict], hotwords_emit: str | None
+) -> list[dict]:
+    if hotwords_emit == "media_only":
+        return [o for o in ops if _hotword_op_is_timeline_media(o)]
+    if hotwords_emit == "text_only":
+        return [o for o in ops if not _hotword_op_is_timeline_media(o)]
+    return ops
+
+
+def _merge_hotwords_stage_into_hook_bun(
+    hook_bun: dict[str, Any],
+    vf_line: str,
+    fc_hot: str | None,
+    paper_pngs: list[Path],
+    vf_aux_extra: list[dict],
+) -> None:
+    """将 ``append_hotwords_vf`` 一段结果写回钩子 bundle，供 narration_pip 等分阶段继续接链。"""
+    out_label = str(hook_bun.get("filter_complex_out_label") or "outfc").strip() or "outfc"
+    if fc_hot is not None:
+        m = re.search(r"\[([A-Za-z0-9_]+)\]\s*$", str(fc_hot).strip())
+        if m:
+            out_label = str(m.group(1))
+    hook_bun["vf"] = vf_line if fc_hot is None else None
+    hook_bun["filter_complex"] = fc_hot
+    hook_bun["filter_complex_out_label"] = out_label
+    if vf_aux_extra:
+        hook_bun["vf_aux_inputs"] = list(vf_aux_extra)
+    else:
+        hook_bun["vf_aux_inputs"] = [
+            {"path": p, "mode": "loop1"} for p in (paper_pngs or [])
+        ]
+
+
+def _normalized_hook_narration_pip(
+    cfg_h: dict[str, Any],
+    pip_defaults: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """解析钩子上的口播小窗配置；未启用返回 None。
+
+    ``narration_pip: true`` 时与根级 ``hooks_defaults.narration_pip`` 对象（若有）浅合并后再解析。
+    对象内仅 ``enabled: false`` 为关闭；不写 ``enabled`` 则视为启用。
+    """
+    base: dict[str, Any] = {}
+    if isinstance(pip_defaults, dict):
+        base = {k: v for k, v in pip_defaults.items() if k != "enabled"}
+    raw = cfg_h.get("narration_pip")
+    block: dict[str, Any]
+    if raw is True:
+        block = dict(base)
+    elif isinstance(raw, dict):
+        if raw.get("enabled") is False:
+            return None
+        block = {
+            **base,
+            **{k: v for k, v in raw.items() if k != "enabled"},
+        }
+    elif bool(cfg_h.get("narration_pip_enabled")) or bool(cfg_h.get("spoken_video_pip")):
+        block = dict(base)
+    else:
+        return None
+    ratio = float(block.get("size_ratio", block.get("diameter_ratio", 0.2)))
+    ratio = max(0.06, min(0.55, ratio))
+    pos = str(block.get("position", block.get("corner", "top_left"))).strip().lower()
+    margin = int(block.get("margin_px", 16))
+    margin = max(0, min(240, margin))
+    inner_scale = float(block.get("inner_scale", block.get("pip_inner_scale", 1.0)))
+    inner_scale = max(0.5, min(3.0, inner_scale))
+    iox = int(block.get("inner_offset_x", block.get("pip_offset_x", 0)))
+    ioy = int(block.get("inner_offset_y", block.get("pip_offset_y", 0)))
+    vid_override = str(block.get("video", block.get("path", ""))).strip()
+    circle_feather: float | None = None
+    _raw_feather = block.get("circle_feather_px")
+    if _raw_feather is not None and str(_raw_feather).strip() != "":
+        try:
+            circle_feather = max(0.25, min(12.0, float(_raw_feather)))
+        except (TypeError, ValueError):
+            circle_feather = None
+    return {
+        "size_ratio": ratio,
+        "position": pos,
+        "margin_px": margin,
+        "inner_scale": inner_scale,
+        "inner_offset_x": iox,
+        "inner_offset_y": ioy,
+        "video_override": vid_override,
+        "circle_feather_px": circle_feather,
+    }
+
+
+def scene_has_hook_narration_pip(scene: dict) -> bool:
+    plan = scene.get("_hook_overlay_plan")
+    if not isinstance(plan, list):
+        return False
+    pip_def = scene.get("_hooks_defaults_narration_pip")
+    pip_def = pip_def if isinstance(pip_def, dict) else None
+    for hk in plan:
+        ch = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        if _normalized_hook_narration_pip(ch, pip_def):
+            return True
+    return False
+
+
+def _narration_pip_source_time_at_scene_t(
+    plan: list[dict] | None, t_local: float, fallback_src0: float
+) -> float:
+    """口播视频在场景本地时刻 ``t_local`` 对应的素材时间（秒）。"""
+    t_local = float(t_local)
+    base_fb = max(0.0, float(fallback_src0))
+    if not plan:
+        return base_fb + t_local
+    primaries: list[dict] = []
+    for it in plan:
+        if it.get("intro_hold") or it.get("background_only"):
+            continue
+        if str(it.get("label", "")).strip() != "primary":
+            continue
+        if bool(it.get("is_image")):
+            continue
+        primaries.append(it)
+    if not primaries:
+        return base_fb + t_local
+
+    def _t0(entry: dict) -> float:
+        return float(entry.get("timeline_start_sec", 0.0) or 0.0)
+
+    primaries.sort(key=_t0)
+    if t_local + 1e-4 < _t0(primaries[0]):
+        it0 = primaries[0]
+        return max(0.0, float(it0.get("source_start_sec", 0.0) or 0.0))
+    for it in primaries:
+        t0 = _t0(it)
+        d = float(it.get("duration_sec", 0.0) or 0.0)
+        ss = float(it.get("source_start_sec", 0.0) or 0.0)
+        if d <= 1e-6:
+            continue
+        if t_local + 1e-4 < t0:
+            continue
+        if t_local <= t0 + d + 1e-3:
+            return max(0.0, ss + (t_local - t0))
+    itl = primaries[-1]
+    return max(
+        0.0,
+        float(itl.get("source_start_sec", 0.0) or 0.0) + float(itl.get("duration_sec", 0.0) or 0.0),
+    )
+
+
+def _pip_corner_xy(pos: str, cw: int, ch: int, d: int, margin: int) -> tuple[int, int]:
+    m = max(0, int(margin))
+    d = max(1, int(d))
+    if pos in ("top_right", "upper_right", "right_top"):
+        return max(0, cw - d - m), m
+    if pos in ("bottom_left", "lower_left", "left_bottom"):
+        return m, max(0, ch - d - m)
+    if pos in ("bottom_right", "lower_right", "right_bottom"):
+        return max(0, cw - d - m), max(0, ch - d - m)
+    return m, m
+
+
+def append_narration_pip_to_bundle(
+    bundle: dict[str, Any],
+    scene: dict,
+    duration: float,
+    width: int,
+    height: int,
+    scene_idx: int,
+    root: Path,
+    canvas_fps: int,
+) -> None:
+    """在钩子媒体与热词媒体之上、钩子/热词文案之下叠圆形口播小窗（按 ``_hook_overlay_plan`` 时间窗）。"""
+    plan_raw = scene.get("_visual_plan_for_pip")
+    plan: list[dict] | None = plan_raw if isinstance(plan_raw, list) else None
+    fb = float(scene.get("_pip_fallback_source_start_sec", 0.0) or 0.0)
+    hook_plan = scene.get("_hook_overlay_plan")
+    if not isinstance(hook_plan, list):
+        return
+    root = Path(root).resolve()
+    pip_def_raw = scene.get("_hooks_defaults_narration_pip")
+    pip_def = pip_def_raw if isinstance(pip_def_raw, dict) else None
+    pip_items: list[tuple[float, float, dict[str, Any], dict[str, Any]]] = []
+    for hk in hook_plan:
+        cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        pip = _normalized_hook_narration_pip(cfg_h, pip_def)
+        if not pip:
+            continue
+        st = float(hk.get("start", 0.0))
+        en = float(hk.get("end", 0.0))
+        en = min(float(duration), en)
+        if en <= st + 1e-3:
+            continue
+        pip_items.append((st, en, pip, cfg_h))
+    if not pip_items:
+        return
+
+    vf_aux = list(bundle.get("vf_aux_inputs") or [])
+    fc = bundle.get("filter_complex")
+    vf_line = bundle.get("vf")
+    if vf_aux and not fc and vf_line:
+        fc = f"[0:v]{vf_line}[outfc]"
+        vf_line = None
+        bundle["vf"] = None
+    cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
+    next_in = 1 + len(vf_aux)
+    extra: list[str] = []
+
+    for idx, (st, en, pip, _cfg_h) in enumerate(pip_items):
+        vk = pip["video_override"]
+        if vk:
+            vp = (root / vk).resolve()
+        else:
+            pk = try_resolve_scene_media_key(scene)
+            if not pk:
+                print(
+                    f"警告: 场景 {scene_idx}: narration_pip 未指定 video 且无主轨口播素材，跳过小窗",
+                    file=sys.stderr,
+                )
+                continue
+            vp = (root / pk).resolve()
+        if not vp.is_file() or is_image_file(vp):
+            print(
+                f"警告: 场景 {scene_idx}: narration_pip 素材非视频或不存在 {vp}，跳过",
+                file=sys.stderr,
+            )
+            continue
+        win_dur = max(0.05, en - st)
+        src_start = _narration_pip_source_time_at_scene_t(plan, st, fb)
+        vdur = ffprobe_duration(vp)
+        if math.isfinite(vdur) and vdur > 0.1:
+            src_start = min(src_start, max(0.0, vdur - win_dur * 0.25))
+        ratio = float(pip["size_ratio"])
+        d = max(32, int(round(float(width) * ratio)))
+        ox0, oy0 = _pip_corner_xy(pip["position"], int(width), int(height), d, pip["margin_px"])
+        iscale = float(pip["inner_scale"])
+        iox = int(pip["inner_offset_x"])
+        ioy = int(pip["inner_offset_y"])
+        scale_side = max(d, int(round(d * iscale)))
+        enable = f"between(t\\,{st:.3f}\\,{en:.3f})"
+        vf_aux.append({"path": str(vp.resolve()), "mode": "stream_loop"})
+        vin = next_in
+        next_in += 1
+        pre = _hotword_overlay_video_speed_prefix(vp, True, 1.0, canvas_fps)
+        lab_base = f"npip{scene_idx}_{idx}"
+        lab_s = f"{lab_base}s"
+        lab_m = f"{lab_base}m"
+        lab_c = f"{lab_base}c"
+        nxt = f"{lab_base}o"
+        # 圆形 alpha：与 global_brand 同源羽化（线性带），避免硬边 0/255 锯齿
+        _feather = pip.get("circle_feather_px")
+        if _feather is None:
+            feather = max(2.0, min(8.0, float(d) * 0.02))
+        else:
+            feather = float(_feather)
+        fh = _ffmpeg_expr_float(feather * 0.5)
+        inv_ff = _ffmpeg_expr_float(1.0 / feather)
+        geq_lum = (
+            f"255*min(1\\,max(0\\,{inv_ff}*((W*0.5+{fh})-hypot(X-W*0.5\\,Y-H*0.5))))"
+        )
+        # 须按「目标正方形」整体放大：仅 scale=w:…:h=-2 时宽屏素材高度会小于 d，crop=d:d 会报错
+        chain = (
+            f"[{vin}:v]{pre}trim=start={src_start:.4f}:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
+            f"setpts=PTS+{st:.6f}/TB,"
+            f"scale={scale_side}:{scale_side}:force_original_aspect_ratio=increase,"
+            f"crop={d}:{d}:(iw-{d})/2+{iox}:(ih-{d})/2+{ioy},"
+            f"format=rgba,split[{lab_s}][{lab_m}];"
+            f"[{lab_m}]format=gray,geq=lum='{geq_lum}'[{lab_c}];"
+            f"[{lab_s}][{lab_c}]alphamerge,setsar=1[{lab_base}];"
+            f"[{cur}][{lab_base}]overlay=x={ox0}:y={oy0}:format=auto:shortest=0:enable='{enable}'[{nxt}]"
+        )
+        extra.append(chain)
+        cur = nxt
+
+    if not extra:
+        return
+    fc_merged = str(fc or "").rstrip().rstrip(";") + ";" + ";".join(extra)
+    bundle["filter_complex"] = fc_merged
+    bundle["vf"] = None
+    bundle["vf_aux_inputs"] = vf_aux
+    bundle["filter_complex_out_label"] = cur
+
+
+def hook_cfg_has_resolved_media_overlay(cfg_h: dict[str, Any], root: Path) -> bool:
+    """本条 hook 配置是否在项目根下解析到**图或视频**叠层素材（与 ``append_scene_hooks_to_visual_bundle`` 媒体分支一致）。"""
+    if not isinstance(cfg_h, dict):
+        return False
+    root = Path(root).resolve()
+    vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+    ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
+    if vkey:
+        vp = (root / vkey).resolve()
+        if vp.is_file() and not is_image_file(vp):
+            return True
+    if ikey:
+        ip = (root / ikey).resolve()
+        if ip.is_file() and is_image_file(ip):
+            return True
+    return False
+
+
 def append_scene_hooks_to_visual_bundle(
     bundle: dict[str, Any],
     scene: dict,
@@ -2460,8 +2855,14 @@ def append_scene_hooks_to_visual_bundle(
     scene_idx: int,
     root: Path,
     canvas_fps: int = 30,
+    *,
+    hook_phase: str = "all",
 ) -> None:
-    """叠钩子素材/文本：图/视频 overlay 与 drawtext 均在**热词 text 之下**（先钩子后热词，由 ``build_scene_visual_vf`` 顺序保证）。"""
+    """叠钩子素材/文本：图/视频 overlay 与 drawtext 均在**热词 text 之下**（先钩子后热词，由 ``build_scene_visual_vf`` 顺序保证）。
+
+    ``hook_phase``：``all`` 为默认；``media`` 仅图/视频；``drawtext`` 仅文案 drawtext（供 narration_pip 分阶段）。
+    分阶段时 ``drawtext`` 阶段**不再**用钩内正文兜底叠字：若本条已有图/视频叠层，仅当配置里显式写了 ``text`` 才 drawtext（与「媒体钩以素材为准」一致）。
+    """
     plan = scene.get("_hook_overlay_plan") or []
     if not plan:
         bundle.setdefault("filter_complex_out_label", "outfc")
@@ -2509,7 +2910,11 @@ def append_scene_hooks_to_visual_bundle(
             continue
         cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
         inner = str(hk.get("inner", ""))
-        disp = str(cfg_h.get("text", inner)).strip()
+        _has_media = hook_cfg_has_resolved_media_overlay(cfg_h, root)
+        if hook_phase == "drawtext" and _has_media:
+            disp = str(cfg_h.get("text", "")).strip()
+        else:
+            disp = str(cfg_h.get("text", inner)).strip()
         vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
         ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
         vid_p = (root / vkey).resolve() if vkey else None
@@ -2518,8 +2923,10 @@ def append_scene_hooks_to_visual_bundle(
         win_dur = max(0.12, en - st)
         _hk_stack_dep = hook_overlay_stack_depth(plan, j, st, float(duration), root)
         _hk_stack_dy = hook_stack_vertical_shift_px(_hk_stack_dep, int(height), cfg_h)
+        do_media = hook_phase in ("all", "media")
+        do_drawtext = hook_phase in ("all", "drawtext")
 
-        if vid_p is not None and vid_p.is_file() and not is_image_file(vid_p):
+        if do_media and vid_p is not None and vid_p.is_file() and not is_image_file(vid_p):
             vf_aux.append({"path": str(vid_p.resolve()), "mode": "stream_loop"})
             vin = next_in
             next_in += 1
@@ -2550,7 +2957,7 @@ def append_scene_hooks_to_visual_bundle(
             cur = nxt
             continue
 
-        if img_p is not None and img_p.is_file() and is_image_file(img_p):
+        if do_media and img_p is not None and img_p.is_file() and is_image_file(img_p):
             vf_aux.append({"path": str(img_p.resolve()), "mode": "loop1"})
             iin = next_in
             next_in += 1
@@ -2572,7 +2979,7 @@ def append_scene_hooks_to_visual_bundle(
             cur = nxt
             continue
 
-        if not disp:
+        if not do_drawtext or not disp:
             continue
         tpath = work / f"_hook_text_{scene_idx:03d}_{j:02d}.txt"
         tpath.write_text(disp, encoding="utf-8")
@@ -2682,6 +3089,13 @@ def hotword_item_declares_media(item: dict) -> bool:
         return True
     mg = item.get("media_group")
     return isinstance(mg, list) and any(str(x or "").strip() for x in mg)
+
+
+def hotword_is_text_only_emphasis(item: dict) -> bool:
+    """纯文案热词：仅参与口播时间线与字幕内高亮，不叠 drawtext、不播热词音效。"""
+    if not str(item.get("text", "") or "").strip():
+        return False
+    return not hotword_item_declares_media(item)
 
 
 def hotword_media_row_is_center(item: dict) -> bool:
@@ -3908,6 +4322,350 @@ def resolve_hotword_sfx_start(
     return start
 
 
+def resolve_subtitle_hotword_emphasis_font_size(item: dict, base_fs: int) -> int:
+    """烧录字幕内热词片段字号：``max(显式字号, 按 emphasis_scale 放大后的字幕基准)``。
+
+    - 显式字号：``uniform_font_size`` 优先，否则 ``font_size``（与合并后条目一致）。
+    - ``emphasis_scale``（同义 ``subtitle_emphasis_scale``）：相对本行字幕 ``base_fs`` 的倍数，默认 **1.1**；
+      可写在根级 ``hotwords_defaults``。范围 clamp 到 ``[1.0, 2.0]``。
+    - ``emphasis_boost_px``（同义 ``subtitle_emphasis_boost_px``）：在按比例放大后再加的像素，默认 0。
+    """
+    base_fs = max(8, int(base_fs))
+    ev: int | None = None
+    for key in ("uniform_font_size", "font_size"):
+        raw = item.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            ev = int(round(float(raw)))
+        except (TypeError, ValueError):
+            continue
+        break
+    scale_raw = item.get("emphasis_scale", item.get("subtitle_emphasis_scale"))
+    boost_raw = item.get("emphasis_boost_px", item.get("subtitle_emphasis_boost_px"))
+    default_scale = 1.1
+    scale = default_scale
+    if scale_raw is not None:
+        try:
+            scale = float(scale_raw)
+        except (TypeError, ValueError):
+            scale = default_scale
+    scale = max(1.0, min(scale, 2.0))
+    boost = 0
+    if boost_raw is not None:
+        try:
+            boost = int(round(float(boost_raw)))
+        except (TypeError, ValueError):
+            boost = 0
+        boost = max(0, boost)
+    scaled = int(round(base_fs * scale)) + boost
+    if ev is None:
+        return max(8, scaled)
+    return max(8, max(ev, scaled))
+
+
+def _find_hotword_span_in_subtitle_text(hay: str, item: dict) -> tuple[int, int] | None:
+    needle = str(item.get("subtitle_match") or item.get("text", "")).strip()
+    if not needle:
+        return None
+    if needle in hay:
+        i = hay.index(needle)
+        return i, i + len(needle)
+    n_compact = re.sub(r"\s+", "", needle)
+    h_compact = re.sub(r"\s+", "", hay)
+    if n_compact and n_compact in h_compact:
+        ci = h_compact.index(n_compact)
+        filled = 0
+        for idx, ch in enumerate(hay):
+            if not ch.isspace():
+                if filled == ci:
+                    start = idx
+                    end = start
+                    seen = 0
+                    for j in range(idx, len(hay)):
+                        if not hay[j].isspace():
+                            seen += 1
+                            end = j + 1
+                            if seen >= len(n_compact):
+                                break
+                    return start, end
+                filled += 1
+    return None
+
+
+def _subtitle_ink_sync_speech_enabled(item: dict) -> bool:
+    """是否与「本行内口播进度」对齐染色窗；默认开，显式 false 则兼容旧模版。"""
+    v = item.get("subtitle_ink_sync_speech")
+    if v is False:
+        return False
+    if v is True:
+        return True
+    if v is None:
+        return True
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in ("0", "false", "no", "off"):
+            return False
+    if isinstance(v, (int, float)) and v == 0:
+        return False
+    return True
+
+
+def _subtitle_line_hotword_span_ms(
+    plain: str, item: dict, line_ms: int
+) -> tuple[int, int] | None:
+    """本行字幕时间轴上热词起止（毫秒，相对本条 Dialogue 的 0ms）。
+
+    与同镜 ``estimate_hotword_span_from_spoken`` 使用同一套规范化串与 ``subtitle_timing_units`` 比例；
+    非音素级，细粒度依赖 ``subtitle_segments`` 等把行切短。
+    """
+    if line_ms <= 0:
+        return None
+    target = str(item.get("subtitle_match") or item.get("text", "")).strip()
+    if not target:
+        return None
+    target_norm = normalize_hotword_match_text(target)
+    et = normalize_hotword_match_text(plain)
+    if not et or not target_norm:
+        return None
+    mo_raw = item.get("subtitle_match_occurrence", 0)
+    try:
+        mo = int(mo_raw)
+    except (TypeError, ValueError):
+        mo = 0
+    occ = max(1, mo)
+    span_et = find_hotword_span_in_normalized_text(et, target_norm, occ)
+    if span_et is None:
+        return None
+    idx, idx_end = span_et
+    before_start = et[:idx]
+    before_end = et[:idx_end]
+    u_line = max(1e-6, subtitle_timing_units(et))
+    u_start = subtitle_timing_units(before_start)
+    u_end = subtitle_timing_units(before_end)
+    f0 = min(1.0, max(0.0, u_start / u_line))
+    f1 = min(1.0, max(0.0, u_end / u_line))
+    if f1 <= f0:
+        f1 = min(1.0, f0 + 1e-6)
+    hs = int(round(f0 * line_ms))
+    he = int(round(f1 * line_ms))
+    hs = max(0, min(max(0, line_ms - 1), hs))
+    he = max(hs + 1, min(line_ms, he))
+    return (hs, he)
+
+
+def _hotword_ink_progress_kind(item: dict) -> str:
+    """``instant`` | ``karaoke_step`` | ``karaoke_smooth``（纯文案烧录字幕染色）。"""
+    raw = item.get("ink_progress")
+    if raw is None:
+        raw = item.get("subtitle_ink_progress")
+    if raw is None or raw is False:
+        return "instant"
+    s = str(raw).strip().lower()
+    if s in ("", "none", "off", "0", "false", "no", "instant", "solid"):
+        return "instant"
+    if s in ("1", "true", "yes", "karaoke", "step", "ktv"):
+        return "karaoke_step"
+    if s in ("smooth", "karaoke_smooth", "gradient"):
+        return "karaoke_smooth"
+    return "instant"
+
+
+def _ink_sweep_ms_for_hotword(item: dict, line_ms: int) -> int:
+    """KTV 染色从左到右扫过总时长（毫秒），不超过传入的上限（本行时长或热词口播窗时长）。"""
+    line_ms = max(0, int(line_ms))
+    raw = item.get("ink_progress_duration_sec")
+    if raw is None:
+        return line_ms
+    try:
+        cap = int(round(float(raw) * 1000.0))
+    except (TypeError, ValueError):
+        return line_ms
+    if cap <= 0:
+        return line_ms
+    return min(line_ms, cap)
+
+
+def _ass_ink_sweep_span(
+    span_text: str,
+    sweep_ms: int,
+    hw_start_ms: int,
+    *,
+    mode: str,
+    hi_fs: int,
+    base_fs: int,
+    base_bgr: str,
+    hi_bgr: str,
+    sync_speech: bool,
+) -> str:
+    """热词子串从左到右：每字从 ``base_bgr``（与 ``subtitles.font_color`` 一致）过渡到 ``hi_bgr``（``ink_color``）。
+
+    ``karaoke_step``：每字在时间窗末尾跳变到目标色；``karaoke_smooth``：字内线性质变（``\\t`` 线性）。
+    ``hw_start_ms``：扫色相对本条 Dialogue 起点偏移（毫秒）；与 ``sweep_ms`` 共同决定各字 ``\\t`` 时刻。
+    ``sync_speech``：为真时口播窗前用 ``base_fs``，在 ``\\t`` 内与颜色同步过渡到 ``hi_fs``（强调字号）。
+    """
+    chars = list(span_text)
+    n = len(chars)
+    if n == 0:
+        return ""
+    sweep_ms = max(1, int(sweep_ms))
+    t_off = max(0, int(hw_start_ms))
+    bfs = max(8, int(base_fs))
+    hfs = max(8, int(hi_fs))
+    smooth = mode == "karaoke_smooth"
+    parts: list[str] = []
+    for i, ch in enumerate(chars):
+        t0 = t_off + int(round(i * sweep_ms / n))
+        t1 = t_off + int(round((i + 1) * sweep_ms / n))
+        if t1 <= t0:
+            t1 = t0 + 1
+        esc = escape_ass_text(ch)
+        if smooth:
+            if sync_speech:
+                parts.append(
+                    f"{{\\1c{base_bgr}&\\fs{bfs}\\t({t0},{t1},1,\\1c{hi_bgr}&\\fs{hfs})}}{esc}"
+                )
+            else:
+                parts.append(
+                    f"{{\\1c{base_bgr}&\\fs{hfs}\\t({t0},{t1},1,\\1c{hi_bgr}&)}}{esc}"
+                )
+        elif sync_speech:
+            parts.append(
+                f"{{\\1c{base_bgr}&\\fs{bfs}\\t({t1},{t1},\\1c{hi_bgr}&\\fs{hfs})}}{esc}"
+            )
+        else:
+            parts.append(
+                f"{{\\1c{base_bgr}&\\fs{hfs}\\t({t1},{t1},\\1c{hi_bgr}&)}}{esc}"
+            )
+    return "".join(parts)
+
+
+def apply_subtitle_text_hotword_highlights(
+    text: str,
+    line_start: float,
+    line_end: float,
+    scene: dict | None,
+    hw_dur: float,
+    scene_global_start: float,
+    base_fs: int,
+    base_bgr: str,
+) -> str:
+    """在 ASS 字幕行内为纯文案热词上色：默认 ``\\t`` 整段瞬时高亮，或 ``ink_progress`` KTV 逐字 ``\\k``/``\\kf``。
+
+    默认 ``subtitle_ink_sync_speech``：热词 **字号（emphasis_scale）与染色** 仅在**本行内推断的口播窗**内逐步生效（与 ``subtitle_timing_units`` 比例一致，非音素 ASR）。
+    高亮时间轴以**本行 Dialogue** 起止为准；``hw_dur`` / ``scene_global_start`` 保留签名兼容调用方。
+    """
+    _ = hw_dur
+    _ = scene_global_start
+    if not str(text or "").strip():
+        return ""
+    if not scene:
+        return escape_ass_text(text)
+    raw = scene.get("hotwords")
+    if not isinstance(raw, list):
+        return escape_ass_text(text)
+    line_ms = max(0, int(round((float(line_end) - float(line_start)) * 1000.0)))
+    spans: list[dict[str, Any]] = []
+    for raw_item in raw:
+        if not isinstance(raw_item, dict):
+            continue
+        item = merge_hotword_item(scene, raw_item)
+        if not hotword_entry_participates_timeline(scene, item):
+            continue
+        if not hotword_is_text_only_emphasis(item):
+            continue
+        found = _find_hotword_span_in_subtitle_text(text, item)
+        if found is None:
+            continue
+        a, b = found
+        hi_fs = resolve_subtitle_hotword_emphasis_font_size(item, base_fs)
+        col = str(
+            item.get("ink_color", item.get("font_color", "#FFFF00"))
+        ).strip() or "#FFFF00"
+        hi_bgr = _overlay_font_color_to_ass_primary(col)
+        spans.append(
+            {
+                "a": a,
+                "b": b,
+                "hi_fs": hi_fs,
+                "hi_bgr": hi_bgr,
+                "kind": _hotword_ink_progress_kind(item),
+                "item": item,
+            }
+        )
+    if not spans:
+        return escape_ass_text(text)
+    spans.sort(key=lambda x: int(x["a"]))
+    pieces: list[str] = []
+    cursor = 0
+    for sp in spans:
+        a, b = int(sp["a"]), int(sp["b"])
+        hi_fs = int(sp["hi_fs"])
+        hi_bgr = str(sp["hi_bgr"])
+        kind = str(sp["kind"])
+        item = sp["item"]
+        if b <= cursor:
+            continue
+        a = max(a, cursor)
+        if a >= b:
+            continue
+        if cursor < a:
+            pieces.append(escape_ass_text(text[cursor:a]))
+        sync = _subtitle_ink_sync_speech_enabled(item)
+        hw_span = (
+            _subtitle_line_hotword_span_ms(text, item, line_ms) if sync else None
+        )
+        if sync and hw_span is None:
+            sync = False
+        if sync:
+            hw_start_ms, hw_end_ms = hw_span
+        else:
+            hw_start_ms, hw_end_ms = 0, int(line_ms)
+        if kind == "instant":
+            if sync:
+                hs, he = int(hw_start_ms), int(max(hw_start_ms + 1, hw_end_ms))
+                he = min(int(line_ms), he)
+                pieces.append(
+                    f"{{\\c{base_bgr}&\\fs{base_fs}\\t({hs},{hs},\\fs{hi_fs}\\c{hi_bgr}&)}}"
+                )
+                pieces.append(escape_ass_text(text[a:b]))
+                pieces.append(
+                    f"{{\\t({he},{he},\\fs{base_fs}\\c{base_bgr}&)}}"
+                )
+            else:
+                t_hs = 0
+                t_he = int(line_ms)
+                pieces.append(
+                    f"{{\\t({t_hs},{t_hs},\\fs{hi_fs}\\c{hi_bgr}&)}}"
+                )
+                pieces.append(escape_ass_text(text[a:b]))
+                pieces.append(
+                    f"{{\\t({t_he},{t_he},\\fs{base_fs}\\c{base_bgr}&)}}"
+                )
+        else:
+            span_budget = int(line_ms) if not sync else max(
+                1, int(hw_end_ms) - int(hw_start_ms)
+            )
+            sweep_ms = _ink_sweep_ms_for_hotword(item, span_budget)
+            pieces.append(
+                _ass_ink_sweep_span(
+                    text[a:b],
+                    sweep_ms,
+                    0 if not sync else int(hw_start_ms),
+                    mode=kind,
+                    hi_fs=hi_fs,
+                    base_fs=base_fs,
+                    base_bgr=base_bgr,
+                    hi_bgr=hi_bgr,
+                    sync_speech=sync,
+                )
+            )
+            pieces.append(r"{\r}")
+        cursor = b
+    pieces.append(escape_ass_text(text[cursor:]))
+    return "".join(pieces)
+
+
 def build_karaoke_text(text: str, duration: float) -> str:
     _ = duration
     return escape_ass_text(text)
@@ -3921,10 +4679,13 @@ def _ass_style_line(
     italic: bool,
     *,
     underline: bool = False,
+    primary_bgr: str = "&H00FFFFFF",
+    secondary_bgr: str | None = None,
 ) -> str:
+    sec = secondary_bgr if secondary_bgr else primary_bgr
     return (
         f"Style: {name},"
-        f"{font_name},{font_size},&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,"
+        f"{font_name},{font_size},{primary_bgr},{sec},&H00101010,&H80000000,"
         f"0,{1 if italic else 0},{1 if underline else 0},0,100,100,0,0,1,2,0,2,60,60,"
         f"{margin_v},1"
     )
@@ -3946,6 +4707,9 @@ def write_ass(
     bridge_margin_v: int,
     bridge_italic: bool,
     bridge_underline: bool = False,
+    main_primary_bgr: str = "&H00FFFFFF",
+    bridge_primary_bgr: str = "&H00FFFFFF",
+    scenes: list[dict] | None = None,
 ) -> None:
     use_bridge_style = any(str(e.get("ass_style", "main")) == "bridge" for e in entries)
     lines = [
@@ -3958,7 +4722,9 @@ def write_ass(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        _ass_style_line("Main", font_name, font_size, margin_v, italic),
+        _ass_style_line(
+            "Main", font_name, font_size, margin_v, italic, primary_bgr=main_primary_bgr
+        ),
     ]
     if use_bridge_style:
         lines.append(
@@ -3969,6 +4735,7 @@ def write_ass(
                 bridge_margin_v,
                 bridge_italic,
                 underline=bridge_underline,
+                primary_bgr=bridge_primary_bgr,
             )
         )
     lines.extend(
@@ -3979,10 +4746,34 @@ def write_ass(
         ]
     )
     for entry in entries:
-        text = build_karaoke_text(entry["text"].strip(), entry["end"] - entry["start"])
+        plain = str(entry.get("text", "")).strip()
+        ix = entry.get("_hw_scene_idx")
+        hw_dur = float(entry.get("_hotword_resolve_duration_sec") or 0.0)
+        sg = float(entry.get("_scene_global_start") or 0.0)
+        scn = None
+        if ix is not None and scenes is not None:
+            ii = int(ix)
+            if 0 <= ii < len(scenes):
+                scn = scenes[ii]
+        is_bridge = str(entry.get("ass_style", "main")) == "bridge"
+        bfs = bridge_font_size if is_bridge else font_size
+        line_base_bgr = bridge_primary_bgr if is_bridge else main_primary_bgr
+        if scn is not None and hw_dur > 1e-6 and ix is not None:
+            text = apply_subtitle_text_hotword_highlights(
+                plain,
+                float(entry["start"]),
+                float(entry["end"]),
+                scn,
+                hw_dur,
+                sg,
+                bfs,
+                line_base_bgr,
+            )
+        else:
+            text = build_karaoke_text(plain, entry["end"] - entry["start"])
         # 底中对齐；不使用 \\fad，单行字幕切换为硬切无淡入淡出
         tag = r"{\an2}"
-        style_name = "Bridge" if str(entry.get("ass_style", "main")) == "bridge" else "Main"
+        style_name = "Bridge" if is_bridge else "Main"
         lines.append(
             "Dialogue: 0,"
             f"{seconds_to_ass_ts(entry['start'])},"
@@ -5204,7 +5995,7 @@ def parse_hotword_sfx_events(scene: dict, root: Path, library_dir: Path) -> list
         if not isinstance(item, dict):
             continue
         merged = merge_hotword_item(scene, item)
-        # 画中全幅 media（默认或显式 media_fill_canvas=true）不叠热词音效，避免与全屏画面抢听感；小框 media 仍可走 hotwords_defaults.sfx
+        # 画中全幅 media（默认或显式 media_fill_canvas=true）不叠热词音效，避免与全屏画面抢听感；小框 media 与纯文案热词仍可走 sfx
         if (
             not str(merged.get("text", "")).strip()
             and hotword_item_declares_media(merged)
@@ -5308,6 +6099,169 @@ def parse_hotword_sfx_events(scene: dict, root: Path, library_dir: Path) -> list
                 "label": str(merged.get("text", merged.get("label", ""))).strip(),
             }
         )
+    return events
+
+
+def _resolve_hook_sfx_audio_path(
+    raw_path: str, root: Path, library_dir: Path, warn_label: str
+) -> Path | None:
+    raw_path = str(raw_path).strip()
+    if not raw_path:
+        return None
+    abs_path = (root / raw_path).resolve()
+    if abs_path.is_file():
+        return abs_path
+    lib_path = (library_dir / raw_path).resolve()
+    if lib_path.is_file():
+        return lib_path
+    print(f"警告: {warn_label} 音效不存在 {raw_path}，已跳过", file=sys.stderr)
+    return None
+
+
+def _hook_sfx_one_side_from_cfg(
+    cfg_h: dict[str, Any], side: str
+) -> tuple[str | None, float, float, float]:
+    """解析单侧：path, gain_db, max_duration_sec, offset_sec。"""
+    assert side in ("enter", "exit")
+    gain_def = -10.0
+    dur_def = 0.8
+    hs = cfg_h.get("hook_sfx")
+    if isinstance(hs, dict):
+        blk = hs.get(side)
+        if isinstance(blk, dict):
+            p = str(blk.get("path", blk.get("sfx", blk.get("audio", "")))).strip()
+            if p:
+                try:
+                    g = float(blk.get("gain_db", blk.get("sfx_gain_db", gain_def)))
+                except (TypeError, ValueError):
+                    g = gain_def
+                try:
+                    mx = float(
+                        blk.get(
+                            "max_duration_sec",
+                            blk.get("sfx_max_duration_sec", dur_def),
+                        )
+                    )
+                except (TypeError, ValueError):
+                    mx = dur_def
+                try:
+                    off = float(blk.get("offset_sec", blk.get("sfx_offset_sec", 0.0)))
+                except (TypeError, ValueError):
+                    off = 0.0
+                return p, g, max(0.05, mx), off
+        if isinstance(blk, str) and blk.strip():
+            return blk.strip(), gain_def, dur_def, 0.0
+
+    if side == "enter":
+        keys_path = ("sfx_enter", "hook_sfx_enter", "sfx_on_enter")
+        keys_gain = ("sfx_enter_gain_db", "hook_sfx_enter_gain_db")
+        keys_dur = ("sfx_enter_max_duration_sec", "hook_sfx_enter_max_duration_sec")
+        keys_off = ("sfx_enter_offset_sec", "hook_sfx_enter_offset_sec")
+    else:
+        keys_path = ("sfx_exit", "hook_sfx_exit", "sfx_on_exit")
+        keys_gain = ("sfx_exit_gain_db", "hook_sfx_exit_gain_db")
+        keys_dur = ("sfx_exit_max_duration_sec", "hook_sfx_exit_max_duration_sec")
+        keys_off = ("sfx_exit_offset_sec", "hook_sfx_exit_offset_sec")
+
+    raw_p: str | None = None
+    for k in keys_path:
+        v = cfg_h.get(k)
+        if v is None:
+            continue
+        if isinstance(v, dict):
+            s = str(v.get("path", v.get("sfx", v.get("audio", "")))).strip()
+        else:
+            s = str(v).strip()
+        if s:
+            raw_p = s
+            break
+    if not raw_p:
+        return None, gain_def, dur_def, 0.0
+
+    g = gain_def
+    for k in keys_gain:
+        if cfg_h.get(k) is not None:
+            try:
+                g = float(cfg_h[k])
+            except (TypeError, ValueError):
+                pass
+            break
+    mx = dur_def
+    for k in keys_dur:
+        if cfg_h.get(k) is not None:
+            try:
+                mx = max(0.05, float(cfg_h[k]))
+            except (TypeError, ValueError):
+                pass
+            break
+    off = 0.0
+    for k in keys_off:
+        if cfg_h.get(k) is not None:
+            try:
+                off = float(cfg_h[k])
+            except (TypeError, ValueError):
+                pass
+            break
+    return raw_p, g, mx, off
+
+
+def parse_hook_overlay_sfx_events(
+    scene: dict,
+    root: Path,
+    library_dir: Path,
+    scene_duration: float,
+) -> list[dict]:
+    """按 ``_hook_overlay_plan`` 在叠层开始/结束时刻各叠一条短音效（与 ``mix_audio_with_sfx_events`` 一致）。"""
+    plan = scene.get("_hook_overlay_plan")
+    if not isinstance(plan, list) or not plan:
+        return []
+    d = max(0.02, float(scene_duration))
+    events: list[dict] = []
+    for idx, hk in enumerate(plan):
+        if not isinstance(hk, dict):
+            continue
+        cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        try:
+            st = float(hk.get("start", 0.0))
+            en = float(hk.get("end", 0.0))
+        except (TypeError, ValueError):
+            continue
+        en = min(d, en)
+        if en <= st + 1e-4:
+            continue
+        hid = str(hk.get("id", "") or f"hook_{idx}").strip() or f"hook_{idx}"
+
+        rp, gg, mx, off = _hook_sfx_one_side_from_cfg(cfg_h, "enter")
+        if rp:
+            ap = _resolve_hook_sfx_audio_path(rp, root, library_dir, f"钩子 {hid} 入场")
+            if ap is not None:
+                t_sec = st + off
+                t_sec = max(0.0, min(d - 0.02, t_sec))
+                events.append(
+                    {
+                        "path": ap,
+                        "t_sec": t_sec,
+                        "gain_db": float(gg),
+                        "max_duration_sec": float(mx),
+                        "label": f"hook:{hid}:enter",
+                    }
+                )
+
+        rp, gg, mx, off = _hook_sfx_one_side_from_cfg(cfg_h, "exit")
+        if rp and not hk.get("_suppress_hook_exit_sfx"):
+            ap = _resolve_hook_sfx_audio_path(rp, root, library_dir, f"钩子 {hid} 离场")
+            if ap is not None:
+                t_sec = en + off
+                t_sec = max(0.0, min(d - 0.02, t_sec))
+                events.append(
+                    {
+                        "path": ap,
+                        "t_sec": t_sec,
+                        "gain_db": float(gg),
+                        "max_duration_sec": float(mx),
+                        "label": f"hook:{hid}:exit",
+                    }
+                )
     return events
 
 
@@ -8089,6 +9043,8 @@ def _left_stack_build_rows_and_center_specs(
             )
             continue
         if text:
+            if hotword_is_text_only_emphasis(item):
+                continue
             item = apply_hotword_style_random(item, raw_item, scene_idx, hotword_ord, canvas_h)
             item = finalize_hotword_paper_fields(item, scene_idx, hotword_ord)
         else:
@@ -8293,6 +9249,7 @@ def append_hotwords_left_stack_center(
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
     canvas_fps: int = 30,
+    hotwords_emit: str | None = None,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     左侧单列纵向堆叠热词纸条：自上而下排列。
@@ -8322,7 +9279,9 @@ def append_hotwords_left_stack_center(
     uv_pre = list(upstream_vf_aux or [])
     raw = scene.get("hotwords")
     if not isinstance(raw, list):
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
     use_u = _hotwords_use_upstream_fc(upstream_fc)
     ff = find_font_file()
     font_piece = (
@@ -8379,7 +9338,9 @@ def append_hotwords_left_stack_center(
 
     n = len(rows)
     if n == 0 and not center_media_specs:
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
 
     ops: list[dict] = []
     # 画中全幅 media 先叠入（在下层），左列文字与圆角纸条后绘（在上层），避免挡住纸条
@@ -8870,8 +9831,13 @@ def append_hotwords_left_stack_center(
             else:
                 ops.append({"rounded": False, "pieces": pieces})
 
+    if hotwords_emit is not None:
+        ops = _filter_hotword_ops_for_emit(ops, hotwords_emit)
+
     if not ops:
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
 
     has_media = any(o.get("kind") in ("media", "media_group") for o in ops)
     if not any(o.get("rounded") for o in ops) and not has_media:
@@ -9076,6 +10042,7 @@ def append_hotwords_bottom_stack_center(
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
     canvas_fps: int = 30,
+    hotwords_emit: str | None = None,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     底部横向堆叠热词纸条：自左向右排列，整行在水平方向居中。
@@ -9094,7 +10061,9 @@ def append_hotwords_bottom_stack_center(
     uv_pre = list(upstream_vf_aux or [])
     raw = scene.get("hotwords")
     if not isinstance(raw, list):
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
     use_u = _hotwords_use_upstream_fc(upstream_fc)
     ff = find_font_file()
     font_piece = (
@@ -9153,7 +10122,9 @@ def append_hotwords_bottom_stack_center(
 
     n = len(rows)
     if n == 0 and not center_media_specs:
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
 
     ops: list[dict] = []
     for spec in center_media_specs:
@@ -9598,8 +10569,13 @@ def append_hotwords_bottom_stack_center(
             else:
                 ops.append({"rounded": False, "pieces": pieces})
 
+    if hotwords_emit is not None:
+        ops = _filter_hotword_ops_for_emit(ops, hotwords_emit)
+
     if not ops:
-        return base_vf, None, [], uv_pre
+        return _hotwords_return_passthrough_upstream(
+            base_vf, upstream_fc, upstream_vf_aux
+        )
 
     has_media = any(o.get("kind") in ("media", "media_group") for o in ops)
     if not any(o.get("rounded") for o in ops) and not has_media:
@@ -9793,6 +10769,20 @@ def _hotwords_use_upstream_fc(upstream_fc: str | None) -> bool:
     return upstream_fc is not None and bool(str(upstream_fc).strip())
 
 
+def _hotwords_return_passthrough_upstream(
+    base_vf: str,
+    upstream_fc: str | None,
+    upstream_vf_aux: list[dict] | None,
+) -> tuple[str, str | None, list[Path], list[dict]]:
+    """本层无热词滤镜时仍返回上游 filter_complex（钩子叠层），避免 vf 为空且 fc 被丢弃。"""
+    uv_pre = list(upstream_vf_aux or [])
+    if _hotwords_use_upstream_fc(upstream_fc):
+        u = str(upstream_fc).strip().rstrip(";")
+        if u:
+            return "", u, [], uv_pre
+    return base_vf, None, [], uv_pre
+
+
 def _hotwords_fc_chain_start(
     base_vf: str,
     upstream_fc: str | None,
@@ -9820,6 +10810,7 @@ def append_hotwords_vf(
     upstream_out_label: str = "outfc",
     upstream_vf_aux: list[dict] | None = None,
     canvas_fps: int = 30,
+    hotwords_emit: str | None = None,
 ) -> tuple[str, str | None, list[Path], list[dict]]:
     """
     热词 drawtext 链。返回 (vf_linear, filter_complex_or_none, extra_png_inputs, vf_aux_media)。
@@ -9827,6 +10818,8 @@ def append_hotwords_vf(
 
     若 ``upstream_fc`` 非空（通常为先于本函数执行的钩子图/视频叠层），则从 ``upstream_out_label`` 继续链接热词，
     输入序从 ``1+len(upstream_vf_aux)`` 起（与钩子附加轨一致）。
+
+    ``hotwords_emit``：``media_only`` / ``text_only`` 用于钩子 ``narration_pip`` 分阶段合成（仅媒体或仅文案）。
     """
     uv_pre = list(upstream_vf_aux or [])
     use_u = _hotwords_use_upstream_fc(upstream_fc)
@@ -9855,6 +10848,7 @@ def append_hotwords_vf(
         "upstream_out_label": upstream_out_label,
         "upstream_vf_aux": uv_pre,
         "canvas_fps": canvas_fps,
+        "hotwords_emit": hotwords_emit,
     }
     if first_layout == "bottom_stack_center":
         return append_hotwords_bottom_stack_center(
@@ -9909,6 +10903,8 @@ def append_hotwords_vf(
                     f"场景 {scene_idx}: 热词仅 media 素材（无 text）时须使用 "
                     "layout=left_stack_center 或 bottom_stack_center（可在 hotwords_defaults 中统一设置）"
                 )
+            continue
+        if hotword_is_text_only_emphasis(item):
             continue
         item = apply_hotword_style_random(item, raw_item, scene_idx, hotword_ord, canvas_h)
         item = finalize_hotword_paper_fields(item, scene_idx, hotword_ord)
@@ -10084,6 +11080,9 @@ def append_hotwords_vf(
             )
         else:
             ops.append({"rounded": False, "pieces": pieces})
+
+    if hotwords_emit is not None:
+        ops = _filter_hotword_ops_for_emit(ops, hotwords_emit)
 
     if not ops:
         if use_u:
@@ -10263,6 +11262,55 @@ def build_scene_visual_vf(
         "vf_aux_inputs": [],
         "filter_complex_out_label": "outfc",
     }
+    use_pip = scene_has_hook_narration_pip(scene)
+    if not use_pip:
+        append_scene_hooks_to_visual_bundle(
+            hook_bun,
+            scene,
+            duration,
+            canvas_w,
+            canvas_h,
+            work,
+            scene_idx,
+            root_scene,
+            canvas_fps=canvas_fps,
+            hook_phase="all",
+        )
+        vf_line, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
+            str(hook_bun.get("vf") or ""),
+            scene,
+            duration,
+            canvas_h,
+            work,
+            scene_idx,
+            canvas_w=canvas_w,
+            upstream_fc=hook_bun.get("filter_complex"),
+            upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
+            upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+            canvas_fps=canvas_fps,
+            hotwords_emit=None,
+        )
+        out_label = "outfc"
+        if fc_hot is not None:
+            m = re.search(r"\[([A-Za-z0-9_]+)\]\s*$", str(fc_hot).strip())
+            if m:
+                out_label = str(m.group(1))
+            else:
+                out_label = str(hook_bun.get("filter_complex_out_label") or "outfc").strip() or "outfc"
+        if vf_aux_extra:
+            vf_aux_inputs = list(vf_aux_extra)
+        else:
+            vf_aux_inputs = [
+                {"path": p, "mode": "loop1"} for p in (paper_pngs or [])
+            ]
+        return {
+            "vf": vf_line if fc_hot is None else None,
+            "filter_complex": fc_hot,
+            "paper_pngs": paper_pngs or [],
+            "vf_aux_inputs": vf_aux_inputs,
+            "filter_complex_out_label": out_label,
+        }
+
     append_scene_hooks_to_visual_bundle(
         hook_bun,
         scene,
@@ -10273,6 +11321,7 @@ def build_scene_visual_vf(
         scene_idx,
         root_scene,
         canvas_fps=canvas_fps,
+        hook_phase="media",
     )
     vf_line, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
         str(hook_bun.get("vf") or ""),
@@ -10286,21 +11335,55 @@ def build_scene_visual_vf(
         upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
         upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
         canvas_fps=canvas_fps,
+        hotwords_emit="media_only",
     )
-    out_label = "outfc"
+    _merge_hotwords_stage_into_hook_bun(hook_bun, vf_line, fc_hot, paper_pngs, vf_aux_extra)
+    append_narration_pip_to_bundle(
+        hook_bun,
+        scene,
+        duration,
+        canvas_w,
+        canvas_h,
+        scene_idx,
+        root_scene,
+        canvas_fps,
+    )
+    append_scene_hooks_to_visual_bundle(
+        hook_bun,
+        scene,
+        duration,
+        canvas_w,
+        canvas_h,
+        work,
+        scene_idx,
+        root_scene,
+        canvas_fps=canvas_fps,
+        hook_phase="drawtext",
+    )
+    vf_line, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
+        str(hook_bun.get("vf") or ""),
+        scene,
+        duration,
+        canvas_h,
+        work,
+        scene_idx,
+        canvas_w=canvas_w,
+        upstream_fc=hook_bun.get("filter_complex"),
+        upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
+        upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+        canvas_fps=canvas_fps,
+        hotwords_emit="text_only",
+    )
+    _merge_hotwords_stage_into_hook_bun(hook_bun, vf_line, fc_hot, paper_pngs, vf_aux_extra)
+
+    fc_hot = hook_bun.get("filter_complex")
+    vf_line = str(hook_bun.get("vf") or "")
+    out_label = str(hook_bun.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     if fc_hot is not None:
         m = re.search(r"\[([A-Za-z0-9_]+)\]\s*$", str(fc_hot).strip())
         if m:
             out_label = str(m.group(1))
-        else:
-            out_label = str(hook_bun.get("filter_complex_out_label") or "outfc").strip() or "outfc"
-    # left_stack_center 在第四项返回与 filter 输入顺序一致的完整列表（含 PNG+media 交错）；含上游钩子附加轨
-    if vf_aux_extra:
-        vf_aux_inputs = list(vf_aux_extra)
-    else:
-        vf_aux_inputs = [
-            {"path": p, "mode": "loop1"} for p in (paper_pngs or [])
-        ]
+    vf_aux_inputs = list(hook_bun.get("vf_aux_inputs") or [])
     return {
         "vf": vf_line if fc_hot is None else None,
         "filter_complex": fc_hot,
@@ -10649,6 +11732,58 @@ def apply_background_source_offset_to_plan(plan: list[dict], scene_start_sec: fl
     return out
 
 
+def scene_uses_continuous_primary_timeline(cfg: dict, scene: dict, root: Path) -> bool:
+    """``default_assets.continuous_timeline`` 并入 assets 后生效；主轨须与根级 default 视频为同一文件。"""
+    assets = scene.get("assets")
+    if not isinstance(assets, dict) or not bool(assets.get("continuous_timeline")):
+        return False
+    pk = try_resolve_scene_media_key(scene)
+    if not pk:
+        return False
+    da = cfg.get("default_assets")
+    if not isinstance(da, dict):
+        return False
+    default_vid = ""
+    for k in ("video", "media", "primary", "main", "image"):
+        default_vid = str(da.get(k) or "").strip()
+        if default_vid:
+            break
+    if not default_vid:
+        return False
+    try:
+        return (root / pk).resolve() == (root / default_vid).resolve()
+    except OSError:
+        return pk == default_vid
+
+
+def apply_continuous_primary_timeline_to_plan(
+    plan: list[dict],
+    scene_global_start_sec: float,
+    *,
+    enabled: bool,
+) -> list[dict]:
+    """主轨 primary 视频段按全片时间线 seek；与 ``apply_background_source_offset_to_plan`` 互补（后者只管铺底段）。"""
+    if not enabled:
+        return plan
+    base = max(0.0, float(scene_global_start_sec))
+    out: list[dict] = []
+    for item in plan:
+        copied = dict(item)
+        if copied.get("intro_hold") or copied.get("background_only"):
+            out.append(copied)
+            continue
+        if bool(copied.get("is_image")):
+            out.append(copied)
+            continue
+        if str(copied.get("label", "")).strip() != "primary":
+            out.append(copied)
+            continue
+        rel = float(copied.get("timeline_start_sec", 0.0) or 0.0)
+        copied["source_start_sec"] = max(0.0, base + rel)
+        out.append(copied)
+    return out
+
+
 def render_media_to_duration(
     src: Path,
     duration: float,
@@ -10688,6 +11823,7 @@ def render_media_to_duration(
         vf_aux_extra: list[dict] = []
         vf_aux_inputs: list[dict] = []
         if scene is not None and work is not None:
+            scene["_pip_fallback_source_start_sec"] = float(source_start_sec)
             vf = append_overlay_text_vf(vf, scene, duration, height, work, scene_idx)
             hook_bun: dict[str, Any] = {
                 "vf": vf,
@@ -10695,31 +11831,109 @@ def render_media_to_duration(
                 "vf_aux_inputs": [],
                 "filter_complex_out_label": "outfc",
             }
-            append_scene_hooks_to_visual_bundle(
-                hook_bun,
-                scene,
-                duration,
-                width,
-                height,
-                work,
-                scene_idx,
-                _hotword_project_root(scene),
-                canvas_fps=fps,
-            )
-            vf, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
-                str(hook_bun.get("vf") or ""),
-                scene,
-                duration,
-                height,
-                work,
-                scene_idx,
-                canvas_w=width,
-                upstream_fc=hook_bun.get("filter_complex"),
-                upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
-                upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
-                canvas_fps=fps,
-            )
-            if vf_aux_extra:
+            _root_m = _hotword_project_root(scene)
+            use_pip_m = scene_has_hook_narration_pip(scene)
+            if not use_pip_m:
+                append_scene_hooks_to_visual_bundle(
+                    hook_bun,
+                    scene,
+                    duration,
+                    width,
+                    height,
+                    work,
+                    scene_idx,
+                    _root_m,
+                    canvas_fps=fps,
+                    hook_phase="all",
+                )
+                vf, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
+                    str(hook_bun.get("vf") or ""),
+                    scene,
+                    duration,
+                    height,
+                    work,
+                    scene_idx,
+                    canvas_w=width,
+                    upstream_fc=hook_bun.get("filter_complex"),
+                    upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
+                    upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+                    canvas_fps=fps,
+                    hotwords_emit=None,
+                )
+            else:
+                append_scene_hooks_to_visual_bundle(
+                    hook_bun,
+                    scene,
+                    duration,
+                    width,
+                    height,
+                    work,
+                    scene_idx,
+                    _root_m,
+                    canvas_fps=fps,
+                    hook_phase="media",
+                )
+                vf, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
+                    str(hook_bun.get("vf") or ""),
+                    scene,
+                    duration,
+                    height,
+                    work,
+                    scene_idx,
+                    canvas_w=width,
+                    upstream_fc=hook_bun.get("filter_complex"),
+                    upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
+                    upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+                    canvas_fps=fps,
+                    hotwords_emit="media_only",
+                )
+                _merge_hotwords_stage_into_hook_bun(
+                    hook_bun, vf, fc_hot, paper_pngs, vf_aux_extra
+                )
+                append_narration_pip_to_bundle(
+                    hook_bun,
+                    scene,
+                    duration,
+                    width,
+                    height,
+                    scene_idx,
+                    _root_m,
+                    fps,
+                )
+                append_scene_hooks_to_visual_bundle(
+                    hook_bun,
+                    scene,
+                    duration,
+                    width,
+                    height,
+                    work,
+                    scene_idx,
+                    _root_m,
+                    canvas_fps=fps,
+                    hook_phase="drawtext",
+                )
+                vf, fc_hot, paper_pngs, vf_aux_extra = append_hotwords_vf(
+                    str(hook_bun.get("vf") or ""),
+                    scene,
+                    duration,
+                    height,
+                    work,
+                    scene_idx,
+                    canvas_w=width,
+                    upstream_fc=hook_bun.get("filter_complex"),
+                    upstream_out_label=str(hook_bun.get("filter_complex_out_label") or "outfc"),
+                    upstream_vf_aux=list(hook_bun.get("vf_aux_inputs") or []),
+                    canvas_fps=fps,
+                    hotwords_emit="text_only",
+                )
+                _merge_hotwords_stage_into_hook_bun(
+                    hook_bun, vf, fc_hot, paper_pngs, vf_aux_extra
+                )
+                fc_hot = hook_bun.get("filter_complex")
+                vf = str(hook_bun.get("vf") or "")
+            if use_pip_m:
+                vf_aux_inputs = list(hook_bun.get("vf_aux_inputs") or [])
+            elif vf_aux_extra:
                 vf_aux_inputs = list(vf_aux_extra)
             else:
                 vf_aux_inputs = [
@@ -11104,6 +12318,7 @@ def render_scene_visual_plan(
 ) -> None:
     if not plan:
         raise SystemExit(f"场景 {scene_idx}: 无可渲染的视觉素材")
+    scene["_visual_plan_for_pip"] = plan
     fit_mode = str(
         scene.get(
             "fit_mode",
@@ -11612,6 +12827,19 @@ def main() -> None:
 
     for i, sc in enumerate(scenes):
         merge_default_assets_into_scene(sc, cfg)
+        _hooks_d = cfg.get("hooks_defaults")
+        if isinstance(_hooks_d, dict):
+            _np = _hooks_d.get("narration_pip")
+            if isinstance(_np, dict):
+                sc["_hooks_defaults_narration_pip"] = {
+                    k: v for k, v in _np.items() if k != "enabled"
+                }
+            elif _np is True:
+                sc["_hooks_defaults_narration_pip"] = {}
+            else:
+                sc.pop("_hooks_defaults_narration_pip", None)
+        else:
+            sc.pop("_hooks_defaults_narration_pip", None)
         if isinstance(sc, dict) and scene_skips_render_continue(sc):
             print(
                 f"场景 {i + 1}: render_continue，跳过本分镜配音/叠字/画面（不参与成片时间线）",
@@ -11654,7 +12882,8 @@ def main() -> None:
 
         scene_gap_override = sc.get("gap_after_sec")
         br_for_gap = sc.get("bridge_after")
-        if i < n_scenes - 1:
+        _trail_bridge = bridge_after_config_resolves_to_file(br_for_gap, root)
+        if i < n_scenes - 1 or _trail_bridge:
             if isinstance(br_for_gap, dict) and br_for_gap.get("pause_before_sec") is not None:
                 try:
                     gap_after = max(0.0, float(br_for_gap["pause_before_sec"]))
@@ -12157,6 +13386,9 @@ def main() -> None:
                     sc, root, scene_sfx_library, i, int(h)
                 )
             )
+            scene_sfx_events.extend(
+                parse_hook_overlay_sfx_events(sc, root, scene_sfx_library, dur_for_visual)
+            )
             if scene_sfx_events:
                 apath_timeline_fx = work / f"scene_{i:03d}_timeline_sfx.m4a"
                 mix_audio_with_sfx_events(apath_timeline, scene_sfx_events, apath_timeline_fx)
@@ -12209,6 +13441,11 @@ def main() -> None:
         if visual_plan is None:
             raise SystemExit(f"场景 {i + 1}: 画面计划生成失败")
         visual_plan = apply_background_source_offset_to_plan(visual_plan, t_cursor)
+        visual_plan = apply_continuous_primary_timeline_to_plan(
+            visual_plan,
+            t_cursor,
+            enabled=scene_uses_continuous_primary_timeline(cfg, sc, root),
+        )
         v_payload = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,
@@ -12255,32 +13492,39 @@ def main() -> None:
                 "end": t_cursor + dur_total,
                 "text": subtitle_for_scene,
                 "_subtitle_local_entries": sc.get("_subtitle_local_entries"),
+                "_hw_scene_idx": int(i),
+                "_scene_global_start": float(t_cursor),
+                "_hotword_resolve_duration_sec": float(
+                    sc.get("_hotword_resolve_duration_sec") or 0.0
+                ),
             }
         )
         t_cursor += dur_total
-        if i < n_scenes - 1:
-            br = sc.get("bridge_after")
-            if isinstance(br, dict):
-                rel_b = str(br.get("video", br.get("path", ""))).strip()
-                if rel_b:
-                    src_b = (root / rel_b).resolve()
-                    if src_b.is_file():
-                        bdur_core_sub = compute_bridge_core_duration_sec(br, src_b, root)
-                        bdur_total = compute_bridge_encoded_duration_sec(br, src_b, root)
-                        bridge_cap = strip_hook_markers(
-                            str(br.get("subtitle", br.get("text", ""))).strip()
+        br = sc.get("bridge_after")
+        if isinstance(br, dict):
+            rel_b = str(br.get("video", br.get("path", ""))).strip()
+            if rel_b:
+                src_b = (root / rel_b).resolve()
+                if src_b.is_file():
+                    bdur_core_sub = compute_bridge_core_duration_sec(br, src_b, root)
+                    bdur_total = compute_bridge_encoded_duration_sec(br, src_b, root)
+                    bridge_cap = strip_hook_markers(
+                        str(br.get("subtitle", br.get("text", ""))).strip()
+                    )
+                    if bridge_cap:
+                        scene_subs.append(
+                            {
+                                "start": t_cursor,
+                                "speech_end": t_cursor + bdur_core_sub,
+                                "end": t_cursor + bdur_core_sub,
+                                "text": bridge_cap,
+                                "ass_style": "bridge",
+                                "_hw_scene_idx": None,
+                                "_scene_global_start": float(t_cursor),
+                                "_hotword_resolve_duration_sec": 0.0,
+                            }
                         )
-                        if bridge_cap:
-                            scene_subs.append(
-                                {
-                                    "start": t_cursor,
-                                    "speech_end": t_cursor + bdur_core_sub,
-                                    "end": t_cursor + bdur_core_sub,
-                                    "text": bridge_cap,
-                                    "ass_style": "bridge",
-                                }
-                            )
-                        t_cursor += bdur_total
+                    t_cursor += bdur_total
 
     if not render_jobs:
         raise SystemExit(
@@ -12330,8 +13574,6 @@ def main() -> None:
     bridge_by_scene: dict[int, tuple[Path, Path, float]] = {}
     bridge_narration_by_scene: dict[int, Path] = {}
     for i, sc in enumerate(scenes):
-        if i >= n_scenes - 1:
-            break
         if i in skipped_render_continue:
             continue
         br = sc.get("bridge_after")
@@ -12603,6 +13845,13 @@ def main() -> None:
         strip_punctuation=subtitle_strip_punctuation,
     )
     write_srt(subtitle_entries, subs_path)
+    sub_font_col = str(subtitle_cfg.get("font_color", "white")).strip() or "white"
+    main_sub_bgr = _overlay_font_color_to_ass_primary(sub_font_col)
+    br_fc = subtitle_cfg.get("bridge_font_color")
+    if br_fc is not None and str(br_fc).strip() != "":
+        bridge_sub_bgr = _overlay_font_color_to_ass_primary(str(br_fc).strip())
+    else:
+        bridge_sub_bgr = main_sub_bgr
     write_ass(
         subtitle_entries,
         ass_path,
@@ -12618,6 +13867,9 @@ def main() -> None:
         bridge_margin_v=bridge_sub_margin_v,
         bridge_italic=bridge_sub_italic,
         bridge_underline=bridge_sub_underline,
+        main_primary_bgr=main_sub_bgr,
+        bridge_primary_bgr=bridge_sub_bgr,
+        scenes=scenes,
     )
     srt_sidecar = out_path.parent / f"{out_path.stem}_subtitles.srt"
     shutil.copy2(subs_path, srt_sidecar)

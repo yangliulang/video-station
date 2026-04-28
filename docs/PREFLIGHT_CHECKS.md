@@ -43,7 +43,14 @@
 | 类型 | `scene_title` 为 JSON 对象（推荐；勿再使用已弃用的 `overlay_text`） |
 | 文案 | `text` 非空字符串；`start`/`end`（或 `start_sec`/`end_sec`）在合理范围内且 `end` 大于 `start`（`speak_before_body` 时 `end` 还会被裁到标题口播时长） |
 | 时间窗 | `end` 不宜超过该 scene 时长（脚本会自动夹到 `duration` 内，但过短会几乎不可见） |
-| 音效路径 | 若写 `sfx` / `sfx_loop` 等，路径相对 `audio/` 或项目根且文件存在；详见 [pipeline_scene_template.usage.md](pipeline_scene_template.usage.md) §21.5 |
+| 音效路径 | 若写 `sfx` / `sfx_loop` 等，路径相对项目根（或音效库）且文件存在；详见 [pipeline_scene_template.usage.md](pipeline_scene_template.usage.md) §21.5 |
+
+### 1.4 `bridge_after` 与热词 `sfx`（可选）
+
+| 检查项 | 要求 |
+|--------|------|
+| 过渡素材 | `scenes[].bridge_after.video`（或 `path`）相对项目根，文件存在；写在**哪一镜**即在该镜片尾拼接（**含最后一镜**），见 usage §21.4 |
+| 热词条目 `sfx` | 路径须能解析到真实音频；缺失时成片 stderr 警告并跳过该音效，见 usage §13.7、§17.1 |
 
 ### 2. `scenes` 结构
 

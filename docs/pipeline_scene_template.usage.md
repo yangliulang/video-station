@@ -75,6 +75,7 @@
 |------|------|------|
 | `font_name` | string | 主字幕字体名（ASS Main）。 |
 | `font_size` | number | 主字幕字号。 |
+| `font_color` | string | 主字幕填充色（如 `white`、`#E8E8E8`）；烧录 ASS Main 的 PrimaryColour，且为纯文案热词 **`ink_progress`** 的**起始色**。 |
 | `margin_v` | number | 主字幕垂直边距（底对齐相关）。 |
 | `side_margin` | number | 左右安全边距。 |
 | `italic` | boolean | 主字幕是否斜体。 |
@@ -85,6 +86,7 @@
 | `bridge_margin_v` | number | 过渡段垂直边距。 |
 | `bridge_italic` | boolean | 过渡段是否斜体。 |
 | `bridge_underline` | boolean | 过渡段是否下划线。 |
+| `bridge_font_color` | string | 可选；过渡段 Bridge 字幕色及该段上 **`ink_progress`** 的起始色；未写则与 **`font_color`** 相同。 |
 
 未在模版中出现的常用键（流水线支持）：`max_chars`（单行宽度预算）、`timing_mode`、`scenes[].subtitle_timing_mode`、`scenes[].subtitle_segments` 等，见 `scripts/render/pipeline_07_render_video.py` 文档串。
 
@@ -264,6 +266,10 @@
 | `paper_slip` | boolean | 彩色纸条底 + 字影等（同义 `box_style: paper_slip`）。 |
 | `paper_fill_alpha` | number | 纸条底色不透明度 `0～1`。 |
 | `ink_color` | string | 文字颜色，如 `#FFFFFF`。 |
+| `emphasis_scale` | number | 烧录字幕热词相对本行字号的倍数，默认 **1.1**（见 §17.1）。 |
+| `emphasis_boost_px` | number | 按比例后再加的像素，见 §17.1。 |
+| `ink_progress` | bool / string | 仅**无 media**、走烧录字幕高亮时：KTV 逐字/渐变染色，见 §17.1。 |
+| `ink_progress_duration_sec` | number | 染色扫过时长上限（秒），见 §17.1。 |
 | `paper_rotation_deg_max` | number | 配置占位（常见实现不做文字旋转）。 |
 | `randomize_visual` | boolean | `true` 时对字号/颜色等做**确定性**伪随机（同配置可复现）。 |
 | `random_font_size_min` / `random_font_size_max` | number | 随机字号范围（非左列统一字号模式时）。 |
@@ -295,7 +301,7 @@
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `sfx` | string | 热词出现时的短音效路径（相对 `audio/` 或约定根路径）。 |
+| `sfx` | string | 热词出现时的短音效路径（相对项目根，或经 `audio_fx` 音效库解析）；**所指文件须存在**，否则管线在 stderr 打出警告并**跳过**该条音效。 |
 | `sfx_gain_db` | number | 音效增益（dB）。 |
 | `sfx_max_duration_sec` | number | 单次音效上限时长。 |
 | `clear_timeline_exit_sfx` | string | 下游画中媒体导致时间线截断退场时，在退场窗起点叠的短音效；空则静音。 |
@@ -345,14 +351,14 @@
 | `assets` | object | 本镜画面素材，见 §16。 |
 | `hotwords` | array | 热词条目列表，见 §17。 |
 | `hotwords_defaults` | object | 本分镜热词默认（与根级浅合并，本分镜覆盖根级）。 |
-| `gap_after_sec` | number | 非尾镜：本镜口播结束后追加静音，再接下一镜；覆盖全局 `scene_transition.inter_scene_gap_seconds` 的语义层（实际优先级以流水线为准）。 |
+| `gap_after_sec` | number | 本镜口播结束后的静音：再接**下一镜**，或再接本镜有效的 `bridge_after` 过渡素材（最后一镜仅在后一种情况下使用本字段；无过渡时管线通常为 0）。覆盖全局 `scene_transition.inter_scene_gap_seconds` 的语义层（实际优先级以流水线为准）。 |
 | `render_break` | boolean | `true` 时成片只保留从首镜到**本镜（含）**，其后分镜丢弃；多镜标记时取**最先出现**的分镜。 |
 | `render_continue` | boolean | `true` 时**跳过本镜**（不参与 T2A/成片）；须至少一镜未标记。勿与 `render_break` 误用导致成片为空。 |
 | `tts_overrides` | object | 与根级 `tts` 浅合并，如 `speed_factor`、`fragment_interval`。 |
 | `fit_mode` | string | 本镜前景相对根级 `background` 的填充模式（如 `contain`，模版中为注释示例）。 |
 | `foreground_scale` | number | 前景额外缩放（注释示例）。 |
 | `emotion_tag` / `emotion_intensity` | string | 配合根级 `audio_fx` 的情绪短音效（模版中为注释）。 |
-| `bridge_after` | object | 非尾镜：本镜后插入过渡视频（模版未展开，见 notes）。 |
+| `bridge_after` | object | 写在**哪一镜**即在该**镜片尾**（口播与主画面结束后）插入过渡视频；**最后一镜也可写**，过渡接在全片末尾。详见 §21.4。 |
 | `bgm_segment` | object | 仅本镜替换 bed（模版未展开）。 |
 
 ---
@@ -384,7 +390,11 @@
 | `duration_sec` | number | 显示时长。 |
 | `offset_sec` | number | 相对估算时刻的微调（秒）。 |
 | `font_size` / `border_w` / `font_color` 等 | various | 覆盖默认样式。 |
-| `sfx` / `sfx_gain_db` / `sfx_max_duration_sec` | various | 覆盖默认音效。 |
+| `emphasis_scale` | number | 仅**烧录字幕**纯文案热词：相对**本行**字幕字号的倍数，与 `font_size` 合并为 `max(显式字号, base×scale+boost)`；不写时管线默认 **1.1**。同义 `subtitle_emphasis_scale`。 |
+| `emphasis_boost_px` | number | 按比例放大后再加的像素（≥0）。同义 `subtitle_emphasis_boost_px`。 |
+| `sfx` / `sfx_gain_db` / `sfx_max_duration_sec` | various | 覆盖默认音效；`sfx` 路径须能解析到真实文件（见 §13.7）。 |
+| `ink_progress` | bool / string | 纯文案烧录字幕：从 **`subtitles.font_color`**（Bridge 行为 **`subtitles.bridge_font_color`**，未写则同主字幕）**过渡到** **`ink_color`**。省略 / `instant` 为整段瞬时变色；`true` / `karaoke` / `step` / `ktv` 为从左到右**逐字**、每字结束时切到目标色；`smooth` / `karaoke_smooth` / `gradient` 为每字内线性质变。同义键 `subtitle_ink_progress`。 |
+| `ink_progress_duration_sec` | number | 可选；KTV 染色从左到右扫过的**最长**秒数，默认与本行字幕时长一致（不超过该行）。 |
 | `enter_preset` | string | 覆盖入场预设。 |
 | `subtitle_match_occurrence` | number | 同一 `subtitle_match` 多次出现时取第几次（见模版注释）。 |
 
@@ -457,13 +467,13 @@
 
 根级 `preview`：侧栏 `{stem}{filename_suffix}` 复制；`embed_in_mp4` 为 mjpeg `attached_pic`。访达图标缩略图**多数仍从主视频轨采样**，不一定等于 poster；首帧偏暗时可从画面上调亮首镜或缩短片头淡入。
 
-### 21.4 `scenes[].bridge_after`（非尾镜过渡）
+### 21.4 `scenes[].bridge_after`（该镜片尾过渡）
 
-仅在**非最后一镜**使用：本镜口播与画面结束后先播此处短视频，再进入下一镜。
+写在**哪一镜**就在**该镜**口播与主画面段结束后接一段过渡视频，再进入下一镜；**最后一镜**也可配置，过渡接在**全片末尾**（其后无分镜）。`pipeline_06_minimax_tts_render.py` 对任意分镜（含最后一镜）上 `bridge_after` 的口播文案均可 T2A，并写入 `_pipeline_bridge_tts_mp3`。
 
 | 子键 | 说明 |
 |------|------|
-| `video` / `path` | 素材路径（相对 `video-work`），必填。 |
+| `video` / `path` | 素材路径（相对 `video-work`），必填且文件须存在。 |
 | `use_video_audio` | 默认 `true` 抽素材音轨；`false` 则过渡段不叠素材音（若仅有 TTS 仍可播口播）。 |
 | `mix_tts_with_video_audio` | 默认 `true`：当同时存在 `pipeline_06` 写的 `_pipeline_bridge_tts_mp3` 且素材有音轨时，**复刻口播与素材原声 amix 同播**。设 `false` 则仅保留复刻口播（旧行为）。 |
 | `mix_tts_gain_db` | 叠播时复刻口播增益（分贝），默认 **+9**（仍可按素材响度再调大，如 `12`）。 |
@@ -474,7 +484,7 @@
 | `motion` | 可选，默认 `static`；过渡段不宜用主轨式 `pan`。 |
 | `subtitle` / `text` / `scene_title.text` | 过渡段整段烧录字幕（须手写；无 ASR）。优先级：`subtitle` > `text` > `scene_title.text`。填写任一口播时，`pipeline_06_minimax_tts_render.py` 会额外 T2A，并写入 `_pipeline_bridge_tts_mp3`；成片在有素材音且 `mix_tts_with_video_audio` 为 true（默认）时 **amix 叠播** 复刻与素材；无 TTS 文件时仍按 `use_video_audio` 抽轨。仅跑 `pipeline_07` 无 TTS 时回退抽轨/静音。 |
 
-成片 concat 顺序：分镜 N（含 `gap_after_sec` 等）→ 过渡 → 分镜 N+1；全局字幕起点会加上过渡编码时长。过渡段 BGM 与**当前分镜**的 `bgm_segment`/全局 bed 连续。专项冒烟由 `pipeline_08` 派生 `scene/_bridge_smoke.json`。
+成片 concat 顺序：分镜 N（含 `gap_after_sec` 等）→ 过渡 → 分镜 N+1；若 N 为最后一镜，则为分镜 N → 过渡 → 结束。全局字幕时间线会加上过渡编码时长。`pause_after_sec` 在最后一镜时表示过渡核心画面结束后的黑场/静音，仍接在全片末尾。过渡段 BGM 与**当前分镜**的 `bgm_segment`/全局 bed 连续。专项冒烟由 `pipeline_08` 派生 `scene/_bridge_smoke.json`。
 
 ### 21.5 `scene_title` 标题段音效（补充）
 

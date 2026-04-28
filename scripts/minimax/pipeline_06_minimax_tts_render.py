@@ -464,30 +464,29 @@ def _run_local_tts_debug(
             )
         sc["audio"] = rel.as_posix()
 
-        if i < len(scenes) - 1:
-            br = sc.get("bridge_after")
-            btxt = _bridge_after_speech_text(br)
-            if isinstance(br, dict) and btxt:
-                bridge_spoken = transform_text_for_tts(btxt, scene_tts)
-                if not bridge_spoken:
-                    raise SystemExit(f"场景 {i + 1}: bridge_after 口播文案为空")
-                rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}_local.m4a"
-                abs_br = vw / rel_br
-                if _synthesize_local_cached(
-                    abs_br,
-                    bridge_spoken,
-                    vw,
-                    scene_tts,
-                    cache_on,
-                    label="bridge_after 口播",
-                ):
-                    local_cache_hits += 1
-                else:
-                    local_cache_misses += 1
-                br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
-                _log_stderr_line(
-                    f"bridge_after  →  {rel_br.as_posix()}", tone="ok"
-                )
+        br = sc.get("bridge_after")
+        btxt = _bridge_after_speech_text(br)
+        if isinstance(br, dict) and btxt:
+            bridge_spoken = transform_text_for_tts(btxt, scene_tts)
+            if not bridge_spoken:
+                raise SystemExit(f"场景 {i + 1}: bridge_after 口播文案为空")
+            rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}_local.m4a"
+            abs_br = vw / rel_br
+            if _synthesize_local_cached(
+                abs_br,
+                bridge_spoken,
+                vw,
+                scene_tts,
+                cache_on,
+                label="bridge_after 口播",
+            ):
+                local_cache_hits += 1
+            else:
+                local_cache_misses += 1
+            br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
+            _log_stderr_line(
+                f"bridge_after  →  {rel_br.as_posix()}", tone="ok"
+            )
 
     if cache_on:
         _log_stderr_heading("本机 TTS 缓存汇总")
@@ -788,48 +787,32 @@ def run(
                 save_t2a_sidecar(abs_mp3, tid)
         sc["audio"] = rel.as_posix()
 
-        if i < len(scenes) - 1:
-            br = sc.get("bridge_after")
-            btxt = _bridge_after_speech_text(br)
-            if isinstance(br, dict) and btxt:
-                rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}.mp3"
-                abs_br = vw / rel_br
-                tid_br = t2a_identity(
-                    btxt,
-                    voice_id,
-                    model,
-                    speed=t2a_sp,
-                    vol=t2a_vol,
-                    pitch=t2a_pitch,
-                    emotion=t2a_emotion,
-                )
-                if cache_on:
-                    miss_br = t2a_cache_miss_reason(abs_br, tid_br)
-                    if miss_br is None:
-                        _log_stderr_line(
-                            f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
-                            tone="cache",
-                        )
-                    else:
-                        _log_stderr_line(
-                            f"T2A：缓存未命中 · 镜{i + 1} bridge · {miss_br}",
-                            tone="dim",
-                        )
-                        _log_stderr_line(
-                            f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
-                        )
-                        _t2a_v2_remote(
-                            btxt,
-                            voice_id,
-                            abs_br,
-                            model=model,
-                            speed=t2a_sp,
-                            vol=t2a_vol,
-                            pitch=t2a_pitch,
-                            emotion=t2a_emotion,
-                        )
-                        save_t2a_sidecar(abs_br, tid_br)
+        br = sc.get("bridge_after")
+        btxt = _bridge_after_speech_text(br)
+        if isinstance(br, dict) and btxt:
+            rel_br = MINIMAX_VOICE_DIR / f"{stem}_bridge_{i:03d}.mp3"
+            abs_br = vw / rel_br
+            tid_br = t2a_identity(
+                btxt,
+                voice_id,
+                model,
+                speed=t2a_sp,
+                vol=t2a_vol,
+                pitch=t2a_pitch,
+                emotion=t2a_emotion,
+            )
+            if cache_on:
+                miss_br = t2a_cache_miss_reason(abs_br, tid_br)
+                if miss_br is None:
+                    _log_stderr_line(
+                        f"T2A：本地缓存命中，跳过远程 · 镜{i + 1} bridge · {rel_br.as_posix()}",
+                        tone="cache",
+                    )
                 else:
+                    _log_stderr_line(
+                        f"T2A：缓存未命中 · 镜{i + 1} bridge · {miss_br}",
+                        tone="dim",
+                    )
                     _log_stderr_line(
                         f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
                     )
@@ -844,7 +827,22 @@ def run(
                         emotion=t2a_emotion,
                     )
                     save_t2a_sidecar(abs_br, tid_br)
-                br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
+            else:
+                _log_stderr_line(
+                    f"T2A：远程合成（t2a_v2）· 镜{i + 1} bridge · {len(btxt)} 字 → {rel_br.as_posix()}",
+                )
+                _t2a_v2_remote(
+                    btxt,
+                    voice_id,
+                    abs_br,
+                    model=model,
+                    speed=t2a_sp,
+                    vol=t2a_vol,
+                    pitch=t2a_pitch,
+                    emotion=t2a_emotion,
+                )
+                save_t2a_sidecar(abs_br, tid_br)
+            br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()
 
     work_cfg = cfg_path.parent / f".{stem}.pipeline.json"
     dump_json_config(work_cfg, cfg)

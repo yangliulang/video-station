@@ -11,14 +11,19 @@
 
 - ``none``：无额外动效。
 - ``fade_in`` / ``fade``（用于 enter 时等同 fade_in）：淡入。
-- ``fade_out`` / ``fade``（用于 exit 时等同 fade_out）：淡出。
+- ``fade_out`` / ``fade``（用于 exit 时等同 fade_out）：**唯一**在离场时使用透明度渐隐；其余离场预设仅做位移动画等，结束时直接切离（不透明渐隐）。
 - ``slide_up``（``fade_up`` / ``fade-in-up``）：自下而上滑入；exit 时对称用 ``slide_down``。
 - ``slide_down`` / ``slide_left`` / ``slide_right``。
 - ``zoom_in``：媒体叠层由小放大（约 35%→100%）；纯文字时退化为淡入。
 - ``pop_in``（``pop`` / ``bounce_in``）：弹入（淡入 + 轻微弹跳位移）。
+- ``pop_out``（``bounce_out``）：弹出离场（文字在收尾窗内对称弹跳，**不**做透明度渐隐；**仅用于** ``hook_exit``；写入入场时视为 ``fade_in``）。``pop_out_soft`` / ``pop_out_strong`` 为幅度更小 / 更大。
 - ``paste``（``sticker`` / ``tap_down``）：贴纸式快速落下（偏文字；媒体仅淡入）。
+- ``paste_soft``：更轻的贴纸落下（位移更小）。
+- ``slide_*_light`` / ``slide_*_wide``：同向滑动，位移幅度约 **0.58×** / **1.42×**（``*`` 为 ``up``/``down``/``left``/``right``）。
+- ``zoom_out``：离场时缩小（入场写此键时视为 ``fade_in``）；媒体用缩放渐小至时间窗结束；纯文字无缩放，仅 ``fade_out`` 可配透明度渐隐离场。
+- ``pop_in_soft`` / ``pop_in_strong``：弹入幅度更小 / 更大。
 
-媒体轨在 ``overlay`` 前对辅助视频链追加 ``fade`` / ``scale``；文字轨使用 ``drawtext`` 的 ``alpha`` 与 ``x``/``y`` 表达式。
+媒体轨在 ``overlay`` 前对辅助视频链追加 ``fade`` / ``scale``（离场 ``fade`` 仅 ``fade_out``）；文字轨用 ``drawtext`` 的 ``alpha``（入场淡入等；离场渐隐仅 ``fade_out``）与 ``x``/``y`` 表达式。
 
 **与前序钩子时间重叠时错位**：若某钩在画面上的结束时刻晚于后一钩的开始时刻，后一钩整体在垂直方向叠加像素偏移，减少与仍在显示的前序叠层挤在同一中心点。默认开启；可写 ``hook_stack_avoid_overlap: false`` 关闭。可选 ``hook_stack_step_px``（像素，约 24～200）覆盖默认步长（随画布高度估算）。
 """
@@ -38,14 +43,29 @@ _HOOK_IMAGE_EXTS = frozenset(
 HOOK_MOTION_PRESETS: tuple[tuple[str, str], ...] = (
     ("none", "无"),
     ("fade_in", "淡入"),
-    ("fade_out", "淡出"),
+    ("fade_out", "淡出（离场渐隐）"),
     ("slide_up", "上滑入 / 下滑出"),
     ("slide_down", "下滑入 / 上滑出"),
     ("slide_left", "左滑入 / 右滑出"),
     ("slide_right", "右滑入 / 左滑出"),
+    ("slide_up_light", "上滑入（轻）"),
+    ("slide_down_light", "下滑入（轻）"),
+    ("slide_left_light", "左滑入（轻）"),
+    ("slide_right_light", "右滑入（轻）"),
+    ("slide_up_wide", "上滑入（幅度大）"),
+    ("slide_down_wide", "下滑入（幅度大）"),
+    ("slide_left_wide", "左滑入（幅度大）"),
+    ("slide_right_wide", "右滑入（幅度大）"),
     ("zoom_in", "缩放弹入（媒体为主）"),
+    ("zoom_out", "缩小离场（媒体缩放 / 文字淡出）"),
     ("pop_in", "弹入"),
+    ("pop_in_soft", "轻弹入"),
+    ("pop_in_strong", "强弹入"),
+    ("pop_out", "弹出（离场）"),
+    ("pop_out_soft", "轻弹出（离场）"),
+    ("pop_out_strong", "强弹出（离场）"),
     ("paste", "贴纸落下"),
+    ("paste_soft", "轻贴纸落下"),
 )
 
 
@@ -80,6 +100,16 @@ def _norm_preset(raw: Any) -> str:
         "sticker": "paste",
         "sticker_tap": "paste",
         "tap_down": "paste",
+        "soft_paste": "paste_soft",
+        "gentle_paste": "paste_soft",
+        "soft_pop": "pop_in_soft",
+        "strong_pop": "pop_in_strong",
+        "bounce_out": "pop_out",
+        "pop_out_bounce": "pop_out",
+        "soft_pop_out": "pop_out_soft",
+        "strong_pop_out": "pop_out_strong",
+        "shrink_out": "zoom_out",
+        "scale_out": "zoom_out",
     }
     return aliases.get(s, s)
 
@@ -97,6 +127,60 @@ class HookMotionPlan:
     exit_p: str
     d_in: float
     d_out: float
+
+
+_ALLOWED = frozenset(
+    {
+        "none",
+        "fade_in",
+        "fade_out",
+        "slide_up",
+        "slide_down",
+        "slide_left",
+        "slide_right",
+        "slide_up_light",
+        "slide_down_light",
+        "slide_left_light",
+        "slide_right_light",
+        "slide_up_wide",
+        "slide_down_wide",
+        "slide_left_wide",
+        "slide_right_wide",
+        "zoom_in",
+        "zoom_out",
+        "pop_in",
+        "pop_in_soft",
+        "pop_in_strong",
+        "pop_out",
+        "pop_out_soft",
+        "pop_out_strong",
+        "paste",
+        "paste_soft",
+    }
+)
+
+
+_SLIDE_LIGHT_MULT = 0.58
+_SLIDE_WIDE_MULT = 1.42
+
+
+def _slide_kind_parse(kind: str) -> tuple[str, float]:
+    """解析 ``slide_up_wide`` 等为 (基底 slide_*, 位移倍率)。"""
+    if not kind or kind == "none":
+        return "none", 1.0
+    for suf, mult in (("_light", _SLIDE_LIGHT_MULT), ("_wide", _SLIDE_WIDE_MULT)):
+        if kind.endswith(suf):
+            base = kind[: -len(suf)]
+            if base in ("slide_up", "slide_down", "slide_left", "slide_right"):
+                return base, mult
+            return "none", 1.0
+    if kind in ("slide_up", "slide_down", "slide_left", "slide_right"):
+        return kind, 1.0
+    return "none", 1.0
+
+
+def _slide_kind_active(kind: str) -> bool:
+    return _slide_kind_parse(kind)[0] != "none"
 
 
 def resolve_hook_motion_from_cfg(cfg_h: dict[str, Any]) -> HookMotionPlan:
@@ -117,27 +201,15 @@ def resolve_hook_motion_from_cfg(cfg_h: dict[str, Any]) -> HookMotionPlan:
     d_default = max(0.08, min(2.0, _parse_duration(cfg_h, "hook_anim_duration_sec", 0.35)))
     d_in = max(0.08, min(2.0, _parse_duration(cfg_h, "hook_enter_duration_sec", d_default)))
     d_out = max(0.08, min(2.0, _parse_duration(cfg_h, "hook_exit_duration_sec", d_default)))
+    if enter == "zoom_out":
+        enter = "fade_in"
+    if enter in ("pop_out", "pop_out_soft", "pop_out_strong"):
+        enter = "fade_in"
     for p in (enter, exit_):
         if p not in _ALLOWED and p != "none":
             enter, exit_ = "none", "none"
             break
     return HookMotionPlan(enter, exit_, d_in, d_out)
-
-
-_ALLOWED = frozenset(
-    {
-        "none",
-        "fade_in",
-        "fade_out",
-        "slide_up",
-        "slide_down",
-        "slide_left",
-        "slide_right",
-        "zoom_in",
-        "pop_in",
-        "paste",
-    }
-)
 
 
 def _hook_path_is_image(p: Path) -> bool:
@@ -270,31 +342,30 @@ def hook_media_chain_suffix(
 ) -> str:
     """接在 scale / setpts 之后的滤镜片段（无前导逗号）。"""
     di, do = clamp_motion_durations(win_dur, plan.d_in, plan.d_out)
-    need_fade_in = plan.enter in ("fade_in", "slide_up", "slide_down", "slide_left", "slide_right", "pop_in", "paste", "zoom_in")
-    need_fade_out = plan.exit_p in (
-        "fade_out",
-        "slide_up",
-        "slide_down",
-        "slide_left",
-        "slide_right",
+    pe = plan.enter
+    px = plan.exit_p
+    slide_ent = _slide_kind_active(pe)
+    need_fade_in = slide_ent or pe in (
+        "fade_in",
         "pop_in",
+        "pop_in_soft",
+        "pop_in_strong",
         "paste",
+        "paste_soft",
         "zoom_in",
     )
-    # zoom_in：入场的「出现感」主要靠缩放，仍可对出场做淡出
-    if plan.enter == "zoom_in":
+    # 离场透明度渐隐：仅 ``fade_out``；滑动/缩放/弹等离场保持不透明，过渡结束即切离。
+    need_fade_out = px == "fade_out"
+    # zoom_in：入场的「出现感」主要靠缩放，不对入场叠 fade
+    if pe == "zoom_in":
         need_fade_in = False
-    if plan.exit_p == "zoom_in":
-        need_fade_out = True
-    if plan.enter == "fade_in":
+    if pe == "fade_in":
         need_fade_in = True
-    if plan.exit_p == "fade_out":
-        need_fade_out = True
-    if plan.enter == "none" and plan.exit_p == "none":
+    if pe == "none" and px == "none":
         return ""
     zoom_chain: list[str] = []
-    zin = plan.enter == "zoom_in"
-    zout = plan.exit_p == "zoom_in"
+    zin = pe == "zoom_in"
+    zout = px in ("zoom_in", "zoom_out")
     if zin or zout:
         if zin and not zout:
             z_e = (
@@ -330,57 +401,59 @@ def _slide_delta_overlay(
     enter_kind: str,
     exit_kind: str,
 ) -> tuple[str, str]:
-    """返回 overlay 的 x、y 表达式（含基础居中 + 位移）。"""
+    """返回 overlay 的 x、y 表达式（含基础居中 + 位移）；``enter_kind``/``exit_kind`` 可为 ``slide_up_wide`` 等。"""
     en0 = en - do
     bx = "(W-w)/2"
     by = "(H-h)/2"
     dx = "0"
     dy = "0"
+    be_in, m_in = _slide_kind_parse(enter_kind)
+    be_ex, m_ex = _slide_kind_parse(exit_kind)
 
     # enter
-    if enter_kind == "slide_up":
+    if be_in == "slide_up":
         dy = (
             f"if(between(t\\,{st:.6f}\\,{st + di:.6f})\\,"
-            f"((H-h)/2)*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
+            f"((H-h)/2)*{m_in:.4f}*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
         )
-    elif enter_kind == "slide_down":
+    elif be_in == "slide_down":
         dy = (
             f"if(between(t\\,{st:.6f}\\,{st + di:.6f})\\,"
-            f"-((H-h)/2)*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
+            f"-((H-h)/2)*{m_in:.4f}*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
         )
-    elif enter_kind == "slide_left":
+    elif be_in == "slide_left":
         dx = (
             f"if(between(t\\,{st:.6f}\\,{st + di:.6f})\\,"
-            f"((W-w)/2)*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
+            f"((W-w)/2)*{m_in:.4f}*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
         )
-    elif enter_kind == "slide_right":
+    elif be_in == "slide_right":
         dx = (
             f"if(between(t\\,{st:.6f}\\,{st + di:.6f})\\,"
-            f"-((W-w)/2)*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
+            f"-((W-w)/2)*{m_in:.4f}*max(0\\,1-(t-{st:.6f})/{di:.6f})\\,0)"
         )
 
     # exit（与入场方向相反的「离开」更自然）
     ex_dx = "0"
     ex_dy = "0"
-    if exit_kind == "slide_up":
+    if be_ex == "slide_up":
         ex_dy = (
             f"if(between(t\\,{en0:.6f}\\,{en:.6f})\\,"
-            f"-((H-h)/2)*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
+            f"-((H-h)/2)*{m_ex:.4f}*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
         )
-    elif exit_kind == "slide_down":
+    elif be_ex == "slide_down":
         ex_dy = (
             f"if(between(t\\,{en0:.6f}\\,{en:.6f})\\,"
-            f"((H-h)/2)*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
+            f"((H-h)/2)*{m_ex:.4f}*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
         )
-    elif exit_kind == "slide_left":
+    elif be_ex == "slide_left":
         ex_dx = (
             f"if(between(t\\,{en0:.6f}\\,{en:.6f})\\,"
-            f"-((W-w)/2)*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
+            f"-((W-w)/2)*{m_ex:.4f}*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
         )
-    elif exit_kind == "slide_right":
+    elif be_ex == "slide_right":
         ex_dx = (
             f"if(between(t\\,{en0:.6f}\\,{en:.6f})\\,"
-            f"((W-w)/2)*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
+            f"((W-w)/2)*{m_ex:.4f}*min(1\\,max(0\\,(t-{en0:.6f})/{do:.6f}))\\,0)"
         )
 
     x_e = f"{bx}+({dx})+({ex_dx})"
@@ -397,16 +470,8 @@ def hook_media_overlay_xy(
     di, do = clamp_motion_durations(win_dur, plan.d_in, plan.d_out)
     ex = plan.enter
     xo = plan.exit_p
-    slide_e = {"slide_up", "slide_down", "slide_left", "slide_right"}
-    if ex in slide_e or xo in slide_e:
-        return _slide_delta_overlay(
-            st,
-            en,
-            di,
-            do,
-            ex if ex in slide_e else "none",
-            xo if xo in slide_e else "none",
-        )
+    if _slide_kind_active(ex) or _slide_kind_active(xo):
+        return _slide_delta_overlay(st, en, di, do, ex, xo)
     return "(W-w)/2", "(H-h)/2"
 
 
@@ -420,45 +485,57 @@ def _text_slide_offset_v(
     exit_kind: str,
 ) -> str:
     en0 = en - do
-    off = 28.0
+    be_in, mv_in = _slide_kind_parse(enter_kind)
+    be_ex, mv_ex = _slide_kind_parse(exit_kind)
+    off_in = 28.0 * mv_in
+    off_ex = 28.0 * mv_ex
     parts: list[str] = [f"({base_y})"]
-    if enter_kind == "slide_up":
+    if be_in == "slide_up":
         parts.append(
-            f"+if(lt(t\\,{st:.3f})\\,{off:.3f}\\,"
-            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off:.3f}\\,0))"
+            f"+if(lt(t\\,{st:.3f})\\,{off_in:.3f}\\,"
+            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off_in:.3f}\\,0))"
         )
-    elif enter_kind == "slide_down":
+    elif be_in == "slide_down":
         parts.append(
-            f"-if(lt(t\\,{st:.3f})\\,{off:.3f}\\,"
-            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off:.3f}\\,0))"
+            f"-if(lt(t\\,{st:.3f})\\,{off_in:.3f}\\,"
+            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off_in:.3f}\\,0))"
         )
-    if exit_kind == "slide_up":
+    if be_ex == "slide_up":
         parts.append(
             f"-if(gt(t\\,{en0:.3f})\\,"
-            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off:.3f}\\,0)\\,0)"
+            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off_ex:.3f}\\,0)\\,0)"
         )
-    elif exit_kind == "slide_down":
+    elif be_ex == "slide_down":
         parts.append(
             f"+if(gt(t\\,{en0:.3f})\\,"
-            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off:.3f}\\,0)\\,0)"
+            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off_ex:.3f}\\,0)\\,0)"
         )
     return "".join(parts)
 
 
-def _text_pop_y(st: float, di: float, base_y: str) -> str:
+def _text_pop_y(st: float, di: float, base_y: str, amp: float = 16.0) -> str:
     return (
         f"({base_y})-"
         f"if(lt(t\\,{st:.3f})\\,0\\,"
         f"if(lt(t\\,{st + di:.3f})\\,"
-        f"(sin((t-{st:.3f})/{di:.3f}*PI))*16\\,0))"
+        f"(sin((t-{st:.3f})/{di:.3f}*PI))*{amp:.3f}\\,0))"
     )
 
 
-def _text_paste_y(st: float, d: float, base_y: str) -> str:
+def _text_pop_out_y(en0: float, en: float, do: float, amp: float = 16.0) -> str:
+    """离场窗内与弹入同形的竖向弹跳（接在已有 ``y`` 表达式后）。"""
+    return (
+        f"-if(gt(t\\,{en0:.3f})\\,"
+        f"if(lt(t\\,{en:.3f})\\,"
+        f"(sin((t-{en0:.3f})/{do:.3f}*PI))*{amp:.3f}\\,0)\\,0)"
+    )
+
+
+def _text_paste_y(st: float, d: float, base_y: str, drop: float = 18.0) -> str:
     return (
         f"({base_y})-"
-        f"if(lt(t\\,{st:.3f})\\,18\\,"
-        f"if(lt(t\\,{st + d:.3f})\\,(1-(t-{st:.3f})/{d:.3f})*18\\,0))"
+        f"if(lt(t\\,{st:.3f})\\,{drop:.3f}\\,"
+        f"if(lt(t\\,{st + d:.3f})\\,(1-(t-{st:.3f})/{d:.3f})*{drop:.3f}\\,0))"
     )
 
 
@@ -484,30 +561,20 @@ def hook_drawtext_motion(
         else:
             alpha = f"({alpha})*({a})"
 
-    enter_fade_presets = (
+    if _slide_kind_active(ex) or ex in (
         "fade_in",
-        "slide_up",
-        "slide_down",
-        "slide_left",
-        "slide_right",
         "pop_in",
+        "pop_in_soft",
+        "pop_in_strong",
+        "paste",
+        "paste_soft",
         "zoom_in",
-    )
-    if ex in enter_fade_presets:
+    ):
         _chain_alpha(
             f"if(lt(t\\,{st:.3f})\\,0\\,"
             f"if(lt(t\\,{st + di:.3f})\\,(t-{st:.3f})/{di:.3f}\\,1))"
         )
-    if xo in (
-        "fade_out",
-        "slide_up",
-        "slide_down",
-        "slide_left",
-        "slide_right",
-        "pop_in",
-        "paste",
-        "zoom_in",
-    ):
+    if xo == "fade_out":
         _chain_alpha(
             f"if(gt(t\\,{en0:.3f})\\,"
             f"if(lt(t\\,{en:.3f})\\,({en:.3f}-t)/{do:.3f}\\,0)\\,1)"
@@ -518,49 +585,67 @@ def hook_drawtext_motion(
 
     slide_v = {"slide_up", "slide_down"}
     slide_h = {"slide_left", "slide_right"}
-    if ex in slide_v or xo in slide_v:
-        y_out = _text_slide_offset_v(
-            st,
-            en,
-            di,
-            do,
-            y_base,
-            ex if ex in slide_v else "none",
-            xo if xo in slide_v else "none",
-        )
-    off = 36.0
+    be_v_in, _ = _slide_kind_parse(ex)
+    be_v_out, _ = _slide_kind_parse(xo)
+    if be_v_in in slide_v or be_v_out in slide_v:
+        y_out = _text_slide_offset_v(st, en, di, do, y_base, ex, xo)
+    be_in_h, mh_in = _slide_kind_parse(ex)
+    be_xo_h, mh_ex = _slide_kind_parse(xo)
+    off_base = 36.0
     x_parts: list[str] = [f"({x_base})"]
-    if ex == "slide_right":
+    if be_in_h == "slide_right":
+        oi = off_base * mh_in
         x_parts.append(
-            f"+if(lt(t\\,{st:.3f})\\,{off:.3f}\\,"
-            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off:.3f}\\,0))"
+            f"+if(lt(t\\,{st:.3f})\\,{oi:.3f}\\,"
+            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{oi:.3f}\\,0))"
         )
-    elif ex == "slide_left":
+    elif be_in_h == "slide_left":
+        oi = off_base * mh_in
         x_parts.append(
-            f"-if(lt(t\\,{st:.3f})\\,{off:.3f}\\,"
-            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{off:.3f}\\,0))"
+            f"-if(lt(t\\,{st:.3f})\\,{oi:.3f}\\,"
+            f"if(lt(t\\,{st + di:.3f})\\,(1-(t-{st:.3f})/{di:.3f})*{oi:.3f}\\,0))"
         )
-    if xo == "slide_right":
+    if be_xo_h == "slide_right":
+        oe = off_base * mh_ex
         x_parts.append(
             f"+if(gt(t\\,{en0:.3f})\\,"
-            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off:.3f}\\,0)\\,0)"
+            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{oe:.3f}\\,0)\\,0)"
         )
-    elif xo == "slide_left":
+    elif be_xo_h == "slide_left":
+        oe = off_base * mh_ex
         x_parts.append(
             f"-if(gt(t\\,{en0:.3f})\\,"
-            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{off:.3f}\\,0)\\,0)"
+            f"if(lt(t\\,{en:.3f})\\,(t-{en0:.3f})/{do:.3f}*{oe:.3f}\\,0)\\,0)"
         )
-    if ex in slide_h or xo in slide_h:
+    if be_in_h in slide_h or be_xo_h in slide_h:
         x_out = "".join(x_parts)
 
     if ex == "pop_in":
-        y_out = _text_pop_y(st, di, y_out)
+        y_out = _text_pop_y(st, di, y_out, 16.0)
+    elif ex == "pop_in_soft":
+        y_out = _text_pop_y(st, di, y_out, 9.0)
+    elif ex == "pop_in_strong":
+        y_out = _text_pop_y(st, di, y_out, 24.0)
     elif ex == "paste":
-        y_out = _text_paste_y(st, di, y_base)
+        y_out = _text_paste_y(st, di, y_base, 18.0)
         a_d = min(max(0.1, di), 0.18)
         _chain_alpha(
             f"if(lt(t\\,{st:.3f})\\,0\\,"
             f"if(lt(t\\,{st + a_d:.3f})\\,(t-{st:.3f})/{a_d:.3f}\\,1))"
         )
+    elif ex == "paste_soft":
+        y_out = _text_paste_y(st, di, y_base, 11.0)
+        a_d = min(max(0.1, di), 0.15)
+        _chain_alpha(
+            f"if(lt(t\\,{st:.3f})\\,0\\,"
+            f"if(lt(t\\,{st + a_d:.3f})\\,(t-{st:.3f})/{a_d:.3f}\\,1))"
+        )
+
+    if xo == "pop_out":
+        y_out = f"({y_out}){_text_pop_out_y(en0, en, do, 16.0)}"
+    elif xo == "pop_out_soft":
+        y_out = f"({y_out}){_text_pop_out_y(en0, en, do, 9.0)}"
+    elif xo == "pop_out_strong":
+        y_out = f"({y_out}){_text_pop_out_y(en0, en, do, 24.0)}"
 
     return alpha, x_out, y_out

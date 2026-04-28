@@ -56,12 +56,12 @@
 
 大块文本框为当前镜 **`text`**（口播稿），支持 `<hook id='…'>…</hook>` 标记。文本框会**随内容高度自动撑开**（过长时框内滚动）。
 
-### 4.3 与下一镜间隔与衔接片
+### 4.3 与下一镜间隔与片尾衔接片
 
 | 控件 | 对应字段 | 说明 |
 |------|-----------|------|
-| **与下一分镜间隔（秒）** `gap_after_sec` | `gap_after_sec` | 与下一镜的时间间隔；标签与数字输入**同一行**显示。 |
-| **bridge_after（JSON，非尾镜）** | `bridge_after` | 可折叠；非尾镜可配置衔接视频等。**JSON 文本框**同样随内容自动增高。 |
+| **与下一分镜间隔（秒）** `gap_after_sec` | `gap_after_sec` | 本镜口播结束后的间隔：至下一镜，或至本镜 `bridge_after` 过渡（有有效过渡素材时最后一镜也会用到）；标签与数字输入**同一行**显示。 |
+| **bridge_after（JSON）** | `bridge_after` | 可折叠；写在**当前镜**即在该**镜片尾**接过渡视频（**最后一镜也可**）。**JSON 文本框**同样随内容自动增高。 |
 
 ### 4.4 保存到模版
 
@@ -102,7 +102,7 @@
 
 ## 7. 弹窗简述
 
-- **热词编辑**：分类型（文字条 / 单条素材 / 多格素材）、时间窗、素材路径与「其他字段」JSON；保存或删除会写回模版。
+- **热词编辑**：分类型（文字条 / 单条素材 / 多格素材）、时间窗、素材路径；纯文案时在「字幕行内高亮」可填 **染色方式**（`ink_progress`）与 **染色扫过上限**（`ink_progress_duration_sec`）。另有「其他字段」JSON；保存或删除会写回模版。
 - **插入钩子**：选择叠层类型、钩子 id、钩内文案或素材路径等；确认后可写入正文与 `hooks`。
 - **hooks 配置**：按钩子 id 选择条目，编辑纯文案或图/视频参数；支持从正文移除并删除配置等操作。
 
@@ -137,6 +137,14 @@ python3 gui/web-studio/server.py
 ---
 
 ## 10. 更新日志
+
+### 2026-04-27: `bridge_after` 语义与文档对齐
+
+- **成片管线**（`scripts/render/pipeline_07_render_video.py`）：`bridge_after` 绑定在**配置所在分镜的片尾**，不再要求「必须是倒数第二镜」；**最后一镜**写 `bridge_after` 时，过渡接在全片末尾。字幕时间线、BGM 静音窗、`gap_after_sec` / `pause_before_sec` 与中间镜一致参与计算（最后一镜无过渡时口播后间隔仍为 0）。
+- **TTS 管线**（`scripts/minimax/pipeline_06_minimax_tts_render.py`）：过渡口播 T2A 对**任意分镜**（含最后一镜）上的 `bridge_after` 生效。
+- **Web Studio**：侧栏文案已改为「该镜片尾过渡」（见 `gui/web-studio/static/app.js`）。
+- **热词 `sfx`**：路径须指向仓库内真实文件（项目根或音效库）；缺失时 stderr 警告并跳过（见 `docs/pipeline_scene_template.usage.md` §13.7、§17.1）。
+- **纯文案热词 · KTV 染色**：`ink_progress`（`karaoke` / `smooth` 等）与可选 `ink_progress_duration_sec`；染色从 **`subtitles.font_color`**（过渡字幕为 **`bridge_font_color`**）过渡到 **`ink_color`**（ASS `\\t` 逐字）。见 `apply_subtitle_text_hotword_highlights`、usage §17.1。Web Studio 热词弹窗「字幕行内高亮」区已提供下拉与秒数输入。
 
 ### 2026-04-20: 用户体验与功能完整性提升
 

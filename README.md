@@ -47,7 +47,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [docs/pipeline_scene_template.usage.md](docs/pipeline_scene_template.usage.md) | 根模板 JSON5 全参数表、合并规则、`background.media`、`bridge_after` / `scene_title` 附录 |
+| [docs/pipeline_scene_template.usage.md](docs/pipeline_scene_template.usage.md) | 根模板 JSON5 全参数表、合并规则、`background.media`、`bridge_after`（写在哪镜即该镜片尾，**含最后一镜**）/ `scene_title` 附录 |
 | [docs/TEXT_SPLITTING_RULES.md](docs/TEXT_SPLITTING_RULES.md) | 文本清洗、按自然段分镜、长段拆分、过短合并 |
 | [docs/MATERIAL_DOWNLOAD_RULES.md](docs/MATERIAL_DOWNLOAD_RULES.md) | 关键词提取、网络素材下载、`sources.md` 模板、回退策略 |
 | [docs/PREFLIGHT_CHECKS.md](docs/PREFLIGHT_CHECKS.md) | 执行 `scripts/render/pipeline_07_render_video.py` 前预检、成片后校验清单 |

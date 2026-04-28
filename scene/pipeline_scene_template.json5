@@ -1,5 +1,6 @@
 {
   "output_name": "2026-04-15/优化剪辑效果/video.mp4",
+  "prompt":"A person speaking to camera; mouth not wide open; natural head movement; professional camera presence; clear speech; precise lip sync",
   "render_debug": true,
   "canvas": {
     "width": 1280,

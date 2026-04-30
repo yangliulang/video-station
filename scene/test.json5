@@ -7,7 +7,7 @@
   },
   "minimax": {
     "model": "speech-2.8-hd",
-    "speed": 1.08,
+    "speed": 1.15,
     "emotion": "happy",
     "cache": {
       "enabled": true,
@@ -93,12 +93,8 @@
   },
   "background": {
     "enabled": true,
-    "color": "#5c6638"
-  },
-  "default_assets": {
-    "mute_video": true,
     "media": "material/1d319136-2144-48e5-8250-ff0e78184d52_bd8f3cd7-a183-40e1-bcea-bf903b3c69ee.mp4",
-    "motion": "static"
+    "color": "#5c6638"
   },
   "hotwords_defaults": {
     "ink_color": "#FFE066",
@@ -135,12 +131,12 @@
           "media_fill_canvas": true,
           "image": "material/flipbook/reference_assets/08_sandner_cover.png",
           "is_clear_before_hotwords": true,
-          "duration_sec": 10,
+          "duration_sec": 3,
           "hook_enter": "pop_in",
           "hook_exit": "paste",
           "hook_anim_duration_sec": 0.5,
           "sfx_enter": "audio/alert/mixkit-happy-bell-alert-601.wav",
-          "sfx_exit": "audio/click/mixkit-mechanical-typewriter-hit-1365.wav",
+          "sfx_exit": null,
           "sfx_enter_gain_db": 1,
           "sfx_exit_gain_db": 1,
           "narration_pip": true
@@ -184,7 +180,8 @@
       ]
     },
     {
-      "text": "怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。"
+      "text": "怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
+      "render_continue": true
     }
   ],
   "hooks_defaults": {

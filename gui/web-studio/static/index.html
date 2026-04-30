@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=105" />
+  <link rel="stylesheet" href="/styles.css?v=106" />
 </head>
 <body>
   <header class="top">
@@ -64,7 +64,11 @@
         </div>
         <div class="card__body" id="cardBodyConfigTpl">
         <div class="row">
-          <label class="grow">scene 模版
+          <label class="grow tpl-template-field">
+            <span class="tpl-template-label-row">
+              <span class="tpl-template-label-text">scene 模版</span>
+              <span id="tplStrippedCharCount" class="tpl-stripped-char-count" hidden></span>
+            </span>
             <select id="tplSelect"></select>
           </label>
           <button type="button" id="btnLoad">加载</button>
@@ -143,7 +147,7 @@
           <p class="hint">音效：相对项目根或 audio 库，在叠层<strong>开始</strong>/<strong>结束</strong>时刻触发（与热词 <code>sfx</code> 同源混入）。入场与离场可各自指定目录。</p>
           <label class="hw-fld">
             <span class="hw-lbl">入场 <code>sfx_enter</code>（目录 · 文件）</span>
-            <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+            <div id="hooksDefaultsSfxEnterPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
               <div class="hw-mat-base-host">
                 <div class="hw-mat-base-inline">
                   <input type="text" id="hooksDefaultsSfxEnterBase" spellcheck="false" autocomplete="off" placeholder="目录，如 audio/alert" />
@@ -152,12 +156,13 @@
               </div>
               <input type="text" id="hooksDefaultsSfxEnter" spellcheck="false" autocomplete="off" placeholder="文件名或子路径，如 mixkit-classic.wav" />
               <button type="button" class="btn-mini" id="hooksDefaultsSfxEnter_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+              <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：该侧音效不再使用根级默认">清除</button>
               <input type="file" id="hooksDefaultsSfxEnter_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
             </div>
           </label>
           <label class="hw-fld">
             <span class="hw-lbl">离场 <code>sfx_exit</code>（目录 · 文件）</span>
-            <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+            <div id="hooksDefaultsSfxExitPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
               <div class="hw-mat-base-host">
                 <div class="hw-mat-base-inline">
                   <input type="text" id="hooksDefaultsSfxExitBase" spellcheck="false" autocomplete="off" placeholder="目录（可与入场不同）" />
@@ -166,6 +171,7 @@
               </div>
               <input type="text" id="hooksDefaultsSfxExit" spellcheck="false" autocomplete="off" placeholder="可选" />
               <button type="button" class="btn-mini" id="hooksDefaultsSfxExit_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+              <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：该侧音效不再使用根级默认">清除</button>
               <input type="file" id="hooksDefaultsSfxExit_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
             </div>
           </label>
@@ -364,7 +370,7 @@
           <p class="hint">与热词弹窗共用语义：默认 <code>sfx</code> / <code>sfx_gain_db</code> / <code>sfx_max_duration_sec</code> 会并入各热词条（单条可覆盖）。触发与管线 <code>parse_hotword_sfx_events</code> 一致。</p>
           <label class="hw-fld">
             <span class="hw-lbl">音效文件 <code>sfx</code></span>
-            <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+            <div id="hotwordsDefaultsSfxPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
               <div class="hw-mat-base-host">
                 <div class="hw-mat-base-inline">
                   <input type="text" id="hotwordsDefaultsSfxBase" spellcheck="false" autocomplete="off" placeholder="音效根，如 audio/click" />
@@ -373,6 +379,7 @@
               </div>
               <input type="text" id="hotwordsDefaultsSfx" spellcheck="false" autocomplete="off" placeholder="文件名或子路径，如 mixkit-classic.wav" />
               <button type="button" class="btn-mini" id="hotwordsDefaultsSfx_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+              <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：不叠默认词级音效">清除</button>
               <input type="file" id="hotwordsDefaultsSfx_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
             </div>
             <span class="hw-lbl hw-lbl-sub">保存时将「音效根」与右侧拼接写入 <code>hotwords_defaults.sfx</code>；右侧也可填相对项目根的完整路径。</span>
@@ -432,7 +439,7 @@
             </label>
             <label class="hw-fld hw-fld--two-thirds">
               <span class="hw-lbl">媒体路径 <code>media</code><span class="inf-help" title="保存时将「素材根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径。">?</span></span>
-              <div class="hw-media-path-row hw-media-path-row--with-base">
+              <div id="backgroundMediaPathRow" class="hw-media-path-row hw-media-path-row--with-base">
                 <div class="hw-mat-base-host">
                   <div class="hw-mat-base-inline">
                     <input type="text" id="backgroundMediaBase" spellcheck="false" autocomplete="off" placeholder="素材根，如 brand" />
@@ -441,6 +448,7 @@
                 </div>
                 <input type="text" id="backgroundMedia" spellcheck="false" placeholder="文件名或子路径，如 scene_loading.mp4" />
                 <button type="button" class="btn-mini" id="btnBrowseBackgroundMedia" title="使用系统文件选择（可看预览）">浏览…</button>
+                <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除路径；可写 null 关闭底图媒体（仅铺色见「仅铺底色」）">清除</button>
                 <input type="file" id="backgroundMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
               </div>
             </label>
@@ -838,7 +846,7 @@
           <legend>单条画中素材 · media</legend>
           <label class="hw-fld">
             <span class="hw-lbl">素材根路径 + <code>media</code>（<strong>目录…</strong>在项目内选文件夹填根；<strong>浏览…</strong>打开<strong>系统</strong>文件框选素材，可预览；通常只填入文件名，请与左侧根目录拼接）</span>
-            <div class="hw-media-path-row hw-media-path-row--with-base">
+            <div id="hwfMediaPathRow" class="hw-media-path-row hw-media-path-row--with-base">
               <div id="hwMaterialBaseHostMedia" class="hw-mat-base-host">
                 <div class="hw-mat-base-inline" id="hwMaterialBaseWrap">
                   <input type="text" id="hwf_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
@@ -847,6 +855,7 @@
               </div>
               <input type="text" data-hwf="media" id="hwf_media" placeholder="文件名或子路径，如 scene_001/foo.mp4" spellcheck="false" autocomplete="off" />
               <button type="button" class="btn-mini" id="hwf_media_browse" title="使用系统文件选择（可看预览）；通常只得到文件名，请配合左侧素材根">浏览…</button>
+              <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：本条不叠素材（与默认合并时显式关掉 media）">清除</button>
               <input type="file" id="hwf_media_picker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
             </div>
             <span class="hw-lbl hw-lbl-sub">保存时将「素材根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径（不必填根）。不要写 <code>@</code> 前缀。素材根会记住上次填写。</span>
@@ -958,17 +967,18 @@
         <legend>词级音效（纯文案 · 单条素材 · 多格素材共用）</legend>
         <p class="hint">三种热词类型共用本区 <code>sfx</code> / <code>sfx_gain_db</code> / <code>sfx_max_duration_sec</code>；触发时刻与管线 <code>parse_hotword_sfx_events</code>、<code>resolve_hotword_sfx_start</code> 一致。画中<strong>铺满画布</strong>且非 left_stack 的单条素材仍不叠热词音效（与模版说明一致）。</p>
         <label class="hw-fld"><span class="hw-lbl">音效文件 <code>sfx</code></span>
-          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
-            <div class="hw-mat-base-host">
-              <div class="hw-mat-base-inline">
-                <input type="text" id="hwf_sfx_base" spellcheck="false" autocomplete="off" placeholder="音效根，如 click" />
-                <button type="button" class="btn-mini btn-mat-base-pick" id="hwf_sfx_base_browse" title="在项目内选择目录填入音效根">目录…</button>
+          <div id="hwfSfxPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+                <div class="hw-mat-base-host">
+                  <div class="hw-mat-base-inline">
+                    <input type="text" id="hwf_sfx_base" spellcheck="false" autocomplete="off" placeholder="音效根，如 click" />
+                    <button type="button" class="btn-mini btn-mat-base-pick" id="hwf_sfx_base_browse" title="在项目内选择目录填入音效根">目录…</button>
+                  </div>
+                </div>
+                <input type="text" data-hwf="sfx" id="hwf_sfx" placeholder="文件名或子路径，如 mixkit-classic-click-1117.wav" spellcheck="false" autocomplete="off" />
+                <button type="button" class="btn-mini" id="hwf_sfx_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+                <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：本条不叠词级音效">清除</button>
+                <input type="file" id="hwf_sfx_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
               </div>
-            </div>
-            <input type="text" data-hwf="sfx" id="hwf_sfx" placeholder="文件名或子路径，如 mixkit-classic-click-1117.wav" spellcheck="false" autocomplete="off" />
-            <button type="button" class="btn-mini" id="hwf_sfx_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
-            <input type="file" id="hwf_sfx_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
-          </div>
           <span class="hw-lbl hw-lbl-sub">保存时将「音效根」与右侧路径拼接后写入模版；右侧也可直接填相对 video-work 的完整路径（不必填根）。</span>
         </label>
         <div class="hw-fld-row">
@@ -1048,7 +1058,7 @@
         <p class="hint">音效在叠层开始/结束时触发；入场与离场各行：<strong>目录</strong> + <strong>文件</strong>（目录… / 浏览…）。</p>
         <label class="hw-fld">
           <span class="hw-lbl">入场 <code>sfx_enter</code>（目录 · 文件）</span>
-          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+          <div id="hookInsertSfxEnterPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
             <div class="hw-mat-base-host">
               <div class="hw-mat-base-inline">
                 <input type="text" id="hookInsertSfxEnterBase" spellcheck="false" autocomplete="off" placeholder="目录，如 audio/alert" />
@@ -1057,12 +1067,13 @@
             </div>
             <input type="text" id="hookInsertSfxEnter" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
             <button type="button" class="btn-mini" id="hookInsertSfxEnter_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+            <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null">清除</button>
             <input type="file" id="hookInsertSfxEnter_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
           </div>
         </label>
         <label class="hw-fld">
           <span class="hw-lbl">离场 <code>sfx_exit</code>（目录 · 文件）</span>
-          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+          <div id="hookInsertSfxExitPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
             <div class="hw-mat-base-host">
               <div class="hw-mat-base-inline">
                 <input type="text" id="hookInsertSfxExitBase" spellcheck="false" autocomplete="off" placeholder="目录（可与入场不同）" />
@@ -1071,6 +1082,7 @@
             </div>
             <input type="text" id="hookInsertSfxExit" spellcheck="false" autocomplete="off" placeholder="可选" />
             <button type="button" class="btn-mini" id="hookInsertSfxExit_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+            <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null">清除</button>
             <input type="file" id="hookInsertSfxExit_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
           </div>
         </label>
@@ -1140,7 +1152,7 @@
         <legend>素材与画幅 · media</legend>
         <div class="hook-insert-media-fields">
         <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（同一行：前根目录，后文件名或子路径）</span>
-          <div class="hw-media-path-row hw-media-path-row--with-base">
+          <div id="hookInsertMediaPathRow" class="hw-media-path-row hw-media-path-row--with-base">
             <div class="hw-mat-base-host">
               <div class="hw-mat-base-inline">
                 <input type="text" id="hookInsert_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
@@ -1149,6 +1161,7 @@
             </div>
             <input type="text" id="hookInsertVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
             <button type="button" class="btn-mini" id="hookInsertMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
+            <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null：本条不写素材路径">清除</button>
             <input type="file" id="hookInsertMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
           </div>
           <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填相对 video-work 的完整路径。与热词弹窗共用「素材根」记忆（localStorage）。</span>
@@ -1238,7 +1251,7 @@
         <p class="hint">在钩子叠层<strong>出现</strong>与<strong>消失</strong>时刻各触发一次（与口播同轨混音）。入场与离场各行：<strong>目录</strong> + <strong>文件</strong>。</p>
         <label class="hw-fld">
           <span class="hw-lbl">入场 <code>sfx_enter</code>（目录 · 文件）</span>
-          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+          <div id="hookMgrSfxEnterPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
             <div class="hw-mat-base-host">
               <div class="hw-mat-base-inline">
                 <input type="text" id="hookMgrSfxEnterBase" spellcheck="false" autocomplete="off" placeholder="目录，如 audio/alert" />
@@ -1247,12 +1260,13 @@
             </div>
             <input type="text" id="hookMgrSfxEnter" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
             <button type="button" class="btn-mini" id="hookMgrSfxEnter_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+            <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null">清除</button>
             <input type="file" id="hookMgrSfxEnter_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
           </div>
         </label>
         <label class="hw-fld">
           <span class="hw-lbl">离场 <code>sfx_exit</code>（目录 · 文件）</span>
-          <div class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
+          <div id="hookMgrSfxExitPathRow" class="hw-media-path-row hw-media-path-row--with-base hw-sfx-path-row">
             <div class="hw-mat-base-host">
               <div class="hw-mat-base-inline">
                 <input type="text" id="hookMgrSfxExitBase" spellcheck="false" autocomplete="off" placeholder="目录（可与入场不同）" />
@@ -1261,6 +1275,7 @@
             </div>
             <input type="text" id="hookMgrSfxExit" spellcheck="false" autocomplete="off" placeholder="可选" />
             <button type="button" class="btn-mini" id="hookMgrSfxExit_browse" title="使用系统文件选择音效（可看预览）">浏览…</button>
+            <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null">清除</button>
             <input type="file" id="hookMgrSfxExit_picker" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.wma" tabindex="-1" />
           </div>
         </label>
@@ -1325,7 +1340,7 @@
           <details id="hookMgrMediaModPath" class="hook-mgr-mod">
             <summary>① 素材路径</summary>
             <label class="hw-fld"><span class="hw-lbl">素材根路径 + <code>video</code>/<code>image</code>（前根目录，后文件名或子路径）</span>
-              <div class="hw-media-path-row hw-media-path-row--with-base">
+              <div id="hookMgrMediaPathRow" class="hw-media-path-row hw-media-path-row--with-base">
                 <div class="hw-mat-base-host">
                   <div class="hw-mat-base-inline">
                     <input type="text" id="hookMgr_material_base" spellcheck="false" autocomplete="off" placeholder="素材根，如 material/石油" />
@@ -1334,6 +1349,7 @@
                 </div>
                 <input type="text" id="hookMgrVideo" spellcheck="false" autocomplete="off" placeholder="文件名或子路径" />
                 <button type="button" class="btn-mini" id="hookMgrMediaBrowse" title="系统文件选择（可看预览）">浏览…</button>
+                <button type="button" class="btn-mini btn-path-row-clear" data-path-row-clear title="清除并保存为 null">清除</button>
                 <input type="file" id="hookMgrMediaPicker" class="hw-media-file-input" accept="image/*,video/*,.webp,.gif,.mkv,.mov" tabindex="-1" />
               </div>
               <span class="hw-lbl hw-lbl-sub">保存时将根与右侧拼接后写入模版；右侧也可直接填完整相对路径。与热词弹窗共用「素材根」记忆。</span>

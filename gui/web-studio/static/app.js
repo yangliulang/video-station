@@ -47,6 +47,59 @@ const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
 const CS_SOLO_SCENE_RENDER_TOGGLE_KEY = "configStudio.soloSceneRenderToggle";
 const CS_MINIMAX_VOICE_BY_TEMPLATE_KEY = "configStudio.minimaxVoiceIdByTemplate";
 const CS_THEME_MODE_KEY = "configStudio.themeMode";
+/** 素材/音效路径行：用户点「清除」后置位，保存时写入 JSON ``null``，渲染侧不再回落根级合并默认。 */
+const PATH_ROW_EXPLICIT_OFF = "data-explicit-path-off";
+
+function pathRowSetExplicitOff(row, on) {
+  if (!row || !row.classList || !row.classList.contains("hw-media-path-row")) return;
+  if (on) row.setAttribute(PATH_ROW_EXPLICIT_OFF, "1");
+  else row.removeAttribute(PATH_ROW_EXPLICIT_OFF);
+}
+
+function pathRowIsExplicitOff(row) {
+  return row != null && row.getAttribute(PATH_ROW_EXPLICIT_OFF) === "1";
+}
+
+function wirePathRowClearAndExplicitOff() {
+  document.body.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-path-row-clear]");
+    if (!btn) return;
+    const row = btn.closest(".hw-media-path-row");
+    if (!row) return;
+    ev.preventDefault();
+    row.querySelectorAll("input[type=text]").forEach((inp) => {
+      inp.value = "";
+    });
+    row.querySelectorAll("input[type=file]").forEach((fp) => {
+      fp.value = "";
+    });
+    pathRowSetExplicitOff(row, true);
+  });
+  document.body.addEventListener(
+    "input",
+    (ev) => {
+      const t = ev.target;
+      if (!t || t.tagName !== "INPUT") return;
+      const row = t.closest(".hw-media-path-row");
+      if (!row || !pathRowIsExplicitOff(row)) return;
+      if (t.type === "text" || t.type === "search" || t.type === "url")
+        pathRowSetExplicitOff(row, false);
+    },
+    true
+  );
+  document.body.addEventListener(
+    "change",
+    (ev) => {
+      const t = ev.target;
+      if (!t || t.tagName !== "INPUT" || t.type !== "file") return;
+      const row = t.closest(".hw-media-path-row");
+      if (!row || !pathRowIsExplicitOff(row)) return;
+      pathRowSetExplicitOff(row, false);
+    },
+    true
+  );
+}
+
 const DEV_RELOAD_POLL_MS = 1200;
 let devReloadTimer = null;
 let devReloadToken = "";
@@ -882,6 +935,13 @@ function fillBackgroundFormFromCfg() {
       }
     }
   }
+  const bgMediaRow = $("backgroundMediaPathRow");
+  if (bgMediaRow) {
+    pathRowSetExplicitOff(
+      bgMediaRow,
+      Object.prototype.hasOwnProperty.call(bg, "media") && bg.media == null
+    );
+  }
 }
 
 function collectBackgroundIntoCfg() {
@@ -908,6 +968,14 @@ function collectBackgroundIntoCfg() {
     delete bg.media_playback_speed;
     delete bg.playback_speed;
   } else {
+    const bgRow = $("backgroundMediaPathRow");
+    if (bgRow && pathRowIsExplicitOff(bgRow)) {
+      bg.media = null;
+      delete bg.image;
+      delete bg.image_path;
+      delete bg.media_playback_speed;
+      delete bg.playback_speed;
+    } else {
     const rel = media && media.value != null ? String(media.value).trim() : "";
     const joined = materialJoin(getBackgroundMediaBaseFromUi(), rel);
     if (joined) {
@@ -933,6 +1001,7 @@ function collectBackgroundIntoCfg() {
       delete bg.image_path;
       delete bg.media_playback_speed;
       delete bg.playback_speed;
+    }
     }
   }
 }
@@ -2803,6 +2872,41 @@ async function downloadInfiniteTalkResult() {
   }
 }
 
+/** 将 FastAPI 422 等返回的 detail 转为可读多行文本 */
+function formatFastApiDetail(detail) {
+  if (detail == null) return "";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = [];
+    for (const e of detail) {
+      if (typeof e === "string") {
+        parts.push(e);
+        continue;
+      }
+      if (e && typeof e === "object") {
+        const loc = Array.isArray(e.loc)
+          ? e.loc.filter((x) => x !== "body").join(".")
+          : "";
+        const m = e.msg || e.message;
+        if (typeof m === "string" && m.trim()) {
+          parts.push(loc ? `${loc}: ${m}` : m);
+        } else {
+          parts.push(JSON.stringify(e));
+        }
+      }
+    }
+    return parts.join("\n");
+  }
+  if (typeof detail === "object") {
+    try {
+      return JSON.stringify(detail);
+    } catch (_) {
+      return String(detail);
+    }
+  }
+  return String(detail);
+}
+
 async function api(path, opt = {}) {
   const r = await fetchWithRetry(path, {
     headers: { "Content-Type": "application/json", ...opt.headers },
@@ -2816,7 +2920,7 @@ async function api(path, opt = {}) {
         const o = JSON.parse(t);
         if (o && typeof o === "object") {
           if (typeof o.detail === "string" && o.detail.trim()) msg = o.detail.trim();
-          else if (o.detail != null) msg = String(o.detail);
+          else if (o.detail != null) msg = formatFastApiDetail(o.detail);
           else if (typeof o.message === "string" && o.message.trim()) msg = o.message.trim();
         }
       } catch (_) {}
@@ -2842,7 +2946,7 @@ async function apiForm(path, formData, opt = {}) {
         const o = JSON.parse(t);
         if (o && typeof o === "object") {
           if (typeof o.detail === "string" && o.detail.trim()) msg = o.detail.trim();
-          else if (o.detail != null) msg = String(o.detail);
+          else if (o.detail != null) msg = formatFastApiDetail(o.detail);
           else if (typeof o.message === "string" && o.message.trim()) msg = o.message.trim();
         }
       } catch (_) {}
@@ -2952,6 +3056,9 @@ function parseOptionalNumberFromInput(el) {
 
 function buildBridgeAfterFromRow(row) {
   if (!row) return null;
+  const bridgePathRow = row.querySelector(".scene-bridge-path-row");
+  const bridgeVideoExplicitOff =
+    bridgePathRow && pathRowIsExplicitOff(bridgePathRow);
   const bridgeBase = trimMaterialSlashes(
     String(row.querySelector(".scene-bridge-mat-base")?.value || "")
   );
@@ -3016,7 +3123,12 @@ function buildBridgeAfterFromRow(row) {
     if (BRIDGE_FORM_KEYS.has(k)) delete extraObj[k];
   });
   const out = { ...extraObj };
-  if (video) out.video = video;
+  if (bridgeVideoExplicitOff && !video) {
+    out.video = null;
+    delete out.path;
+  } else if (video) {
+    out.video = video;
+  }
   if (subtitle) out.subtitle = subtitle;
   if (text) out.text = text;
   if (!useVideoAudio) out.use_video_audio = false;
@@ -3266,6 +3378,10 @@ function fillHooksDefaultsFormFromCfg() {
     const px = $("hooksDefaultsSfxExit_picker");
     if (pe) pe.value = "";
     if (px) px.value = "";
+    const hde0 = $("hooksDefaultsSfxEnterPathRow");
+    const hdx0 = $("hooksDefaultsSfxExitPathRow");
+    if (hde0) pathRowSetExplicitOff(hde0, false);
+    if (hdx0) pathRowSetExplicitOff(hdx0, false);
     clearHooksDefaultsNarrationPipFields();
     return;
   }
@@ -3310,6 +3426,22 @@ function fillHooksDefaultsFormFromCfg() {
       "hooksDefaultsSfxExitBase",
       "hooksDefaultsSfxExit"
     );
+    const hde = $("hooksDefaultsSfxEnterPathRow");
+    const hdx = $("hooksDefaultsSfxExitPathRow");
+    if (hde) {
+      pathRowSetExplicitOff(
+        hde,
+        Object.prototype.hasOwnProperty.call(defaults, "sfx_enter") &&
+          defaults.sfx_enter == null
+      );
+    }
+    if (hdx) {
+      pathRowSetExplicitOff(
+        hdx,
+        Object.prototype.hasOwnProperty.call(defaults, "sfx_exit") &&
+          defaults.sfx_exit == null
+      );
+    }
     sfxEnterGainDefEl.value = hookSfxGainFromCfg(defaults, "enter");
     sfxExitGainDefEl.value = hookSfxGainFromCfg(defaults, "exit");
 
@@ -3408,6 +3540,8 @@ function collectHooksDefaultsIntoCfg() {
     exit: "hooksDefaultsSfxExit",
     enterGain: "hooksDefaultsSfxEnterGainDb",
     exitGain: "hooksDefaultsSfxExitGainDb",
+    sfxEnterRowId: "hooksDefaultsSfxEnterPathRow",
+    sfxExitRowId: "hooksDefaultsSfxExitPathRow",
   });
 
   collectHooksDefaultsNarrationPipInto(defaults);
@@ -3452,6 +3586,8 @@ function fillHotwordsDefaultsFormFromCfg() {
     sfxG.value = "";
     sfxM.value = "";
     ex.value = "";
+    const sfxR0 = $("hotwordsDefaultsSfxPathRow");
+    if (sfxR0) pathRowSetExplicitOff(sfxR0, false);
     if (pk) pk.value = "";
     return;
   }
@@ -3482,16 +3618,23 @@ function fillHotwordsDefaultsFormFromCfg() {
       ? String(d.ink_progress_duration_sec)
       : "";
 
-  if (d.sfx != null && String(d.sfx).trim()) {
+  const sfxRowEl = $("hotwordsDefaultsSfxPathRow");
+  if (Object.prototype.hasOwnProperty.call(d, "sfx") && d.sfx == null) {
+    sfxBase.value = "";
+    sfxIn.value = "";
+    if (sfxRowEl) pathRowSetExplicitOff(sfxRowEl, true);
+  } else if (d.sfx != null && String(d.sfx).trim()) {
     const { base, rel } = splitMediaPathForForm(
       String(d.sfx).trim(),
       getHotwordsDefaultsSfxBaseFromUi
     );
     sfxBase.value = base;
     sfxIn.value = rel;
+    if (sfxRowEl) pathRowSetExplicitOff(sfxRowEl, false);
   } else {
     sfxBase.value = "";
     sfxIn.value = "";
+    if (sfxRowEl) pathRowSetExplicitOff(sfxRowEl, false);
   }
   sfxG.value =
     d.sfx_gain_db != null && d.sfx_gain_db !== ""
@@ -3587,7 +3730,10 @@ function collectHotwordsDefaultsIntoCfg() {
   } else delete out.ink_progress_duration_sec;
 
   const sfxRel = String(sfxIn.value || "").trim();
-  if (sfxRel) {
+  const sfxPathRow = $("hotwordsDefaultsSfxPathRow");
+  if (sfxPathRow && pathRowIsExplicitOff(sfxPathRow)) {
+    out.sfx = null;
+  } else if (sfxRel) {
     out.sfx = materialJoin(getHotwordsDefaultsSfxBaseFromUi(), sfxRel);
   } else delete out.sfx;
 
@@ -3667,6 +3813,8 @@ function collectSceneTitleIntoCfg() {
  */
 function applySceneBgmSegmentFromInputs(o, row) {
   if (!o || !row) return;
+  const pathRow = row.querySelector(".scene-bgm-path-row");
+  const explicitOff = pathRow && pathRowIsExplicitOff(pathRow);
   const baseEl = row.querySelector("input.scene-bgm-mat-base");
   const pathEl = row.querySelector("input.scene-bgm-path");
   const base =
@@ -3674,11 +3822,16 @@ function applySceneBgmSegmentFromInputs(o, row) {
   const rel =
     pathEl && pathEl.value != null ? trimMaterialSlashes(pathEl.value) : "";
   const fullPath = materialJoin(base, rel);
-  if (!fullPath) {
+  if (!fullPath && !explicitOff) {
     delete o.bgm_segment;
     return;
   }
-  const seg = { path: fullPath };
+  const seg = {};
+  if (explicitOff && !fullPath) {
+    seg.path = null;
+  } else {
+    seg.path = fullPath;
+  }
   const gainEl = row.querySelector("input.scene-bgm-gain");
   if (gainEl && gainEl.value !== "") {
     const g = parseFloat(gainEl.value);
@@ -3959,6 +4112,8 @@ function applyHookSfxToCfgObject(o, fields) {
   const legacyEl = fields.sfxBase ? $(fields.sfxBase) : null;
   const enterBaseEl = fields.sfxEnterBase ? $(fields.sfxEnterBase) : null;
   const exitBaseEl = fields.sfxExitBase ? $(fields.sfxExitBase) : null;
+  const enterRow = fields.sfxEnterRowId ? $(fields.sfxEnterRowId) : null;
+  const exitRow = fields.sfxExitRowId ? $(fields.sfxExitRowId) : null;
   const baseEnter = trimMaterialSlashes(
     String(
       (enterBaseEl && enterBaseEl.value) ||
@@ -3977,11 +4132,15 @@ function applyHookSfxToCfgObject(o, fields) {
   const fx = fields.exit ? $(fields.exit) : null;
   const se = fe && String(fe.value || "").trim();
   const sx = fx && String(fx.value || "").trim();
-  if (se) {
+  if (enterRow && pathRowIsExplicitOff(enterRow)) {
+    o.sfx_enter = null;
+  } else if (se) {
     const joined = baseEnter ? materialJoin(baseEnter, se) : se;
     if (joined) o.sfx_enter = joined;
   }
-  if (sx) {
+  if (exitRow && pathRowIsExplicitOff(exitRow)) {
+    o.sfx_exit = null;
+  } else if (sx) {
     const joined = baseExit ? materialJoin(baseExit, sx) : sx;
     if (joined) o.sfx_exit = joined;
   }
@@ -4051,6 +4210,20 @@ function fillHookInsertSfxFromCfg(d) {
     "hookInsertSfxExitBase",
     "hookInsertSfxExit"
   );
+  const re = $("hookInsertSfxEnterPathRow");
+  const rx = $("hookInsertSfxExitPathRow");
+  if (re && d && typeof d === "object") {
+    pathRowSetExplicitOff(
+      re,
+      Object.prototype.hasOwnProperty.call(d, "sfx_enter") && d.sfx_enter == null
+    );
+  }
+  if (rx && d && typeof d === "object") {
+    pathRowSetExplicitOff(
+      rx,
+      Object.prototype.hasOwnProperty.call(d, "sfx_exit") && d.sfx_exit == null
+    );
+  }
   const ge = $("hookInsertSfxEnterGainDb");
   const gx = $("hookInsertSfxExitGainDb");
   if (ge) ge.value = hookSfxGainFromCfg(d, "enter");
@@ -4068,6 +4241,20 @@ function fillHookMgrSfxFromCfg(m) {
     "hookMgrSfxExitBase",
     "hookMgrSfxExit"
   );
+  const re = $("hookMgrSfxEnterPathRow");
+  const rx = $("hookMgrSfxExitPathRow");
+  if (re && m && typeof m === "object") {
+    pathRowSetExplicitOff(
+      re,
+      Object.prototype.hasOwnProperty.call(m, "sfx_enter") && m.sfx_enter == null
+    );
+  }
+  if (rx && m && typeof m === "object") {
+    pathRowSetExplicitOff(
+      rx,
+      Object.prototype.hasOwnProperty.call(m, "sfx_exit") && m.sfx_exit == null
+    );
+  }
   if ($("hookMgrSfxEnterGainDb"))
     $("hookMgrSfxEnterGainDb").value = hookSfxGainFromCfg(m, "enter");
   if ($("hookMgrSfxExitGainDb"))
@@ -4097,6 +4284,10 @@ function clearHookMgrSfxFields() {
     const el = $(id);
     if (el) el.value = "";
   }
+  const re = $("hookMgrSfxEnterPathRow");
+  const rx = $("hookMgrSfxExitPathRow");
+  if (re) pathRowSetExplicitOff(re, false);
+  if (rx) pathRowSetExplicitOff(rx, false);
 }
 
 function removeHookMarkersForId(text, id) {
@@ -4114,6 +4305,53 @@ function stripAllHookMarkersFromText(text) {
     /<hook\s+id\s*=\s*['"][^'"]+['"]\s*>[\s\S]*?<\/hook\s*>/gi,
     ""
   );
+}
+
+/** 与 pipeline_06 _scene_narration 一致：有 tts_text 用其，否则用正文（当前分镜可来自 textarea） */
+function narratorRawStringForSceneStats(sc, sceneIdx) {
+  if (!sc || typeof sc !== "object") return "";
+  const tt = sc.tts_text;
+  if (typeof tt === "string" && tt.trim()) return tt;
+  if (
+    typeof sceneIdx === "number" &&
+    sceneIdx === selectedSceneIdx &&
+    typeof document !== "undefined"
+  ) {
+    const row = document.querySelector("#sceneEditor .scene-row");
+    const ta = row && row.querySelector("textarea.scene-text");
+    if (ta) return String(ta.value ?? "");
+  }
+  return sc.text != null ? String(sc.text) : "";
+}
+
+function strippedNarrationCharCountForScene(sc, sceneIdx) {
+  return stripAllHookMarkersFromText(narratorRawStringForSceneStats(sc, sceneIdx)).trim()
+    .length;
+}
+
+let _tplStrippedStatsTimer = null;
+function scheduleUpdateTemplateStrippedTextStats() {
+  if (_tplStrippedStatsTimer) clearTimeout(_tplStrippedStatsTimer);
+  _tplStrippedStatsTimer = setTimeout(() => {
+    _tplStrippedStatsTimer = null;
+    updateTemplateStrippedTextStats();
+  }, 280);
+}
+
+function updateTemplateStrippedTextStats() {
+  const el = $("tplStrippedCharCount");
+  if (!el) return;
+  if (!cfg || !Array.isArray(cfg.scenes) || cfg.scenes.length === 0) {
+    el.textContent = "";
+    el.hidden = true;
+    return;
+  }
+  let total = 0;
+  cfg.scenes.forEach((sc, i) => {
+    total += strippedNarrationCharCountForScene(sc, i);
+  });
+  el.textContent = `（去钩口播共 ${total} 字）`;
+  el.hidden = false;
 }
 
 async function clearSceneHotwordsConfirm(sceneIdx) {
@@ -4460,6 +4698,8 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     exit: "hookInsertSfxExit",
     enterGain: "hookInsertSfxEnterGainDb",
     exitGain: "hookInsertSfxExitGainDb",
+    sfxEnterRowId: "hookInsertSfxEnterPathRow",
+    sfxExitRowId: "hookInsertSfxExitPathRow",
   });
   if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
     o.narration_pip = true;
@@ -4556,16 +4796,20 @@ async function commitHookInsert() {
     return;
   }
   if (kind === "media") {
-    const pathErrs = validateHookMediaResourcePath(
-      "hookInsertVideo",
-      getHookInsertMaterialBaseFromUi
-    );
-    if (pathErrs.length) {
-      applyHookInsertValidation(pathErrs, [
-        "hookInsert_material_base",
+    const insRow = $("hookInsertMediaPathRow");
+    const explicitNoMedia = insRow && pathRowIsExplicitOff(insRow);
+    if (!explicitNoMedia) {
+      const pathErrs = validateHookMediaResourcePath(
         "hookInsertVideo",
-      ]);
-      return;
+        getHookInsertMaterialBaseFromUi
+      );
+      if (pathErrs.length) {
+        applyHookInsertValidation(pathErrs, [
+          "hookInsert_material_base",
+          "hookInsertVideo",
+        ]);
+        return;
+      }
     }
     applyHookInsertValidation(null);
   } else {
@@ -4603,10 +4847,12 @@ async function commitHookInsert() {
         getHookInsertMaterialBaseFromUi(),
         pathRaw
       );
+      const insRow = $("hookInsertMediaPathRow");
+      const explicitNoMedia = insRow && pathRowIsExplicitOff(insRow);
       const fullBleed =
         $("hookInsert_media_fill_canvas") &&
         $("hookInsert_media_fill_canvas").checked;
-      const mediaKey = hookMediaFieldKeyFromPath(pathFinal);
+      const mediaKey = pathFinal ? hookMediaFieldKeyFromPath(pathFinal) : "video";
       const o = {};
       if (fullBleed) {
         o.media_fill_canvas = true;
@@ -4619,10 +4865,11 @@ async function commitHookInsert() {
           scale: Number.isNaN(scale) ? 100 : scale,
         };
       }
-      if (pathFinal) {
+      if (explicitNoMedia && !pathFinal) {
+        o.video = null;
+        o.image = null;
+      } else if (pathFinal) {
         o[mediaKey] = pathFinal;
-      } else {
-        o.video = "";
       }
       if (pathFinal && isVideoPath(pathFinal)) {
         const spdInp = $("hookInsert_media_playback_speed");
@@ -4666,6 +4913,8 @@ async function commitHookInsert() {
         exit: "hookInsertSfxExit",
         enterGain: "hookInsertSfxEnterGainDb",
         exitGain: "hookInsertSfxExitGainDb",
+        sfxEnterRowId: "hookInsertSfxEnterPathRow",
+        sfxExitRowId: "hookInsertSfxExitPathRow",
       });
       if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
         o.narration_pip = true;
@@ -4730,6 +4979,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (bx) bx.checked = false;
     const np0 = $("hookMgrNarrationPip");
     if (np0) np0.checked = false;
+    const hmMediaRow = $("hookMgrMediaPathRow");
+    if (hmMediaRow) pathRowSetExplicitOff(hmMediaRow, false);
     setHookMotionSelectValue($("hookMgrHookEnter"), "none");
     setHookMotionSelectValue($("hookMgrHookExit"), "none");
     const hmad = $("hookMgrHookAnimDur");
@@ -4883,6 +5134,13 @@ function fillHookMgrForm(sceneIdx, hid) {
     const { base, rel } = splitMediaPathForForm(full, getHookMgrMaterialBaseFromUi);
     if (baseInp) baseInp.value = base;
     v.value = rel;
+    const mediaRow = $("hookMgrMediaPathRow");
+    if (mediaRow) {
+      const anyMediaKeyNull = [m.video, m.image, m.img, m.path].some(
+        (x) => x === null
+      );
+      pathRowSetExplicitOff(mediaRow, !full && anyMediaKeyNull);
+    }
   }
   if (lv) {
     const x = m.low_volume;
@@ -5060,22 +5318,28 @@ async function commitHookMgrSave() {
       exitGain: "hookMgrSfxExitGainDb",
       enterMax: "hookMgrSfxEnterMaxDur",
       exitMax: "hookMgrSfxExitMaxDur",
+      sfxEnterRowId: "hookMgrSfxEnterPathRow",
+      sfxExitRowId: "hookMgrSfxExitPathRow",
     });
     if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
       o.narration_pip = true;
     }
     sc.hooks[hid] = o;
   } else {
-    const pathErrs = validateHookMediaResourcePath(
-      "hookMgrVideo",
-      getHookMgrMaterialBaseFromUi
-    );
-    if (pathErrs.length) {
-      applyHookMgrValidation(pathErrs, [
-        "hookMgr_material_base",
+    const mediaRow = $("hookMgrMediaPathRow");
+    const explicitNoMedia = mediaRow && pathRowIsExplicitOff(mediaRow);
+    if (!explicitNoMedia) {
+      const pathErrs = validateHookMediaResourcePath(
         "hookMgrVideo",
-      ]);
-      return;
+        getHookMgrMaterialBaseFromUi
+      );
+      if (pathErrs.length) {
+        applyHookMgrValidation(pathErrs, [
+          "hookMgr_material_base",
+          "hookMgrVideo",
+        ]);
+        return;
+      }
     }
     applyHookMgrValidation(null);
     const o = {};
@@ -5116,10 +5380,11 @@ async function commitHookMgrSave() {
     }
     const pathRaw = (($("hookMgrVideo") && $("hookMgrVideo").value) || "").trim();
     const pathFinal = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
-    if (pathFinal) {
+    if (explicitNoMedia && !pathFinal) {
+      o.video = null;
+      o.image = null;
+    } else if (pathFinal) {
       o[hookMediaFieldKeyFromPath(pathFinal)] = pathFinal;
-    } else {
-      o.video = "";
     }
     if (
       fullBleed ||
@@ -5177,6 +5442,8 @@ async function commitHookMgrSave() {
       exitGain: "hookMgrSfxExitGainDb",
       enterMax: "hookMgrSfxEnterMaxDur",
       exitMax: "hookMgrSfxExitMaxDur",
+      sfxEnterRowId: "hookMgrSfxEnterPathRow",
+      sfxExitRowId: "hookMgrSfxExitPathRow",
     });
     if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
       o.narration_pip = true;
@@ -6269,7 +6536,17 @@ function wireHookMaterialBaseFields() {
 function applyMaterialBaseStripToForm(merged) {
   const baseEl = $("hwf_material_base");
   const m = $("hwf_media");
+  const row = $("hwfMediaPathRow");
   if (!m || !baseEl || !merged || typeof merged !== "object") return;
+  if (
+    Object.prototype.hasOwnProperty.call(merged, "media") &&
+    merged.media == null
+  ) {
+    baseEl.value = "";
+    m.value = "";
+    if (row) pathRowSetExplicitOff(row, true);
+    return;
+  }
   const med = merged.media;
   if (med != null && String(med).trim()) {
     const { base, rel } = splitMediaPathForForm(
@@ -6278,13 +6555,25 @@ function applyMaterialBaseStripToForm(merged) {
     );
     baseEl.value = base;
     m.value = rel;
+    if (row) pathRowSetExplicitOff(row, false);
+  } else {
+    baseEl.value = "";
+    m.value = "";
+    if (row) pathRowSetExplicitOff(row, false);
   }
 }
 
 function applySfxBaseStripToForm(merged) {
   const baseEl = $("hwf_sfx_base");
   const sfxIn = $("hwf_sfx");
+  const row = $("hwfSfxPathRow");
   if (!sfxIn || !baseEl || !merged || typeof merged !== "object") return;
+  if (Object.prototype.hasOwnProperty.call(merged, "sfx") && merged.sfx == null) {
+    baseEl.value = "";
+    sfxIn.value = "";
+    if (row) pathRowSetExplicitOff(row, true);
+    return;
+  }
   const sfx = merged.sfx;
   if (sfx != null && String(sfx).trim()) {
     const { base, rel } = splitMediaPathForForm(
@@ -6293,6 +6582,11 @@ function applySfxBaseStripToForm(merged) {
     );
     baseEl.value = base;
     sfxIn.value = rel;
+    if (row) pathRowSetExplicitOff(row, false);
+  } else {
+    baseEl.value = "";
+    sfxIn.value = "";
+    if (row) pathRowSetExplicitOff(row, false);
   }
 }
 
@@ -6386,7 +6680,11 @@ function finalizeHotwordObject(merged, kind) {
     }
   } else if (kind === "media") {
     delete o.media_group;
-    if (!String(o.media || "").trim()) delete o.media;
+    if (Object.prototype.hasOwnProperty.call(o, "media") && o.media == null) {
+      /* 显式 null：不写路径素材 */
+    } else if (!String(o.media || "").trim()) {
+      delete o.media;
+    }
     if (!String(o.text || "").trim()) delete o.text;
   } else if (kind === "media_group") {
     delete o.media;
@@ -6606,18 +6904,22 @@ function validateHotwordForm(kindOpt) {
       highlightIds.push("hwf_subtitle_match");
     }
   } else if (kind === "media") {
-    if (!mediaTrim) {
-      errors.push(
-        "单条素材模式下请填写「素材路径 media」（文件名或子路径）；仅填素材根无法定位文件。"
-      );
-      highlightIds.push("hwf_media", "hwf_material_base");
-    } else {
-      const effective = materialJoin(getMaterialBaseFromUi(), mediaTrim);
-      if (!trimMaterialSlashes(effective)) {
+    const mediaRow = $("hwfMediaPathRow");
+    const mediaExplicitOff = !!(mediaRow && pathRowIsExplicitOff(mediaRow));
+    if (!mediaExplicitOff) {
+      if (!mediaTrim) {
         errors.push(
-          "素材根与素材路径拼接后无效；请检查路径或仅在右侧填写完整相对路径并清空素材根。"
+          "单条素材模式下请填写「素材路径 media」（文件名或子路径）；仅填素材根无法定位文件。"
         );
-        highlightIds.push("hwf_material_base", "hwf_media");
+        highlightIds.push("hwf_media", "hwf_material_base");
+      } else {
+        const effective = materialJoin(getMaterialBaseFromUi(), mediaTrim);
+        if (!trimMaterialSlashes(effective)) {
+          errors.push(
+            "素材根与素材路径拼接后无效；请检查路径或仅在右侧填写完整相对路径并清空素材根。"
+          );
+          highlightIds.push("hwf_material_base", "hwf_media");
+        }
       }
     }
     if (!smTrim) {
@@ -7698,7 +8000,10 @@ async function saveHotwordDialog() {
     delete parsed.center_media_max_w_px;
     delete parsed.center_media_max_h_px;
   }
-  if (kind === "media" && parsed.media != null) {
+  const hwMediaRow = $("hwfMediaPathRow");
+  if (kind === "media" && hwMediaRow && pathRowIsExplicitOff(hwMediaRow)) {
+    parsed.media = null;
+  } else if (kind === "media" && parsed.media != null) {
     const rel = String(parsed.media).trim();
     if (rel) {
       parsed.media = materialJoin(getMaterialBaseFromUi(), rel);
@@ -7725,7 +8030,11 @@ async function saveHotwordDialog() {
   } catch (e) {
     /* ignore */
   }
-  if (parsed.sfx != null) {
+  const hwSfxRow = $("hwfSfxPathRow");
+  const sfxExplicitOff = !!(hwSfxRow && pathRowIsExplicitOff(hwSfxRow));
+  if (sfxExplicitOff) {
+    parsed.sfx = null;
+  } else if (parsed.sfx != null) {
     const rel = String(parsed.sfx).trim();
     if (rel) {
       parsed.sfx = materialJoin(getSfxBaseFromUi(), rel);
@@ -7734,9 +8043,11 @@ async function saveHotwordDialog() {
     }
   }
   if (!shouldShowHotwordSfxFieldset()) {
-    delete parsed.sfx;
-    delete parsed.sfx_gain_db;
-    delete parsed.sfx_max_duration_sec;
+    if (!sfxExplicitOff) {
+      delete parsed.sfx;
+      delete parsed.sfx_gain_db;
+      delete parsed.sfx_max_duration_sec;
+    }
   }
   if (kind === "text") {
     const ipEl = $("hwf_ink_progress");
@@ -7817,6 +8128,585 @@ async function deleteHotwordDialog() {
   } catch (e) {
     alert(e.message || e);
   }
+}
+
+/**
+ * MiniMax 文生图/文生视频控制区（API Key 仅服务端从 account/minimax.env 读取）。
+ */
+/**
+ * 与 server._minimax_save_stem_from_prompt 一致：在 prompt 前最多 maxChars 字内随机取一段作 keyword（保存名）。
+ */
+function minimaxKeywordStemFromPrompt(prompt, maxChars = 10) {
+  const s = String(prompt || "")
+    .trim()
+    .replace(/\r\n/g, " ")
+    .replace(/\n/g, " ");
+  if (!s) return "asset";
+  const arr = [...s].slice(0, maxChars);
+  if (arr.length === 0) return "asset";
+  const n = arr.length;
+  const ell = 1 + Math.floor(Math.random() * n);
+  const start = Math.floor(Math.random() * (n - ell + 1));
+  let chunk = arr.slice(start, start + ell).join("").trim();
+  if (!chunk) {
+    const head = arr.join("").trim();
+    chunk = head.slice(0, 1);
+  }
+  if (!chunk) return "asset";
+  const cleaned = chunk
+    .replace(/[^\w\u4e00-\u9fff\-]+/gu, "_")
+    .replace(/^[._\-]+|[._\-]+$/gu, "");
+  return cleaned || "asset";
+}
+
+function buildSceneMinimaxGenPanel(sc, sceneIdx) {
+  const det = document.createElement("details");
+  det.className = "scene-minimax-gen";
+  bindScenePanelOpenPersistence(
+    det,
+    currentPath,
+    sceneIdx,
+    "minimax_aigen",
+    false
+  );
+  const sum = document.createElement("summary");
+  sum.textContent = "AI 配图 / 配视频（MiniMax 文生图 · 文生视频）";
+  det.appendChild(sum);
+  const hint = document.createElement("p");
+  hint.className = "hint scene-minimax-gen-hint";
+  hint.innerHTML =
+    "保存文件名：<strong>在文生图 / 文生视频各自的 prompt 前最多 10 个字/字符范围内随机取一段</strong>（每次可能不同；特殊符号会规整为下划线）。成片保存到 <code>material/&lt;模版名&gt;/scene_<em>n</em>/</code>。API Key 从 <code>account/minimax.env</code> 的 <code>MINIMAX_API_KEY</code> 读取。视频生成较慢，请耐心等待。";
+  det.appendChild(hint);
+  const hintErr = document.createElement("span");
+  hintErr.className = "scene-minimax-gen-hint-err";
+  hintErr.hidden = true;
+  hintErr.setAttribute("aria-live", "polite");
+  hint.appendChild(hintErr);
+
+  const mkSelect = (cls, options) => {
+    const s = document.createElement("select");
+    s.className = cls;
+    for (const [val, label] of options) {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = label;
+      s.appendChild(o);
+    }
+    return s;
+  };
+
+  const fsImg = document.createElement("fieldset");
+  fsImg.className = "hw-fs scene-minimax-fs scene-minimax-fs--image";
+  const legImg = document.createElement("legend");
+  legImg.textContent = "文生图";
+  fsImg.appendChild(legImg);
+
+  const rowModel = document.createElement("div");
+  rowModel.className = "scene-minimax-ctrl-row";
+  const labM = document.createElement("label");
+  labM.className = "scene-minimax-fld";
+  labM.innerHTML = "<span class=\"hw-lbl\">model</span>";
+  const selImgModel = mkSelect("mmx-img-model", [
+    ["image-01", "image-01"],
+    ["image-01-live", "image-01-live"],
+  ]);
+  labM.appendChild(selImgModel);
+  rowModel.appendChild(labM);
+  fsImg.appendChild(rowModel);
+
+  const labPrompt = document.createElement("label");
+  labPrompt.className = "scene-minimax-fld scene-minimax-fld--block";
+  labPrompt.innerHTML = "<span class=\"hw-lbl\">prompt（≤1500 字）</span>";
+  const taImg = document.createElement("textarea");
+  taImg.className = "mmx-img-prompt scene-minimax-prompt";
+  taImg.rows = 3;
+  taImg.placeholder = "画面描述…";
+  labPrompt.appendChild(taImg);
+  fsImg.appendChild(labPrompt);
+
+  const rowAsp1 = document.createElement("div");
+  rowAsp1.className =
+    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params3";
+  const labAsp = document.createElement("label");
+  labAsp.className = "scene-minimax-fld";
+  labAsp.innerHTML = "<span class=\"hw-lbl\">aspect_ratio</span>";
+  const selAsp = mkSelect("mmx-img-aspect", [
+    ["", "（默认 1:1）"],
+    ["1:1", "1:1"],
+    ["16:9", "16:9"],
+    ["4:3", "4:3"],
+    ["3:2", "3:2"],
+    ["2:3", "2:3"],
+    ["3:4", "3:4"],
+    ["9:16", "9:16"],
+    ["21:9", "21:9（仅 image-01）"],
+  ]);
+  labAsp.appendChild(selAsp);
+  rowAsp1.appendChild(labAsp);
+
+  const labWh = document.createElement("label");
+  labWh.className = "scene-minimax-fld scene-minimax-fld--wh";
+  labWh.innerHTML =
+    "<span class=\"hw-lbl\" title=\"需同时填，且为 8 的倍数；与 aspect_ratio 同时设时以后者为准\">宽×高（image-01）</span>";
+  const whInner = document.createElement("div");
+  whInner.className = "scene-minimax-wh";
+  const wInp = document.createElement("input");
+  wInp.type = "number";
+  wInp.className = "mmx-img-width";
+  wInp.min = "512";
+  wInp.max = "2048";
+  wInp.step = "8";
+  wInp.placeholder = "宽";
+  const hInp = document.createElement("input");
+  hInp.type = "number";
+  hInp.className = "mmx-img-height";
+  hInp.min = "512";
+  hInp.max = "2048";
+  hInp.step = "8";
+  hInp.placeholder = "高";
+  whInner.appendChild(wInp);
+  whInner.appendChild(document.createTextNode("×"));
+  whInner.appendChild(hInp);
+  labWh.appendChild(whInner);
+  rowAsp1.appendChild(labWh);
+
+  const labRf = document.createElement("label");
+  labRf.className = "scene-minimax-fld";
+  labRf.innerHTML = "<span class=\"hw-lbl\">response_format</span>";
+  const selRf = mkSelect("mmx-img-response", [
+    ["url", "url"],
+    ["base64", "base64"],
+  ]);
+  labRf.appendChild(selRf);
+  rowAsp1.appendChild(labRf);
+  fsImg.appendChild(rowAsp1);
+
+  const rowAsp2 = document.createElement("div");
+  rowAsp2.className =
+    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params2";
+  const labN = document.createElement("label");
+  labN.className = "scene-minimax-fld";
+  labN.innerHTML = "<span class=\"hw-lbl\">n（1–9）</span>";
+  const nInp = document.createElement("input");
+  nInp.type = "number";
+  nInp.className = "mmx-img-n";
+  nInp.min = "1";
+  nInp.max = "9";
+  nInp.value = "1";
+  labN.appendChild(nInp);
+  rowAsp2.appendChild(labN);
+
+  const labSeed = document.createElement("label");
+  labSeed.className = "scene-minimax-fld";
+  labSeed.innerHTML = "<span class=\"hw-lbl\">seed（可选）</span>";
+  const seedInp = document.createElement("input");
+  seedInp.type = "text";
+  seedInp.className = "mmx-img-seed";
+  seedInp.placeholder = "留空则随机";
+  labSeed.appendChild(seedInp);
+  rowAsp2.appendChild(labSeed);
+  fsImg.appendChild(rowAsp2);
+
+  const rowChk = document.createElement("div");
+  rowChk.className = "scene-minimax-chk-row";
+  const chkPO = document.createElement("label");
+  chkPO.className = "hw-fld hw-inline";
+  chkPO.innerHTML =
+    "<input type=\"checkbox\" class=\"mmx-img-prompt-opt\" /> prompt_optimizer";
+  const chkWm = document.createElement("label");
+  chkWm.className = "hw-fld hw-inline";
+  chkWm.innerHTML =
+    "<input type=\"checkbox\" class=\"mmx-img-water\" /> aigc_watermark";
+  rowChk.appendChild(chkPO);
+  rowChk.appendChild(chkWm);
+  fsImg.appendChild(rowChk);
+
+  const rowSt = document.createElement("div");
+  rowSt.className = "scene-minimax-ctrl-row scene-minimax-style-row";
+  rowSt.innerHTML =
+    "<span class=\"hw-lbl\">画风 style（仅 image-01-live）</span>";
+  const labSty = document.createElement("label");
+  labSty.className = "scene-minimax-fld";
+  labSty.innerHTML = "<span class=\"hw-lbl-sub\">style_type</span>";
+  const styInp = document.createElement("input");
+  styInp.type = "text";
+  styInp.className = "mmx-img-style-type";
+  styInp.spellcheck = false;
+  styInp.placeholder = "自定义画风，留空不指定（示例见下拉里）";
+  const styListId = `mmx-img-style-type-hint-${sceneIdx}`;
+  styInp.setAttribute("list", styListId);
+  const styDatalist = document.createElement("datalist");
+  styDatalist.id = styListId;
+  for (const t of ["漫画", "元气", "中世纪", "水彩"]) {
+    const o = document.createElement("option");
+    o.value = t;
+    styDatalist.appendChild(o);
+  }
+  labSty.appendChild(styInp);
+  labSty.appendChild(styDatalist);
+  rowSt.appendChild(labSty);
+  const labSw = document.createElement("label");
+  labSw.className = "scene-minimax-fld";
+  labSw.innerHTML = "<span class=\"hw-lbl-sub\">style_weight（0–1]</span>";
+  const swInp = document.createElement("input");
+  swInp.type = "number";
+  swInp.className = "mmx-img-style-weight";
+  swInp.step = "0.05";
+  swInp.min = "0.01";
+  swInp.max = "1";
+  swInp.placeholder = "默认 0.8";
+  labSw.appendChild(swInp);
+  rowSt.appendChild(labSw);
+  fsImg.appendChild(rowSt);
+
+  const btnImg = document.createElement("button");
+  btnImg.type = "button";
+  btnImg.className = "btn-mini mmx-btn-image btn-minimax-gen";
+  btnImg.textContent = "生成并保存图片";
+  fsImg.appendChild(btnImg);
+  const statusImg = document.createElement("pre");
+  statusImg.className = "mmx-status-img scene-minimax-status";
+  statusImg.textContent = "";
+  statusImg.hidden = true;
+  fsImg.appendChild(statusImg);
+  det.appendChild(fsImg);
+
+  const fsVid = document.createElement("fieldset");
+  fsVid.className = "hw-fs scene-minimax-fs scene-minimax-fs--video";
+  const legVid = document.createElement("legend");
+  legVid.textContent = "文生视频";
+  fsVid.appendChild(legVid);
+
+  const rowVm = document.createElement("div");
+  rowVm.className = "scene-minimax-ctrl-row";
+  const labVm = document.createElement("label");
+  labVm.className = "scene-minimax-fld scene-minimax-fld--grow";
+  labVm.innerHTML = "<span class=\"hw-lbl\">model</span>";
+  const selVidModel = mkSelect("mmx-vid-model", [
+    ["MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3"],
+    ["MiniMax-Hailuo-02", "MiniMax-Hailuo-02"],
+    ["T2V-01-Director", "T2V-01-Director"],
+    ["T2V-01", "T2V-01"],
+  ]);
+  labVm.appendChild(selVidModel);
+  rowVm.appendChild(labVm);
+  fsVid.appendChild(rowVm);
+
+  const labVp = document.createElement("label");
+  labVp.className = "scene-minimax-fld scene-minimax-fld--block";
+  labVp.innerHTML = "<span class=\"hw-lbl\">prompt（≤2000 字，支持 [运镜] 指令）</span>";
+  const taVid = document.createElement("textarea");
+  taVid.className = "mmx-vid-prompt scene-minimax-prompt";
+  taVid.rows = 3;
+  taVid.placeholder = "视频描述…";
+  labVp.appendChild(taVid);
+  fsVid.appendChild(labVp);
+
+  const rowV1 = document.createElement("div");
+  rowV1.className =
+    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params2";
+  const labDur = document.createElement("label");
+  labDur.className = "scene-minimax-fld";
+  labDur.innerHTML = "<span class=\"hw-lbl\">duration（秒）</span>";
+  const durInp = document.createElement("input");
+  durInp.type = "number";
+  durInp.className = "mmx-vid-duration";
+  durInp.min = "1";
+  durInp.max = "60";
+  durInp.value = "6";
+  labDur.appendChild(durInp);
+  rowV1.appendChild(labDur);
+  const labRes = document.createElement("label");
+  labRes.className = "scene-minimax-fld";
+  labRes.innerHTML = "<span class=\"hw-lbl\">resolution</span>";
+  const selRes = mkSelect("mmx-vid-resolution", [
+    ["768P", "768P"],
+    ["1080P", "1080P"],
+    ["720P", "720P"],
+  ]);
+  labRes.appendChild(selRes);
+  rowV1.appendChild(labRes);
+  fsVid.appendChild(rowV1);
+
+  const rowVcb = document.createElement("div");
+  rowVcb.className =
+    "scene-minimax-ctrl-row scene-minimax-ctrl-row--full";
+  const labCb = document.createElement("label");
+  labCb.className = "scene-minimax-fld scene-minimax-fld--block";
+  labCb.innerHTML =
+    "<span class=\"hw-lbl\">callback_url（可选）</span>";
+  const cbInp = document.createElement("input");
+  cbInp.type = "text";
+  cbInp.className = "mmx-vid-callback";
+  cbInp.placeholder = "留空";
+  cbInp.spellcheck = false;
+  labCb.appendChild(cbInp);
+  rowVcb.appendChild(labCb);
+  fsVid.appendChild(rowVcb);
+
+  const rowVchk = document.createElement("div");
+  rowVchk.className = "scene-minimax-chk-row";
+  const chkVpo = document.createElement("label");
+  chkVpo.className = "hw-fld hw-inline";
+  chkVpo.innerHTML =
+    "<input type=\"checkbox\" class=\"mmx-vid-prompt-opt\" checked /> prompt_optimizer";
+  const chkVfast = document.createElement("label");
+  chkVfast.className = "hw-fld hw-inline";
+  chkVfast.innerHTML =
+    "<input type=\"checkbox\" class=\"mmx-vid-fast\" /> fast_pretreatment（2.3 / 02）";
+  const chkVwm = document.createElement("label");
+  chkVwm.className = "hw-fld hw-inline";
+  chkVwm.innerHTML =
+    "<input type=\"checkbox\" class=\"mmx-vid-water\" /> aigc_watermark";
+  rowVchk.appendChild(chkVpo);
+  rowVchk.appendChild(chkVfast);
+  rowVchk.appendChild(chkVwm);
+  fsVid.appendChild(rowVchk);
+
+  const btnVid = document.createElement("button");
+  btnVid.type = "button";
+  btnVid.className = "btn-mini mmx-btn-video btn-minimax-gen";
+  btnVid.textContent = "生成并保存视频（异步轮询，可能数分钟）";
+  fsVid.appendChild(btnVid);
+  const statusVid = document.createElement("pre");
+  statusVid.className = "mmx-status-vid scene-minimax-status";
+  statusVid.textContent = "";
+  statusVid.hidden = true;
+  fsVid.appendChild(statusVid);
+  det.appendChild(fsVid);
+
+  const setMmxPre = (pre, msg) => {
+    const s = msg == null ? "" : String(msg);
+    pre.textContent = s;
+    pre.hidden = !s.trim();
+  };
+  const setBusy = (on) => {
+    btnImg.disabled = on;
+    btnVid.disabled = on;
+  };
+
+  const MMV_INVALID = "scene-minimax-fld--invalid";
+  const clearMmxFieldErrors = () => {
+    det.querySelectorAll(`.${MMV_INVALID}`).forEach((el) => {
+      el.classList.remove(MMV_INVALID);
+    });
+    hint.classList.remove("scene-minimax-gen-hint--invalid");
+    hintErr.hidden = true;
+    hintErr.textContent = "";
+    [labPrompt, labVp, labM, labVm].forEach((el) => {
+      if (el) el.removeAttribute("title");
+    });
+  };
+  const markFieldInvalid = (fieldLabel, opts = {}) => {
+    if (!fieldLabel) return;
+    fieldLabel.classList.add(MMV_INVALID);
+    const { title, focusEl } = opts;
+    if (title) fieldLabel.title = title;
+    det.open = true;
+    fieldLabel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (focusEl && typeof focusEl.focus === "function") {
+      try {
+        focusEl.focus({ preventScroll: true });
+      } catch (_) {
+        focusEl.focus();
+      }
+    }
+  };
+  const markHintInvalid = (msg) => {
+    hint.classList.add("scene-minimax-gen-hint--invalid");
+    hintErr.textContent = msg;
+    hintErr.hidden = !msg;
+    det.open = true;
+    hint.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  taImg.addEventListener("input", () => {
+    labPrompt.classList.remove(MMV_INVALID);
+    labPrompt.removeAttribute("title");
+  });
+  selImgModel.addEventListener("change", () => {
+    labM.classList.remove(MMV_INVALID);
+    labM.removeAttribute("title");
+  });
+  taVid.addEventListener("input", () => {
+    labVp.classList.remove(MMV_INVALID);
+    labVp.removeAttribute("title");
+  });
+  selVidModel.addEventListener("change", () => {
+    labVm.classList.remove(MMV_INVALID);
+    labVm.removeAttribute("title");
+  });
+
+  btnImg.addEventListener("click", async () => {
+    clearMmxFieldErrors();
+    const tp = String(currentPath || "").trim();
+    if (!tp) {
+      markHintInvalid("请先在侧栏加载模版后再生成。");
+      return;
+    }
+    if (!Number.isFinite(sceneIdx) || sceneIdx < 0) {
+      markHintInvalid("分镜索引异常，请刷新页面后重试。");
+      return;
+    }
+    const prompt = (taImg.value || "").trim();
+    if (!prompt) {
+      markFieldInvalid(labPrompt, {
+        title: "请填写画面描述",
+        focusEl: taImg,
+      });
+      return;
+    }
+    if (prompt.length > 1500) {
+      markFieldInvalid(labPrompt, {
+        title: `当前 ${prompt.length} 字，上限 1500`,
+        focusEl: taImg,
+      });
+      return;
+    }
+    const imgModel = String(selImgModel.value || "").trim();
+    if (!imgModel) {
+      markFieldInvalid(labM, { title: "请选择 model", focusEl: selImgModel });
+      return;
+    }
+    const body = {
+      template_path: tp,
+      scene_index: sceneIdx,
+      keyword: minimaxKeywordStemFromPrompt(prompt),
+      model: imgModel,
+      prompt,
+      response_format: selRf.value,
+      n: Math.max(1, Math.min(9, parseInt(nInp.value, 10) || 1)),
+      prompt_optimizer: !!chkPO.querySelector("input").checked,
+      aigc_watermark: !!chkWm.querySelector("input").checked,
+    };
+    const ar = (selAsp.value || "").trim();
+    if (ar) body.aspect_ratio = ar;
+    const w = parseInt(wInp.value, 10);
+    const h = parseInt(hInp.value, 10);
+    if (!Number.isNaN(w) && !Number.isNaN(h) && w > 0 && h > 0) {
+      body.width = w;
+      body.height = h;
+    }
+    const sd = (seedInp.value || "").trim();
+    if (sd !== "") {
+      const s = parseInt(sd, 10);
+      if (!Number.isNaN(s)) body.seed = s;
+    }
+    const st = (styInp.value || "").trim();
+    if (st) {
+      body.style_type = st;
+      const sw = parseFloat(swInp.value);
+      if (!Number.isNaN(sw)) body.style_weight = sw;
+    }
+    if (
+      !(await showSiteConfirm(
+        "确定调用 MiniMax 文生图并写入当前模版的 material 目录吗？将按平台规则计费。",
+        { title: "确认文生图" }
+      ))
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMmxPre(statusImg, "文生图请求中…");
+    try {
+      const r = await api("/api/minimax/image-generate", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setMmxPre(
+        statusImg,
+        `已写入目录：${r.dir}\n` + (r.saved || []).join("\n")
+      );
+      clearMmxFieldErrors();
+    } catch (e) {
+      setMmxPre(statusImg, "");
+      alert(e.message || e);
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  btnVid.addEventListener("click", async () => {
+    clearMmxFieldErrors();
+    const tp = String(currentPath || "").trim();
+    if (!tp) {
+      markHintInvalid("请先在侧栏加载模版后再生成。");
+      return;
+    }
+    if (!Number.isFinite(sceneIdx) || sceneIdx < 0) {
+      markHintInvalid("分镜索引异常，请刷新页面后重试。");
+      return;
+    }
+    const prompt = (taVid.value || "").trim();
+    if (!prompt) {
+      markFieldInvalid(labVp, {
+        title: "请填写视频描述",
+        focusEl: taVid,
+      });
+      return;
+    }
+    if (prompt.length > 2000) {
+      markFieldInvalid(labVp, {
+        title: `当前 ${prompt.length} 字，上限 2000`,
+        focusEl: taVid,
+      });
+      return;
+    }
+    const rawDur = parseInt(durInp.value, 10);
+    const duration =
+      Number.isFinite(rawDur) && rawDur >= 1 ? Math.min(60, rawDur) : 6;
+    const model = String(selVidModel.value || "").trim();
+    if (!model) {
+      markFieldInvalid(labVm, { title: "请选择 model", focusEl: selVidModel });
+      return;
+    }
+    const body = {
+      template_path: tp,
+      scene_index: sceneIdx,
+      keyword: minimaxKeywordStemFromPrompt(prompt),
+      model,
+      prompt,
+      duration,
+      prompt_optimizer: !!chkVpo.querySelector("input").checked,
+      fast_pretreatment: !!chkVfast.querySelector("input").checked,
+      aigc_watermark: !!chkVwm.querySelector("input").checked,
+    };
+    const resStr = (selRes.value || "").trim();
+    if (resStr) body.resolution = resStr;
+    const cb = (cbInp.value || "").trim();
+    if (cb) body.callback_url = cb;
+    if (
+      !(await showSiteConfirm(
+        "确定调用 MiniMax 文生视频并写入当前模版的 material 目录吗？将按平台规则计费，且任务可能耗时数分钟。",
+        { title: "确认文生视频" }
+      ))
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMmxPre(
+      statusVid,
+      "文生视频：已提交，正在轮询任务（请勿关闭页面）…"
+    );
+    try {
+      const r = await api("/api/minimax/video-generate", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setMmxPre(
+        statusVid,
+        `已写入目录：${r.dir}\n` + (r.saved || []).join("\n")
+      );
+      clearMmxFieldErrors();
+    } catch (e) {
+      setMmxPre(statusVid, "");
+      alert(e.message || e);
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  return det;
 }
 
 /**
@@ -8039,7 +8929,9 @@ function buildSceneRow(sc, i) {
   inpBgmPath.spellcheck = false;
   inpBgmPath.autocomplete = "off";
   applyStoredMaterialBaseIfEmpty(inpBgmBase);
-  if (bgmRaw && bgmRaw.path != null) {
+  if (bgmRaw && Object.prototype.hasOwnProperty.call(bgmRaw, "path") && bgmRaw.path == null) {
+    pathRowSetExplicitOff(pathRow, true);
+  } else if (bgmRaw && bgmRaw.path != null) {
     const full = String(bgmRaw.path).trim();
     const getBgmBase = () => trimMaterialSlashes(inpBgmBase.value || "");
     const { base, rel } = splitMediaPathForForm(full, getBgmBase);
@@ -8084,6 +8976,13 @@ function buildSceneRow(sc, i) {
     () => trimMaterialSlashes(inpBgmBase.value || ""),
     FSA_AUDIO_TYPES
   );
+  const btnBgmClear = document.createElement("button");
+  btnBgmClear.type = "button";
+  btnBgmClear.className = "btn-mini btn-path-row-clear";
+  btnBgmClear.setAttribute("data-path-row-clear", "");
+  btnBgmClear.title = "清除：本分镜不使用 BGM 素材（path 存 null，该镜为静音 bed，不回落全局曲）";
+  btnBgmClear.textContent = "清除";
+  pathRow.appendChild(btnBgmClear);
   fsPath.appendChild(labBgmPath);
   appendBgmModule(fsPath, "① 音频路径");
   const fsGain = document.createElement("fieldset");
@@ -8217,9 +9116,20 @@ function buildSceneRow(sc, i) {
       if (!bridgeKeySet.has(k)) bridgeExtraObj[k] = bridgeObj[k];
     });
   }
-  const bridgeVideo = bridgeObj
-    ? String(bridgeObj.video != null ? bridgeObj.video : bridgeObj.path || "").trim()
-    : "";
+  const bridgeVideo = (() => {
+    if (!bridgeObj) return "";
+    if (
+      Object.prototype.hasOwnProperty.call(bridgeObj, "video") &&
+      bridgeObj.video == null
+    ) {
+      return "";
+    }
+    const v = bridgeObj.video;
+    if (v != null && String(v).trim()) return String(v).trim();
+    const p = bridgeObj.path;
+    if (p != null && String(p).trim()) return String(p).trim();
+    return "";
+  })();
   const bridgeSubtitle = bridgeObj ? String(bridgeObj.subtitle || "").trim() : "";
   const bridgeText = bridgeObj ? String(bridgeObj.text || "").trim() : "";
   const bridgeUseVideoAudio = !(bridgeObj && bridgeObj.use_video_audio === false);
@@ -8310,6 +9220,21 @@ function buildSceneRow(sc, i) {
   bridgePathRow.appendChild(bridgeVideoInp);
   bridgePathRow.appendChild(bridgeBrowseBtn);
   bridgePathRow.appendChild(bridgePicker);
+  const bridgePathClear = document.createElement("button");
+  bridgePathClear.type = "button";
+  bridgePathClear.className = "btn-mini btn-path-row-clear";
+  bridgePathClear.setAttribute("data-path-row-clear", "");
+  bridgePathClear.title =
+    "清除：不写过渡视频（video 存 null，不渲染 bridge 画面）";
+  bridgePathClear.textContent = "清除";
+  bridgePathRow.appendChild(bridgePathClear);
+  if (
+    bridgeObj &&
+    Object.prototype.hasOwnProperty.call(bridgeObj, "video") &&
+    bridgeObj.video == null
+  ) {
+    pathRowSetExplicitOff(bridgePathRow, true);
+  }
   bridgePathLbl.appendChild(bridgePathRow);
   const bridgePathSub = document.createElement("span");
   bridgePathSub.className = "hw-lbl-sub scene-bgm-path-sub";
@@ -8556,6 +9481,7 @@ function buildSceneRow(sc, i) {
   wireOpenDetailsLinks(det);
   row.appendChild(head);
   row.appendChild(textWrap);
+  row.appendChild(buildSceneMinimaxGenPanel(sc, i));
   row.appendChild(row3);
   row.appendChild(detBgm);
   row.appendChild(det);
@@ -8604,6 +9530,7 @@ function attachSceneRowTextareaAutoGrow(row) {
   const taBrSubtitle = row.querySelector("textarea.scene-bridge-subtitle");
   const taBrText = row.querySelector("textarea.scene-bridge-text");
   const det = row.querySelector("details.scene-bridge");
+  const detMmx = row.querySelector("details.scene-minimax-gen");
   if (ta) {
     wireTextareaAutoGrow(ta, {
       minHeightPx: 96,
@@ -8611,6 +9538,7 @@ function attachSceneRowTextareaAutoGrow(row) {
       onAfterLayout: () => syncSceneTextHotwordHighlight(ta),
     });
     requestAnimationFrame(() => syncSceneTextHotwordHighlight(ta));
+    ta.addEventListener("input", scheduleUpdateTemplateStrippedTextStats);
   }
   [taBrExtra, taBrSubtitle, taBrText].forEach((taBr) => {
     if (!taBr) return;
@@ -8618,6 +9546,13 @@ function attachSceneRowTextareaAutoGrow(row) {
       minHeightPx: 120,
       maxHeightPx: Math.max(400, Math.floor(window.innerHeight * 0.55)),
       rootDetails: det || undefined,
+    });
+  });
+  row.querySelectorAll("textarea.scene-minimax-prompt").forEach((el) => {
+    wireTextareaAutoGrow(el, {
+      minHeightPx: 72,
+      maxHeightPx: Math.max(320, Math.floor(window.innerHeight * 0.42)),
+      rootDetails: detMmx || undefined,
     });
   });
 }
@@ -8632,6 +9567,7 @@ function renderSingleSceneEditor() {
     fillSceneTitleFormFromCfg();
     fillHooksDefaultsFormFromCfg();
     fillBackgroundFormFromCfg();
+    updateTemplateStrippedTextStats();
     return;
   }
   if (selectedSceneIdx < 0 || selectedSceneIdx >= cfg.scenes.length) {
@@ -8646,6 +9582,7 @@ function renderSingleSceneEditor() {
   fillSceneTitleFormFromCfg();
   fillHooksDefaultsFormFromCfg();
   fillBackgroundFormFromCfg();
+  updateTemplateStrippedTextStats();
 }
 
 function populateSceneSelect() {
@@ -8838,6 +9775,7 @@ async function loadTemplate() {
   syncPreviewFromCfg();
   rememberTemplatePath(currentPath);
   rememberSceneIdx(currentPath, selectedSceneIdx);
+  updateTemplateStrippedTextStats();
 }
 
 /**
@@ -8875,6 +9813,7 @@ async function persistTemplate(opts = {}) {
   });
   populateSceneSelect();
   syncPreviewFromCfg();
+  updateTemplateStrippedTextStats();
   if (!silent) {
     alert("已保存：" + currentPath);
   }
@@ -8904,6 +9843,7 @@ function init() {
   wireCardPanelCollapses();
   wireStaticDetailsOpenPersistence();
   wireOpenDetailsLinks();
+  wirePathRowClearAndExplicitOff();
   installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
   const voiceSel = $("cfgMinimaxVoiceSelect");

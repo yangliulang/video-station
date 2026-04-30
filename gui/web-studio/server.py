@@ -10,11 +10,17 @@ Web Studio — 阶段 A：本地 Web 控制台，读写 scene 下 JSON5、触发
 from __future__ import annotations
 
 import argparse
+import base64
 import difflib
 import hashlib
 import json
 import os
+import random
 import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime
 import shlex
 import shutil
@@ -520,9 +526,13 @@ def list_templates() -> dict[str, list[dict[str, str]]]:
         return {"templates": []}
     out: list[dict[str, str]] = []
     for p in sorted(scene.glob("*.json5")):
+        if p.name.startswith("."):
+            continue
         rel = p.relative_to(VIDEO_WORK).as_posix()
         out.append({"path": rel, "name": p.name})
     for p in sorted(scene.glob("*.json")):
+        if p.name.startswith("."):
+            continue
         rel = p.relative_to(VIDEO_WORK).as_posix()
         out.append({"path": rel, "name": p.name})
     # 去重（理论上 json/json5 不同扩展名不会同名冲突）
@@ -583,6 +593,511 @@ def _minimax_env_voice_entries() -> list[dict[str, str]]:
 @app.get("/api/minimax/voice-ids")
 def minimax_voice_ids() -> dict[str, Any]:
     return {"voices": _minimax_env_voice_entries()}
+
+
+def _minimax_env_file_path() -> Path:
+    custom = os.environ.get("MINIMAX_ENV_FILE", "").strip()
+    if custom:
+        p = Path(custom).expanduser()
+        if not p.is_absolute():
+            p = (VIDEO_WORK / p).resolve()
+        return p
+    return (VIDEO_WORK / "account" / "minimax.env").resolve()
+
+
+def _read_minimax_env_value(key: str) -> str | None:
+    path = _minimax_env_file_path()
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, val = line.partition("=")
+        if k.strip() != key:
+            continue
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
+            val = val[1:-1]
+        return val if val else None
+    return None
+
+
+def _require_minimax_api_key() -> str:
+    k = _read_minimax_env_value("MINIMAX_API_KEY")
+    if not k or not str(k).strip():
+        raise HTTPException(
+            status_code=500,
+            detail="未配置 MiniMax API：请在 account/minimax.env 中设置 MINIMAX_API_KEY",
+        )
+    return str(k).strip()
+
+
+def _minimax_api_base() -> str:
+    raw = os.environ.get("MINIMAX_API_BASE", "").strip()
+    if raw:
+        return raw.rstrip("/")
+    return "https://api.minimaxi.com"
+
+
+def _minimax_ssl_verify_enabled() -> bool:
+    """是否校验对等证书。可在公司代理/自签链环境下关闭（仅限可信网络）。"""
+    for src in (
+        os.environ.get("MINIMAX_SSL_VERIFY"),
+        _read_minimax_env_value("MINIMAX_SSL_VERIFY"),
+    ):
+        if src is None:
+            continue
+        s = str(src).strip().lower()
+        if s in ("0", "false", "no", "off"):
+            return False
+        if s in ("1", "true", "yes", "on"):
+            return True
+    return True
+
+
+def _minimax_ssl_cafile() -> str | None:
+    """返回首个存在的 PEM 路径；任一候选非空但都无效时抛错。"""
+    raw_list: list[str] = []
+    v = os.environ.get("MINIMAX_SSL_CAFILE", "").strip()
+    if v:
+        raw_list.append(v)
+    v = os.environ.get("SSL_CERT_FILE", "").strip()
+    if v:
+        raw_list.append(v)
+    ev = _read_minimax_env_value("MINIMAX_SSL_CAFILE")
+    if ev and str(ev).strip():
+        s = str(ev).strip()
+        if s not in raw_list:
+            raw_list.append(s)
+
+    tried: list[str] = []
+    for raw in raw_list:
+        p = Path(raw).expanduser()
+        if not p.is_absolute():
+            p = (VIDEO_WORK / p).resolve()
+        else:
+            p = p.resolve()
+        tried.append(str(p))
+        if p.is_file():
+            return str(p)
+    if raw_list:
+        raise HTTPException(
+            status_code=500,
+            detail="MINIMAX_SSL_CAFILE / SSL_CERT_FILE 均不是有效文件，已尝试："
+            + "; ".join(tried),
+        )
+    return None
+
+
+def _minimax_ssl_context() -> ssl.SSLContext | None:
+    """
+    供 urllib 访问 MiniMax 及下载返回图片 URL 时使用。
+    - 默认 None：与系统默认校验一致。
+    - MINIMAX_SSL_VERIFY=0：关闭校验（易遭中间人攻击，仅用于解决本机证书链问题）。
+    - MINIMAX_SSL_CAFILE：信任自定义根证书（推荐替代关闭校验）。
+    环境变量优先；未设置时读取 account/minimax.env 中同名项。
+    若已安装 certifi，在未指定 CA 文件且未关闭校验时优先使用其 CA 包（缓解部分环境根证书不全）。
+    """
+    if not _minimax_ssl_verify_enabled():
+        return ssl._create_unverified_context()
+    ca = _minimax_ssl_cafile()
+    if ca:
+        ctx = ssl.create_default_context(cafile=ca)
+        return ctx
+    try:
+        import certifi
+
+        bundle = certifi.where()
+        if bundle and Path(bundle).is_file():
+            return ssl.create_default_context(cafile=bundle)
+    except ImportError:
+        pass
+    return None
+
+
+def _ssl_failure_hint(exc_reason: object) -> str:
+    msg = str(exc_reason).lower()
+    if "certificate" not in msg and "ssl" not in msg:
+        return ""
+    return (
+        " 可在 account/minimax.env 设置 MINIMAX_SSL_VERIFY=0（仅可信网络）"
+        " 或 MINIMAX_SSL_CAFILE=公司根证书.pem；也可安装 certifi（pip install certifi）后重启服务。"
+    )
+
+
+def _http_json(
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    body: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    if params:
+        url = url + "?" + urllib.parse.urlencode(params)
+    data_bytes: bytes | None = None
+    hdrs = dict(headers)
+    if body is not None:
+        data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
+    ctx = _minimax_ssl_context()
+    try:
+        open_kw: dict[str, Any] = {"timeout": timeout}
+        if ctx is not None:
+            open_kw["context"] = ctx
+        with urllib.request.urlopen(req, **open_kw) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise HTTPException(
+            status_code=502,
+            detail=f"MiniMax HTTP {e.code}: {err_body[:1200]}",
+        ) from e
+    except urllib.error.URLError as e:
+        hint = _ssl_failure_hint(e.reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"MiniMax 网络错误: {e.reason}.{hint}",
+        ) from e
+
+
+def _minimax_raise_if_error(resp: dict[str, Any], prefix: str = "MiniMax") -> None:
+    br = resp.get("base_resp")
+    if isinstance(br, dict):
+        code = br.get("status_code")
+        if code is not None and int(code) != 0:
+            msg = str(br.get("status_msg", "") or "")
+            raise HTTPException(
+                status_code=400,
+                detail=f"{prefix}: {code} {msg}".strip(),
+            )
+
+
+def _download_url_bytes(url: str, timeout: float = 300.0) -> bytes:
+    u = url.strip()
+    if not u.startswith("http"):
+        u = "https://" + u.lstrip("/")
+    req = urllib.request.Request(u, method="GET")
+    ctx = _minimax_ssl_context()
+    try:
+        open_kw: dict[str, Any] = {"timeout": timeout}
+        if ctx is not None:
+            open_kw["context"] = ctx
+        with urllib.request.urlopen(req, **open_kw) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"下载素材失败 HTTP {e.code}",
+        ) from e
+    except urllib.error.URLError as e:
+        hint = _ssl_failure_hint(e.reason)
+        raise HTTPException(status_code=502, detail=f"下载素材失败: {e.reason}.{hint}") from e
+
+
+def _safe_asset_keyword(name: str) -> str:
+    s = str(name or "").strip()
+    if not s:
+        raise HTTPException(status_code=400, detail="关键词（文件名）不能为空")
+    s = re.sub(r"[^\w\u4e00-\u9fff\-]+", "_", s, flags=re.UNICODE)
+    s = s.strip("._-")
+    if not s:
+        s = "asset"
+    return s[:100]
+
+
+def _minimax_save_stem_from_prompt(prompt: str, max_chars: int = 10) -> str:
+    """保存文件名：在 prompt 开头最多 max_chars 个字符范围内随机取一段连续子串，再安全化。"""
+    s = (prompt or "").strip().replace("\n", " ").replace("\r", "")
+    if not s:
+        return "asset"
+    prefix = s[:max_chars]
+    if not prefix.strip():
+        return "asset"
+    n = len(prefix)
+    ell = random.randint(1, n)
+    start = random.randint(0, n - ell)
+    chunk = prefix[start : start + ell].strip()
+    if not chunk:
+        head = prefix.strip()
+        chunk = head[:1] if head else ""
+    if not chunk:
+        return "asset"
+    return _safe_asset_keyword(chunk)
+
+
+def _scene_material_dir(template_relpath: str, scene_index: int) -> Path:
+    rel = template_relpath.strip().replace("\\", "/")
+    if not rel or ".." in rel.split("/") or rel.startswith("/"):
+        raise HTTPException(status_code=400, detail="非法模版路径")
+    stem = Path(rel).stem
+    if not stem:
+        raise HTTPException(status_code=400, detail="无效的模版名")
+    d = (VIDEO_WORK / "material" / stem / f"scene_{scene_index + 1}").resolve()
+    root = VIDEO_WORK.resolve()
+    if not _within_dir(d, root):
+        raise HTTPException(status_code=400, detail="素材目录越界")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _unique_dest(dir_path: Path, base: str, ext: str) -> Path:
+    ext = ext if ext.startswith(".") else f".{ext}"
+    candidate = dir_path / f"{base}{ext}"
+    if not candidate.exists():
+        return candidate
+    for n in range(2, 10000):
+        alt = dir_path / f"{base}_{n}{ext}"
+        if not alt.exists():
+            return alt
+    raise HTTPException(status_code=500, detail="无法生成唯一文件名")
+
+
+def _minimax_poll_video_until_file(api_key: str, base: str, task_id: str) -> str:
+    headers = {"Authorization": f"Bearer {api_key}"}
+    deadline = time.monotonic() + float(
+        os.environ.get("MINIMAX_VIDEO_POLL_MAX_SEC", "600")
+    )
+    interval = float(os.environ.get("MINIMAX_VIDEO_POLL_INTERVAL", "8"))
+    while time.monotonic() < deadline:
+        r = _http_json(
+            "GET",
+            f"{base}/v1/query/video_generation",
+            headers=headers,
+            params={"task_id": str(task_id)},
+            timeout=90.0,
+        )
+        _minimax_raise_if_error(r, "MiniMax 查询任务")
+        st = str(r.get("status", "")).strip()
+        if st in ("Success", "success"):
+            fid = r.get("file_id")
+            if fid is None:
+                raise HTTPException(status_code=502, detail="MiniMax 成功但未返回 file_id")
+            return str(fid)
+        if st in ("Fail", "failed", "Failed"):
+            br = r.get("base_resp") if isinstance(r.get("base_resp"), dict) else {}
+            msg = str(br.get("status_msg", "") or r.get("error_message", "") or "视频生成失败")
+            raise HTTPException(status_code=400, detail=msg)
+        time.sleep(max(3.0, interval))
+    raise HTTPException(status_code=504, detail="视频生成超时，请稍后到 MiniMax 控制台查看任务状态")
+
+
+class MinimaxImageGenReq(BaseModel):
+    template_path: str = Field(description="相对 video-work 的模版路径，如 scene/foo.json5")
+    scene_index: int = Field(ge=0)
+    keyword: str | None = None
+    model: str = "image-01"
+    prompt: str = Field(min_length=1, max_length=1500)
+    aspect_ratio: str | None = None
+    width: int | None = Field(default=None, ge=512, le=2048)
+    height: int | None = Field(default=None, ge=512, le=2048)
+    response_format: str = "url"
+    n: int = Field(default=1, ge=1, le=9)
+    seed: int | None = None
+    prompt_optimizer: bool = False
+    aigc_watermark: bool = False
+    style_type: str | None = None
+    style_weight: float | None = Field(default=None, gt=0, le=1)
+
+    @field_validator("keyword", mode="before")
+    @classmethod
+    def _norm_image_keyword(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        if not s:
+            return None
+        return s[:200]
+
+
+class MinimaxVideoGenReq(BaseModel):
+    template_path: str
+    scene_index: int = Field(ge=0)
+    keyword: str | None = None
+    model: str
+    prompt: str = Field(min_length=1, max_length=2000)
+    prompt_optimizer: bool = True
+    fast_pretreatment: bool = False
+    duration: int = Field(default=6, ge=1, le=60)
+    resolution: str | None = None
+    callback_url: str | None = None
+    aigc_watermark: bool = False
+
+    @field_validator("keyword", mode="before")
+    @classmethod
+    def _norm_video_keyword(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        if not s:
+            return None
+        return s[:200]
+
+    @field_validator("template_path", mode="before")
+    @classmethod
+    def _strip_template_path(cls, v: object) -> str:
+        return str(v or "").strip()
+
+    @field_validator("resolution", "callback_url", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        return s if s else None
+
+
+@app.post("/api/minimax/image-generate")
+@app.post("/api/minimax/image-generate/")
+def minimax_image_generate(body: MinimaxImageGenReq) -> dict[str, Any]:
+    key = _require_minimax_api_key()
+    base = _minimax_api_base()
+    h = {"Authorization": f"Bearer {key}"}
+    kw_in = (body.keyword or "").strip()
+    safe_kw = (
+        _safe_asset_keyword(kw_in)
+        if kw_in
+        else _minimax_save_stem_from_prompt(body.prompt)
+    )
+    out_dir = _scene_material_dir(body.template_path, body.scene_index)
+
+    payload: dict[str, Any] = {
+        "model": body.model,
+        "prompt": body.prompt,
+        "response_format": body.response_format,
+        "n": int(body.n),
+        "prompt_optimizer": bool(body.prompt_optimizer),
+        "aigc_watermark": bool(body.aigc_watermark),
+    }
+    ar = (body.aspect_ratio or "").strip()
+    if ar:
+        payload["aspect_ratio"] = ar
+    if body.model == "image-01" and body.width and body.height:
+        payload["width"] = int(body.width)
+        payload["height"] = int(body.height)
+    if body.seed is not None:
+        payload["seed"] = int(body.seed)
+
+    st = (body.style_type or "").strip()
+    if body.model == "image-01-live" and st:
+        sw = float(body.style_weight) if body.style_weight is not None else 0.8
+        payload["style"] = {"style_type": st, "style_weight": sw}
+
+    resp = _http_json(
+        "POST",
+        f"{base}/v1/image_generation",
+        headers=h,
+        body=payload,
+        timeout=180.0,
+    )
+    _minimax_raise_if_error(resp)
+    data = resp.get("data")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="MiniMax 文生图响应缺少 data")
+    urls = data.get("image_urls")
+    b64_list = data.get("image_base64")
+    saved_rels: list[str] = []
+    if isinstance(urls, list) and urls:
+        for idx, u in enumerate(urls):
+            if not u or not str(u).strip():
+                continue
+            suffix = "" if idx == 0 else f"_{idx + 1}"
+            fname_base = f"{safe_kw}{suffix}"
+            dest = _unique_dest(out_dir, fname_base, ".png")
+            binary = _download_url_bytes(str(u).strip())
+            dest.write_bytes(binary)
+            saved_rels.append(dest.relative_to(VIDEO_WORK.resolve()).as_posix())
+    elif isinstance(b64_list, list) and b64_list:
+        for idx, b64 in enumerate(b64_list):
+            if not b64:
+                continue
+            suffix = "" if idx == 0 else f"_{idx + 1}"
+            fname_base = f"{safe_kw}{suffix}"
+            dest = _unique_dest(out_dir, fname_base, ".png")
+            raw = base64.b64decode(
+                str(b64).split(",", 1)[-1], validate=False
+            )
+            dest.write_bytes(raw)
+            saved_rels.append(dest.relative_to(VIDEO_WORK.resolve()).as_posix())
+    else:
+        raise HTTPException(status_code=502, detail="MiniMax 未返回图片 URL 或 base64")
+
+    return {
+        "saved": saved_rels,
+        "dir": out_dir.relative_to(VIDEO_WORK.resolve()).as_posix(),
+    }
+
+
+@app.post("/api/minimax/video-generate")
+@app.post("/api/minimax/video-generate/")
+def minimax_video_generate(body: MinimaxVideoGenReq) -> dict[str, Any]:
+    key = _require_minimax_api_key()
+    base = _minimax_api_base()
+    h = {"Authorization": f"Bearer {key}"}
+    kw_in = (body.keyword or "").strip()
+    safe_kw = (
+        _safe_asset_keyword(kw_in)
+        if kw_in
+        else _minimax_save_stem_from_prompt(body.prompt)
+    )
+    out_dir = _scene_material_dir(body.template_path, body.scene_index)
+
+    payload: dict[str, Any] = {
+        "model": body.model,
+        "prompt": body.prompt,
+        "prompt_optimizer": bool(body.prompt_optimizer),
+        "fast_pretreatment": bool(body.fast_pretreatment),
+        "duration": int(body.duration),
+        "aigc_watermark": bool(body.aigc_watermark),
+    }
+    res = (body.resolution or "").strip()
+    if res:
+        payload["resolution"] = res
+    cb = (body.callback_url or "").strip()
+    if cb:
+        payload["callback_url"] = cb
+
+    create = _http_json(
+        "POST",
+        f"{base}/v1/video_generation",
+        headers=h,
+        body=payload,
+        timeout=120.0,
+    )
+    _minimax_raise_if_error(create, "MiniMax 视频任务")
+    task_id = create.get("task_id")
+    if not task_id:
+        raise HTTPException(status_code=502, detail="MiniMax 未返回 task_id")
+
+    file_id = _minimax_poll_video_until_file(key, base, str(task_id))
+    meta = _http_json(
+        "GET",
+        f"{base}/v1/files/retrieve",
+        headers=h,
+        params={"file_id": str(file_id)},
+        timeout=60.0,
+    )
+    _minimax_raise_if_error(meta, "MiniMax 取文件")
+    fo = meta.get("file")
+    if not isinstance(fo, dict):
+        raise HTTPException(status_code=502, detail="MiniMax 取文件响应异常")
+    download_url = str(fo.get("download_url", "") or "").strip()
+    if not download_url:
+        raise HTTPException(status_code=502, detail="MiniMax 未返回 download_url")
+    raw_name = str(fo.get("filename", "") or "video.mp4")
+    ext = Path(raw_name).suffix.lower() or ".mp4"
+    dest = _unique_dest(out_dir, safe_kw, ext)
+    dest.write_bytes(_download_url_bytes(download_url))
+    rel = dest.relative_to(VIDEO_WORK.resolve()).as_posix()
+    return {"saved": [rel], "dir": out_dir.relative_to(VIDEO_WORK.resolve()).as_posix()}
 
 
 @app.post("/api/infinitetalk/upload")

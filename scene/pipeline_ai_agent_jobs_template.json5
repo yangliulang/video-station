@@ -1,0 +1,212 @@
+{
+  "output_name": "2026-04-28/ai_agent_jobs/video.mp4",
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "minimax": {
+    "voice_id": "liaotian-style",
+    "model": "speech-2.8-hd",
+    "speed": 1.06,
+    "emotion": "calm",
+    "cache": {
+      "enabled": true,
+      "dir": "voice/_cache"
+    }
+  },
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 52,
+    "margin_v": 35,
+    "side_margin": 96,
+    "italic": false,
+    "strip_punctuation": true,
+    "min_display_units": 8,
+    "bridge_font_name": "PingFang SC",
+    "bridge_font_size": 36,
+    "bridge_margin_v": 40,
+    "bridge_italic": false,
+    "bridge_underline": true
+  },
+  "disclaimer": {
+    "enabled": true,
+    "text": "内容基于公开信息整理，仅供学习交流。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1
+  },
+  "scene_transition": {
+    "crossfade_seconds": 0,
+    "inter_scene_gap_seconds": 0.12
+  },
+  "render": {
+    "workers": 2,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    },
+    "audio_tracks": {
+      "enabled": true,
+      "sidecar_format": "wav",
+      "sidecar_scope": "narration_only",
+      "mux_multi_track": false,
+      "export_sidecars": true
+    }
+  },
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    "first_frame": true,
+    "last_frame": true,
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  "bgm": {
+    "enabled": true,
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.03,
+      "ratio": 8,
+      "attack_ms": 20,
+      "release_ms": 280,
+      "makeup": 1,
+      "knee": 2.828
+    },
+    "segment_crossfade_sec": 0
+  },
+  "background": {
+    "enabled": true,
+    "color": "#c9f722",
+    "media": "material/agent-ai.mp4",
+    "media_playback_speed": 1
+  },
+  "hotwords_defaults": {
+    "timing_mode": "spoken_text",
+    "layout": "bottom_stack_center",
+    "font_size": 46,
+    "uniform_font_size": 46,
+    "paper_slip": true,
+    "paper_fill_alpha": 0.2,
+    "paper_rotation_deg_max": 11,
+    "enter_preset": "paste",
+    "enter_duration_sec": 0.26,
+    "duration_sec": 0.82,
+    "bottom_stack_margin_px": 80,
+    "stack_gap_px": 12,
+    "stack_vertical_transition_sec": 0.48,
+    "media_fill_canvas": true,
+    "randomize_visual": true,
+    "random_font_size_min": 40,
+    "random_font_size_max": 54,
+    "emphasis_scale": 1.2,
+    "ink_color": "#c9f722",
+    "ink_progress": "karaoke",
+    "sfx_gain_db": 1,
+    "sfx_max_duration_sec": 0.2
+  },
+  "scene_title_defaults": {
+    "speak_before_body": true,
+    "hold_assets_until_body": true,
+    "pause_after_title_sec": 0.22,
+    "pause_before_body_extra_sec": 0.28,
+    "typewriter": true,
+    "typewriter_anim_fraction": 0.46,
+    "typewriter_step_sec": 0.085,
+    "typewriter_center": true,
+    "start": 0,
+    "end": 10,
+    "font_size": 68,
+    "font_color": "white",
+    "border_w": 2,
+    "box": true,
+    "sfx_typewriter_boost_db": 30,
+    "sfx": "click/mixkit-typewriter-soft-click-1125.wav",
+    "sfx_start_sec": 0,
+    "sfx_gain_db": -3
+  },
+  "scenes": [
+    {
+      "text": "今天聊个扎心的话题。和电脑打交道的工作，真的快被AI智能体搞没了？你看现在AI一天一个样，从会聊天到会写代码，从会做PPT到会分析数据。最吓人的是它进步速度一点没慢下来，三个月前只会胡说八道，三个月后已经能自己操作浏览器、自己写代码、完成完整工作流程了。那问题来了——我们这些天天对着电脑搬砖的人，还能干多久？今天聊三件事：第一，哪些工作最危险；第二，替代为啥来得这么快；第三，咱们该咋办，怎么让智能体给咱们打工，让自己变得更值钱。",
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "motion": "none",
+        "pause_before_sec": 0.2
+      },
+      "gap_after_sec": 0.18,
+      "hotwords": [
+        {
+          "subtitle_match": "扎心",
+          "text": "扎心",
+          "emphasis_scale": 1.2,
+          "ink_color": "#c9f722",
+          "ink_progress": "karaoke",
+          "sfx_gain_db": 1,
+          "sfx_max_duration_sec": 0.2
+        }
+      ]
+    },
+    {
+      "text": "先说说第一类高危人群，我觉得是\"规则明确、重复性高\"的岗位。最典型的就是基础数据处理，比如录入、核对、整理表格，这种工作AI智能体能24小时不吃不喝地干，还不出错，甚至还能自动发现错误、自动纠错。你想想，一个数据录入员一天能处理多少条？几百条？几千条？智能体一天能处理几十万条，而且不会眼花手滑。第二类是模板化内容生产，像简单的文案、初级的设计稿、标准化的报告，智能体现在写得比很多实习生都快，而且风格还能随时调。你看现在很多公司的周报月报、产品描述、甚至新闻通稿，都已经开始用AI辅助甚至直接生成了。第三类是单一技能型岗位，比如只会做某一种图表、只会用某一个软件、只会走固定流程的，这种最容易被\"打包替代\"。为什么呢？因为智能体最擅长的就是\"照章办事\"，你给它一个SOP，它能执行得比你还标准。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "text": "那这场替代为啥来得这么快？三个核心原因。第一个，AI智能体今年开始真正会\"用工具\"了，以前只会说，现在能操作软件、查数据库、发邮件、甚至自己写代码。它不再是聊天机器人，而是能动手干活的\"数字员工\"。第二个，成本断崖式下跌，以前请助理一个月几千块，现在智能体订阅几十块，7乘24小时在线，从不抱怨。老板心里那杆秤你说往哪边歪？第三个，进步速度是指数级的，三个月前还不会的，现在已经是标配了。你不会指望对手停下来等你吧？",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "但是，我说的都是\"基础\"岗位——只做执行、不动脑子、不问为什么的那种。真正混得好的人，知道\"点什么鼠标\"、\"为什么点\"、\"点完之后该干嘛\"。核心问题不是AI会不会替代你，而是你的工作有没有\"决策含量\"——面对不确定信息做判断、在多个选项中选最优、出错后快速调整的能力。如果你的工作不需要任何判断、不需要协调人、不需要对结果负责，那真的该紧张了。但如果你的工作涉及沟通协调、复杂决策、创造性解决问题，那你的护城河还挺深的。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "text": "那咱们该怎么应对？三个层面的建议。第一层，立刻去用。找到你领域里的AI工具，亲自上手试。很多人到现在还在\"听说AI很强\"，但自己连ChatGPT都没用过几次。最危险的是那种\"我知道AI很牛，但我懒得学\"的人。AI你用得越多它越厉害，你不用它就跟你没关系。你得知道它能干什么、不能干什么，这个认知差就是生死线。用得越多，你越知道怎么跟它配合，这本身就是能力积累。",
+      "gap_after_sec": 0.2
+    },
+    {
+      "text": "第二层，重新定义工作流。不是让AI替代你，而是让它成为\"第一助理\"。以前做市场分析报告，自己查资料、整理、写PPT，折腾两天。现在让智能体先初筛资料、搭好框架，你把精力留给关键分析和判断。同样一个活儿，以前产出一份，现在能产出三份，质量还更高。关键不是跟智能体比谁快，而是让它帮你把脏活累活干了，你往上走做更有价值的事。",
+      "gap_after_sec": 0.22
+    },
+    {
+      "text": "第三层，学会\"管理智能体\"。未来值钱的能力不是\"我会用某个软件\"，而是\"我能把多个智能体串起来干成一件大事\"。比如新项目，让A智能体调研市场，B写方案，C做设计，你负责把关方向、协调资源、最后拍板。这种\"智能体调度师\"才是稀缺资源。你得从\"执行者\"升级成\"指挥者\"。有了智能体，你相当于有个24小时不休息的团队，关键是你能不能当好Leader——会分解任务吗？会验收成果吗？会在AI跑偏时拉回来吗？这些管理能力，才是未来最值钱的。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "哪些技能现在就该补？第一是\"提问能力\"，也叫提示词工程。会提问的人挖出金矿，不会提问的挖出石头。学会把模糊需求拆成清晰指令，知道怎么给上下文、限定边界。比如直接说\"帮我写个方案\"，出来的东西很泛；但如果你说\"帮我写个针对25到35岁都市白领的健身APP推广方案，预算50万，周期3个月\"，出来的就精准很多。这活儿越用越值钱。第二是\"判断力\"，AI给的东西不一定对，涉及专业领域、实时信息时，你得快速甄别、纠偏、兜底。千万别有\"AI说的应该没问题吧\"的心态，该核实的必须核实，责任还在你身上。",
+      "gap_after_sec": 0.24
+    },
+    {
+      "text": "第三是\"跨界整合能力\"。未来吃香的不是单一技能满级的人，而是能把几个领域串起来的。懂营销又懂AI，能做AI驱动的增长策略；懂财务又懂编程，能做自动化的财务分析系统。这种\"T型人才\"智能体暂时替代不了，因为它缺乏真正的领域洞察和商业嗅觉。智能体很难跨界联想、很难产生\"A领域的思路解决B领域问题\"的灵光一闪。这种跨界洞察力，是你跟智能体拉开差距的关键。别把自己框在一个小领域里，多看看相邻领域。",
+      "gap_after_sec": 0.2
+    },
+    {
+      "text": "还有一点，别把自己框死在\"工具人\"的定位里。我见过太多人，工作几年，除了自己那点业务，对公司怎么运转、客户需要什么、行业往哪走，完全没概念。这种人最容易被替代，智能体学工具比你快多了。但智能体学不会对商业的理解、对人性的洞察、对复杂系统的把握。你得培养\"全局视角\"，多问几个为什么——任务为什么要这么做？上游怎么产生的？下游会干什么？从\"点\"的思维变成\"线\"和\"面\"的思维。当你能看到全流程，你的价值就不是\"完成了任务\"，而是\"推动了项目\"。",
+      "gap_after_sec": 0.22
+    },
+    {
+      "text": "最后，我们一起总结下。和电脑打交道的工作确实在被重新定义，但完全没必要恐慌。恐慌是最没用的情绪，行动才是解药。记住三句话：第一，AI不会替代人，但会用AI的人会替代不会用的人；第二，你现在的竞争对手可能已经不是同事，而是某个不知疲倦的智能体；第三，也是最好的消息——智能体虽然强，但它现在还缺一样东西，那就是\"意图\"，它不知道要做什么，只有你才知道。它只能执行，不能决定；只能优化，不能创新；只能模仿，不能洞察。所以未来的赢家，是那些能把\"人的意图\"和\"AI的能力\"完美结合的人。这种人既能看懂大势，又能调动工具，还能对结果负责。你准备好当那个指挥官了吗？如果你现在开始行动，一点都不晚；但如果你还在观望，可能真的就晚了。以上都是我个人观察和思考，欢迎评论区聊聊你的看法，你觉得自己的工作会被智能体影响吗？",
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "motion": "none",
+        "pause_before_sec": 0.2
+      },
+      "gap_after_sec": 0.32
+    }
+  ]
+}

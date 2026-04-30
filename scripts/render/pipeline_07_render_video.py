@@ -27,7 +27,7 @@
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
   - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按 `1.0`；静图/纯色底忽略
-  - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video` 之一，供全片缺素材分镜共用。另可写 **`continuous_timeline`: true**（可仅在根级 `default_assets` 或并入后的 `assets`）：当本分镜主轨视频路径与根级 `default_assets` 中声明的 `video`/`media`/`primary`/`main` 为**同一文件**（解析后路径一致）时，主轨 **`label` 为 primary 的视频段**按**全片累计时间** `seek`（`source_start_sec = 本镜在全片起点 + 段内 timeline_start_sec`），便于多镜共用一条长口播 MP4 对口型；某镜改用其它主素材则自动不套该逻辑。`assets.continuous_timeline: false` 可覆盖关闭
+  - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video`（或同义 **`path`**）之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
     - `hotwords_defaults` / `hotword_defaults`（根级）：**仅 `text`、未声明 `media`/`media_group` 的纯文案热词**在烧录字幕**同一行 Dialogue** 内高亮（匹配子串、`font_size`/`uniform_font_size`、`ink_color`/`font_color`），高亮时长与该行字幕一致。热词片段字号为 ``max(显式 uniform_font_size/font_size, 本行字幕字号×emphasis_scale+emphasis_boost_px)``；未写 ``emphasis_scale`` 时默认 **1.1**；``emphasis_scale: 1`` 且不写 boost 时仅取显式字号与基准的 max。烧录色自 `subtitles.font_color`（Bridge 为 `bridge_font_color`）。可选 **`ink_progress`** / **`ink_progress_duration_sec`**、词级 `sfx` 等。声明了 media 的热词仍走叠层与音效。热词 **media 为视频**时可写 `media_playback_speed` 等；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
     - **口播对齐染色**（默认开）：`subtitle_ink_sync_speech` 未写或为 true 时，`instant` / `karaoke` / `smooth` 的 ASS 时间轴按**本行字幕时长 × 热词在该行规范化文案中的 timing 单位占比**插值（与同镜 `estimate_hotword_span_from_spoken` 一致，非 ASR 音素）；口播未到热词前热词字形与常文**同色、同基准字号**（不提前应用 ``emphasis_scale`` 放大），进入窗口后再与染色同步过渡到强调字号/高亮色。写 **`subtitle_ink_sync_speech: false`** 则恢复旧行为（自该行 0ms 起整行窗渐变/瞬时高亮，扫色字元自始即强调字号）。
@@ -35,7 +35,7 @@
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
   - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
-  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与主轨 ``default_assets`` / ``assets`` 口播 **video/media** 同源，可写 ``video`` 覆盖）。对象内 ``enabled: true`` 时生效；可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（``top_left`` / ``top_right`` / ``bottom_left`` / ``bottom_right``，默认左上）、``margin_px``、``inner_scale``（>1 放大裁切以调整主播占比）、``inner_offset_x`` / ``inner_offset_y``（裁切平移，像素）、``circle_feather_px``（圆边**羽化**宽度，抗锯齿；默认按直径自动约 **2%** 且夹在 2～8px）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
+  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。对象内 ``enabled: true`` 时生效；可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（``top_left`` / ``top_right`` / ``bottom_left`` / ``bottom_right``，默认左上）、``margin_px``、``inner_scale``（>1 放大裁切以调整主播占比）、``inner_offset_x`` / ``inner_offset_y``（裁切平移，像素）、``circle_feather_px``（圆边**羽化**宽度，抗锯齿；默认按直径自动约 **2%** 且夹在 2～8px）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -529,7 +529,7 @@ def bridge_after_config_resolves_to_file(bridge: Any, root: Path) -> bool:
     """``bridge_after`` 含有效 ``video``/``path`` 且文件存在于项目根下。"""
     if not isinstance(bridge, dict):
         return False
-    rel = str(bridge.get("video", bridge.get("path", ""))).strip()
+    rel = _bridge_after_video_rel(bridge)
     if not rel:
         return False
     return (root / rel).resolve().is_file()
@@ -596,7 +596,7 @@ def render_bridge_after_segment(
     默认 motion=static；fit_mode stretch 时为整幅拉伸至 WxH（不裁切、与 cover 的放大裁切不同）。
     音频：若有 `_pipeline_bridge_tts_mp3` 且 `use_video_audio` 为 true 且素材有音轨，默认 **amix 叠播** 复刻口播与素材原声（`mix_tts_with_video_audio` 默认 true）；仅 TTS、仅素材、或静音见分支。BGM 拼接时该段沿用 scene_idx 对应分镜的 bgm 配置。
     """
-    rel = str(bridge.get("video", bridge.get("path", ""))).strip()
+    rel = _bridge_after_video_rel(bridge)
     if not rel:
         raise SystemExit(f"场景 {scene_idx}: bridge_after 缺少 video/path")
     src = (root / rel).resolve()
@@ -1586,7 +1586,7 @@ def merge_root_hooks_defaults_into_scenes(cfg: dict, scenes: list[dict]) -> None
 def _resolve_hook_overlay_window_sec(cfg: dict, root: Path) -> float:
     """B 方案：叠层时长；有视频时可用 duration_sec 覆盖，否则取视频时长或 duration_sec 或默认。"""
     ds = cfg.get("duration_sec")
-    vkey = str(cfg.get("video", cfg.get("path", ""))).strip()
+    vkey = _hook_cfg_video_rel(cfg)
     vid_p = (root / vkey).resolve() if vkey else None
     if vid_p is not None and vid_p.is_file() and not is_image_file(vid_p):
         vd = ffprobe_duration(vid_p)
@@ -1635,6 +1635,48 @@ def _hook_cfg_scalar_entries(hooks_dict: Any) -> dict[str, Any]:
     if not isinstance(hooks_dict, dict):
         return {}
     return {k: v for k, v in hooks_dict.items() if not isinstance(v, dict)}
+
+
+def _norm_cfg_rel_str(v: Any) -> str:
+    """配置里相对根路径的字符串；``None`` / ``False`` / 空 / ``none`` 视为未设置（避免出现 ``str(None)``）。"""
+    if v is None or v is False:
+        return ""
+    s = str(v).strip()
+    if not s or s.lower() in ("none", "false"):
+        return ""
+    return s
+
+
+def _hook_cfg_video_rel(cfg_h: dict[str, Any]) -> str:
+    """钩子合并配置中的视频/主路径键；键存在且为 ``null`` 时不回落到另一键（显式关闭叠层素材）。"""
+    if not isinstance(cfg_h, dict):
+        return ""
+    if "video" in cfg_h:
+        return _norm_cfg_rel_str(cfg_h.get("video"))
+    if "path" in cfg_h:
+        return _norm_cfg_rel_str(cfg_h.get("path"))
+    return ""
+
+
+def _hook_cfg_image_rel(cfg_h: dict[str, Any]) -> str:
+    if not isinstance(cfg_h, dict):
+        return ""
+    if "image" in cfg_h:
+        return _norm_cfg_rel_str(cfg_h.get("image"))
+    if "img" in cfg_h:
+        return _norm_cfg_rel_str(cfg_h.get("img"))
+    return ""
+
+
+def _bridge_after_video_rel(bridge: dict[str, Any]) -> str:
+    """``bridge_after`` 的视频路径；``video: null`` 时不读 ``path``。"""
+    if not isinstance(bridge, dict):
+        return ""
+    if "video" in bridge:
+        return _norm_cfg_rel_str(bridge.get("video"))
+    if "path" in bridge:
+        return _norm_cfg_rel_str(bridge.get("path"))
+    return ""
 
 
 def _merged_hook_cfg_for_id(
@@ -1751,7 +1793,7 @@ def _validate_hook_mixin_timeline_prereq(hook_id: str, cfg_h: dict, root: Path) 
     """已设 is_mixin_timeline 时必须有可读的**视频**文件，否则直接失败（避免静默退回普通叠层）。"""
     if not _hook_is_mixin_timeline_flag(cfg_h):
         return
-    vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+    vkey = _hook_cfg_video_rel(cfg_h)
     root = Path(root).resolve()
     if not vkey:
         raise SystemExit(
@@ -1813,7 +1855,7 @@ def build_hook_mixin_timeline_spec(scene: dict, root: Path, cfg: dict) -> list[d
         cursor = prefix
         if chunk.strip():
             spec.append({"kind": "speech", "text": chunk})
-        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+        vkey = _hook_cfg_video_rel(cfg_h)
         vp = (root / vkey).resolve() if vkey else None
         if (
             _hook_is_mixin_timeline_flag(cfg_h)
@@ -2188,7 +2230,7 @@ def _rebuild_hook_overlay_audio_mix(
             continue
         if t1 <= t0 + 1e-4:
             continue
-        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
+        vkey = _hook_cfg_video_rel(cfg_h)
         vp = (root / vkey).resolve() if vkey else None
         if (
             vp is not None
@@ -2715,6 +2757,7 @@ def append_narration_pip_to_bundle(
     scene_idx: int,
     root: Path,
     canvas_fps: int,
+    background_cfg: dict | None = None,
 ) -> None:
     """在钩子媒体与热词媒体之上、钩子/热词文案之下叠圆形口播小窗（按 ``_hook_overlay_plan`` 时间窗）。"""
     plan_raw = scene.get("_visual_plan_for_pip")
@@ -2751,20 +2794,42 @@ def append_narration_pip_to_bundle(
     cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     next_in = 1 + len(vf_aux)
     extra: list[str] = []
+    bg_eff: dict | None = (
+        background_cfg if isinstance(background_cfg, dict) else None
+    )
+    if bg_eff is None:
+        raw_bg = scene.get("_pip_background_cfg")
+        if isinstance(raw_bg, dict):
+            bg_eff = raw_bg
 
     for idx, (st, en, pip, _cfg_h) in enumerate(pip_items):
         vk = pip["video_override"]
+        use_bg_timeline = False
+        bg_spd = 1.0
         if vk:
             vp = (root / vk).resolve()
         else:
-            pk = try_resolve_scene_media_key(scene)
-            if not pk:
-                print(
-                    f"警告: 场景 {scene_idx}: narration_pip 未指定 video 且无主轨口播素材，跳过小窗",
-                    file=sys.stderr,
-                )
-                continue
-            vp = (root / pk).resolve()
+            bk = try_resolve_narration_pip_background_media_key(bg_eff, root)
+            if bk:
+                vp = (root / bk).resolve()
+                use_bg_timeline = True
+                try:
+                    bg_spd = float((bg_eff or {}).get("media_playback_speed", 1.0))
+                except (TypeError, ValueError):
+                    bg_spd = 1.0
+                if not math.isfinite(bg_spd) or bg_spd <= 0:
+                    bg_spd = 1.0
+                bg_spd = max(0.05, min(20.0, bg_spd))
+            else:
+                pk = try_resolve_scene_media_key(scene)
+                if not pk:
+                    print(
+                        f"警告: 场景 {scene_idx}: narration_pip 未指定 video，"
+                        f"且根级 background 无视频底、无主轨视频素材，跳过小窗",
+                        file=sys.stderr,
+                    )
+                    continue
+                vp = (root / pk).resolve()
         if not vp.is_file() or is_image_file(vp):
             print(
                 f"警告: 场景 {scene_idx}: narration_pip 素材非视频或不存在 {vp}，跳过",
@@ -2772,10 +2837,17 @@ def append_narration_pip_to_bundle(
             )
             continue
         win_dur = max(0.05, en - st)
-        src_start = _narration_pip_source_time_at_scene_t(plan, st, fb)
+        if use_bg_timeline:
+            G = float(scene.get("_scene_global_start_sec", 0.0) or 0.0)
+            src_start = max(0.0, G + st * bg_spd)
+            trim_dur_src = max(0.05, win_dur * bg_spd)
+        else:
+            trim_dur_src = win_dur
+            src_start = _narration_pip_source_time_at_scene_t(plan, st, fb)
         vdur = ffprobe_duration(vp)
         if math.isfinite(vdur) and vdur > 0.1:
-            src_start = min(src_start, max(0.0, vdur - win_dur * 0.25))
+            margin = trim_dur_src * 0.25 if use_bg_timeline else win_dur * 0.25
+            src_start = min(src_start, max(0.0, vdur - margin))
         ratio = float(pip["size_ratio"])
         d = max(32, int(round(float(width) * ratio)))
         ox0, oy0 = _pip_corner_xy(pip["position"], int(width), int(height), d, pip["margin_px"])
@@ -2787,7 +2859,21 @@ def append_narration_pip_to_bundle(
         vf_aux.append({"path": str(vp.resolve()), "mode": "stream_loop"})
         vin = next_in
         next_in += 1
-        pre = _hotword_overlay_video_speed_prefix(vp, True, 1.0, canvas_fps)
+        if use_bg_timeline:
+            pre = ""
+            mid_spd = ""
+            if abs(bg_spd - 1.0) > 1e-9:
+                mid_spd = f"setpts=PTS/{bg_spd:.6f}/TB,"
+            trim_chain = (
+                f"trim=start={src_start:.4f}:duration={trim_dur_src:.4f},setpts=PTS-STARTPTS,"
+                f"{mid_spd}setpts=PTS+{st:.6f}/TB,"
+            )
+        else:
+            pre = _hotword_overlay_video_speed_prefix(vp, True, 1.0, canvas_fps)
+            trim_chain = (
+                f"trim=start={src_start:.4f}:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
+                f"setpts=PTS+{st:.6f}/TB,"
+            )
         lab_base = f"npip{scene_idx}_{idx}"
         lab_s = f"{lab_base}s"
         lab_m = f"{lab_base}m"
@@ -2806,8 +2892,7 @@ def append_narration_pip_to_bundle(
         )
         # 须按「目标正方形」整体放大：仅 scale=w:…:h=-2 时宽屏素材高度会小于 d，crop=d:d 会报错
         chain = (
-            f"[{vin}:v]{pre}trim=start={src_start:.4f}:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
-            f"setpts=PTS+{st:.6f}/TB,"
+            f"[{vin}:v]{pre}{trim_chain}"
             f"scale={scale_side}:{scale_side}:force_original_aspect_ratio=increase,"
             f"crop={d}:{d}:(iw-{d})/2+{iox}:(ih-{d})/2+{ioy},"
             f"format=rgba,split[{lab_s}][{lab_m}];"
@@ -2832,8 +2917,8 @@ def hook_cfg_has_resolved_media_overlay(cfg_h: dict[str, Any], root: Path) -> bo
     if not isinstance(cfg_h, dict):
         return False
     root = Path(root).resolve()
-    vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-    ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
+    vkey = _hook_cfg_video_rel(cfg_h)
+    ikey = _hook_cfg_image_rel(cfg_h)
     if vkey:
         vp = (root / vkey).resolve()
         if vp.is_file() and not is_image_file(vp):
@@ -2870,8 +2955,8 @@ def append_scene_hooks_to_visual_bundle(
     root = Path(root).resolve()
 
     def _cfg_needs_extra_input(cfg_h: dict[str, Any]) -> bool:
-        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-        ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
+        vkey = _hook_cfg_video_rel(cfg_h)
+        ikey = _hook_cfg_image_rel(cfg_h)
         if vkey:
             vp = (root / vkey).resolve()
             if vp.is_file() and not is_image_file(vp):
@@ -2915,8 +3000,8 @@ def append_scene_hooks_to_visual_bundle(
             disp = str(cfg_h.get("text", "")).strip()
         else:
             disp = str(cfg_h.get("text", inner)).strip()
-        vkey = str(cfg_h.get("video", cfg_h.get("path", ""))).strip()
-        ikey = str(cfg_h.get("image", cfg_h.get("img", ""))).strip()
+        vkey = _hook_cfg_video_rel(cfg_h)
+        ikey = _hook_cfg_image_rel(cfg_h)
         vid_p = (root / vkey).resolve() if vkey else None
         img_p = (root / ikey).resolve() if ikey else None
         enable = f"between(t\\,{st:.3f}\\,{en:.3f})"
@@ -5690,9 +5775,11 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
     raw = cfg.get("background")
     if not isinstance(raw, dict) or not raw.get("enabled"):
         return None
-    media_value = str(
-        raw.get("media", raw.get("image", raw.get("image_path", "")))
-    ).strip()
+    mv_raw = raw.get("media", raw.get("image", raw.get("image_path")))
+    if mv_raw is None or mv_raw is False:
+        media_value = ""
+    else:
+        media_value = str(mv_raw).strip()
     media_path: Path | None = None
     background_is_video = False
     if media_value:
@@ -5973,6 +6060,40 @@ def _scene_canvas_height_from_cfg(scene: dict) -> int:
     return 720
 
 
+def _hook_sfx_flat_side_explicitly_off(cfg_h: dict[str, Any], side: str) -> bool:
+    """分镜钩配置里该侧音效是否显式关闭（须优先于 ``hook_sfx`` 嵌套与根级默认合并结果）。
+
+    约定：键存在且值为 ``None``、``False``、或空字符串时，视为「不要该侧音效」，不再读其它同侧路径键。
+    """
+    assert side in ("enter", "exit")
+    key = "sfx_enter" if side == "enter" else "sfx_exit"
+    if key not in cfg_h:
+        return False
+    v = cfg_h[key]
+    if v is False:
+        return True
+    if v is None:
+        return True
+    if isinstance(v, str) and not str(v).strip():
+        return True
+    return False
+
+
+def _hotword_merged_sfx_explicitly_off(merged: dict[str, Any]) -> bool:
+    """热词条与 ``hotwords_defaults`` 合并后，词级 ``sfx`` / ``sfx_path`` 是否显式关闭（不再叠音效、也不回落默认）。"""
+    for key in ("sfx", "sfx_path"):
+        if key not in merged:
+            continue
+        v = merged[key]
+        if v is False:
+            return True
+        if v is None:
+            return True
+        if isinstance(v, str) and not str(v).strip():
+            return True
+    return False
+
+
 def parse_hotword_sfx_events(scene: dict, root: Path, library_dir: Path) -> list[dict]:
     raw = scene.get("hotwords")
     if not isinstance(raw, list):
@@ -6036,9 +6157,14 @@ def parse_hotword_sfx_events(scene: dict, root: Path, library_dir: Path) -> list
                         if k in ("sfx", "sfx_path") and not str(ent.get(k, "") or "").strip():
                             continue
                         synth[k] = ent[k]
-                    raw_path = str(
-                        synth.get("sfx", synth.get("sfx_path", synth.get("path", "")))
-                    ).strip()
+                    if _hotword_merged_sfx_explicitly_off(synth):
+                        continue
+                    _sfx_raw = synth.get(
+                        "sfx", synth.get("sfx_path", synth.get("path", ""))
+                    )
+                    if _sfx_raw is None or _sfx_raw is False:
+                        continue
+                    raw_path = str(_sfx_raw).strip()
                     if not raw_path:
                         continue
                     abs_path = (root / raw_path).resolve()
@@ -6075,7 +6201,14 @@ def parse_hotword_sfx_events(scene: dict, root: Path, library_dir: Path) -> list
                     )
                 continue
 
-        raw_path = str(merged.get("sfx", merged.get("sfx_path", merged.get("path", "")))).strip()
+        if _hotword_merged_sfx_explicitly_off(merged):
+            continue
+        _hw_sfx_raw = merged.get(
+            "sfx", merged.get("sfx_path", merged.get("path", ""))
+        )
+        if _hw_sfx_raw is None or _hw_sfx_raw is False:
+            continue
+        raw_path = str(_hw_sfx_raw).strip()
         if not raw_path:
             continue
         abs_path = (root / raw_path).resolve()
@@ -6125,6 +6258,8 @@ def _hook_sfx_one_side_from_cfg(
     assert side in ("enter", "exit")
     gain_def = -10.0
     dur_def = 0.8
+    if _hook_sfx_flat_side_explicitly_off(cfg_h, side):
+        return None, gain_def, dur_def, 0.0
     hs = cfg_h.get("hook_sfx")
     if isinstance(hs, dict):
         blk = hs.get(side)
@@ -6168,6 +6303,8 @@ def _hook_sfx_one_side_from_cfg(
         v = cfg_h.get(k)
         if v is None:
             continue
+        if v is False:
+            return None, gain_def, dur_def, 0.0
         if isinstance(v, dict):
             s = str(v.get("path", v.get("sfx", v.get("audio", "")))).strip()
         else:
@@ -6426,7 +6563,7 @@ def _bridge_after_bgm_mute_interval_sec(
         return None
     if br.get("mute_bgm") is False:
         return None
-    rel = str(br.get("video", br.get("path", ""))).strip()
+    rel = _bridge_after_video_rel(br)
     if not rel:
         return None
     src = (root / rel).resolve()
@@ -6620,14 +6757,26 @@ def parse_scene_bgm_segment(scene: dict, root: Path) -> dict | None:
     """
     分镜级 BGM：bgm_segment.path 有效时，该镜时间轴内使用此文件替代全局 bed。
     gain_db 缺省沿用全局；loop 默认 true。
+    显式 ``path: null`` / ``false`` 时该镜 bed 为静音（不回落根级全局曲）。
     """
     raw = scene.get("bgm_segment")
     if not isinstance(raw, dict):
         return None
-    path_raw = str(raw.get("path", "")).strip()
-    if not path_raw:
+    if "path" in raw:
+        pv = raw.get("path")
+        if pv is None or pv is False:
+            gain_key = raw.get("gain_db")
+            return {
+                "path": None,
+                "gain_db": None if gain_key is None else float(gain_key),
+                "loop": bool(raw.get("loop", True)),
+                "_silence_only": True,
+            }
+    path_raw = raw.get("path")
+    path_s = _norm_cfg_rel_str(path_raw)
+    if not path_s:
         return None
-    p = Path(_resolve_path_like(root, path_raw))
+    p = Path(_resolve_path_like(root, path_s))
     if not p.is_file():
         print(
             f"警告: 场景 bgm_segment 文件不存在 {p}，该镜将回退全局 bed；若无全局曲则为静音",
@@ -6930,8 +7079,11 @@ def build_stitched_scene_bgm_bed(
         stems.append(stem)
         seg = parse_scene_bgm_segment(sc, root)
         if seg is not None:
-            gain = default_gain if seg["gain_db"] is None else float(seg["gain_db"])
-            render_bgm_stem_clip(seg["path"], dur, stem, gain, seg["loop"])
+            if seg.get("_silence_only"):
+                render_silence_bgm_stem(dur, stem)
+            else:
+                gain = default_gain if seg["gain_db"] is None else float(seg["gain_db"])
+                render_bgm_stem_clip(seg["path"], dur, stem, gain, seg["loop"])
         elif global_path is not None:
             render_bgm_stem_clip(global_path, dur, stem, default_gain, default_loop)
         else:
@@ -11162,11 +11314,13 @@ def scene_has_primary_media(scene: dict) -> bool:
     for candidate in (
         assets.get("video"),
         assets.get("image"),
+        assets.get("path"),
         assets.get("primary"),
         assets.get("main"),
         assets.get("media"),
         scene.get("video"),
         scene.get("image"),
+        scene.get("path"),
         scene.get("media"),
     ):
         if str(candidate or "").strip():
@@ -11186,7 +11340,7 @@ def merge_default_assets_into_scene(scene: dict, root_cfg: dict) -> None:
     if not isinstance(da, dict):
         da = {}
     ok = False
-    for k in ("video", "image", "primary", "main", "media"):
+    for k in ("video", "image", "path", "primary", "main", "media"):
         if str(da.get(k) or "").strip():
             ok = True
             break
@@ -11210,11 +11364,13 @@ def try_resolve_scene_media_key(scene: dict) -> str | None:
     for candidate in (
         assets.get("video"),
         assets.get("image"),
+        assets.get("path"),
         assets.get("primary"),
         assets.get("main"),
         assets.get("media"),
         scene.get("video"),
         scene.get("image"),
+        scene.get("path"),
         scene.get("media"),
     ):
         value = str(candidate or "").strip()
@@ -11662,6 +11818,23 @@ def _resolve_background_media_flags(background_cfg: dict) -> tuple[Path | None, 
     return p, is_video
 
 
+def try_resolve_narration_pip_background_media_key(
+    background_cfg: dict | None, root: Path
+) -> str | None:
+    """根级 ``background.media`` 为视频时返回相对项目根的路径键，供 narration_pip 默认小窗源。"""
+    if not isinstance(background_cfg, dict) or not background_cfg.get("enabled"):
+        return None
+    bg_path, is_video = _resolve_background_media_flags(background_cfg)
+    if bg_path is None or not is_video or not bg_path.is_file():
+        return None
+    root = Path(root).resolve()
+    try:
+        rel = bg_path.resolve().relative_to(root)
+    except ValueError:
+        return str(bg_path.resolve())
+    return str(rel).replace("\\", "/")
+
+
 def _append_background_visual_input(
     cmd: list[str],
     fc_parts: list[str],
@@ -11728,58 +11901,6 @@ def apply_background_source_offset_to_plan(plan: list[dict], scene_start_sec: fl
                 0.0,
                 base + rel,
             )
-        out.append(copied)
-    return out
-
-
-def scene_uses_continuous_primary_timeline(cfg: dict, scene: dict, root: Path) -> bool:
-    """``default_assets.continuous_timeline`` 并入 assets 后生效；主轨须与根级 default 视频为同一文件。"""
-    assets = scene.get("assets")
-    if not isinstance(assets, dict) or not bool(assets.get("continuous_timeline")):
-        return False
-    pk = try_resolve_scene_media_key(scene)
-    if not pk:
-        return False
-    da = cfg.get("default_assets")
-    if not isinstance(da, dict):
-        return False
-    default_vid = ""
-    for k in ("video", "media", "primary", "main", "image"):
-        default_vid = str(da.get(k) or "").strip()
-        if default_vid:
-            break
-    if not default_vid:
-        return False
-    try:
-        return (root / pk).resolve() == (root / default_vid).resolve()
-    except OSError:
-        return pk == default_vid
-
-
-def apply_continuous_primary_timeline_to_plan(
-    plan: list[dict],
-    scene_global_start_sec: float,
-    *,
-    enabled: bool,
-) -> list[dict]:
-    """主轨 primary 视频段按全片时间线 seek；与 ``apply_background_source_offset_to_plan`` 互补（后者只管铺底段）。"""
-    if not enabled:
-        return plan
-    base = max(0.0, float(scene_global_start_sec))
-    out: list[dict] = []
-    for item in plan:
-        copied = dict(item)
-        if copied.get("intro_hold") or copied.get("background_only"):
-            out.append(copied)
-            continue
-        if bool(copied.get("is_image")):
-            out.append(copied)
-            continue
-        if str(copied.get("label", "")).strip() != "primary":
-            out.append(copied)
-            continue
-        rel = float(copied.get("timeline_start_sec", 0.0) or 0.0)
-        copied["source_start_sec"] = max(0.0, base + rel)
         out.append(copied)
     return out
 
@@ -11899,6 +12020,7 @@ def render_media_to_duration(
                     scene_idx,
                     _root_m,
                     fps,
+                    background_cfg=background_cfg,
                 )
                 append_scene_hooks_to_visual_bundle(
                     hook_bun,
@@ -12848,6 +12970,8 @@ def main() -> None:
             skipped_render_continue.add(i)
             sc.pop("render_continue", None)
             continue
+        sc["_scene_global_start_sec"] = float(t_cursor)
+        sc["_pip_background_cfg"] = background_cfg
         _raw_scene_text = str(sc.get("text", "")).strip()
         _stripped_hooks, _hook_metas = parse_hook_markers(_raw_scene_text)
         sc["_hook_metas"] = _hook_metas
@@ -13441,11 +13565,6 @@ def main() -> None:
         if visual_plan is None:
             raise SystemExit(f"场景 {i + 1}: 画面计划生成失败")
         visual_plan = apply_background_source_offset_to_plan(visual_plan, t_cursor)
-        visual_plan = apply_continuous_primary_timeline_to_plan(
-            visual_plan,
-            t_cursor,
-            enabled=scene_uses_continuous_primary_timeline(cfg, sc, root),
-        )
         v_payload = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,
@@ -13502,7 +13621,7 @@ def main() -> None:
         t_cursor += dur_total
         br = sc.get("bridge_after")
         if isinstance(br, dict):
-            rel_b = str(br.get("video", br.get("path", ""))).strip()
+            rel_b = _bridge_after_video_rel(br)
             if rel_b:
                 src_b = (root / rel_b).resolve()
                 if src_b.is_file():
@@ -13579,7 +13698,7 @@ def main() -> None:
         br = sc.get("bridge_after")
         if not isinstance(br, dict):
             continue
-        rel = str(br.get("video", br.get("path", ""))).strip()
+        rel = _bridge_after_video_rel(br)
         if not rel:
             continue
         src_bridge = (root / rel).resolve()

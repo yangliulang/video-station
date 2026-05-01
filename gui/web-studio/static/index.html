@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=106" />
+  <link rel="stylesheet" href="/styles.css?v=125" />
 </head>
 <body>
   <header class="top">
@@ -541,6 +541,82 @@
     </div>
 
     <aside class="layout-studio__preview">
+      <section class="card card--collapsed wavespeed-inf-card" id="wavespeedInfCard">
+        <div class="card__head">
+          <h2 id="headingWsInfiniteTalk">WaveSpeed InfiniteTalk 口播</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="false"
+            aria-controls="cardBodyWsInfiniteTalk"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyWsInfiniteTalk">
+          <p class="hint ws-inf-intro-hint">
+            InfiniteTalk 的 <code>audio</code>/<code>image</code> 须为<strong>可访问直链</strong>；本地文件选中后即经 <code>media/upload/binary</code> 上传换链，估价与提交共用该链（提交不再传二进制）。API Key 由服务端读取 <code>account/wavespeed.env</code> 中的 <code>WAVESPEED_API_KEY</code>。音频最长 <strong>10 分钟</strong>。
+          </p>
+          <fieldset class="hw-fs inf-fs">
+            <legend>素材（必选：音频与参考图）</legend>
+            <div class="ws-inf-upload-stack">
+              <div class="row inf-upload-row ws-inf-upload-line">
+                <label class="grow inf-upload-field ws-inf-upload-slot" data-ws-inf-slot="audio">口播音频
+                  <div class="inf-upload-picker">
+                    <button type="button" class="btn-mini" id="wsInfAudioBrowse">浏览…</button>
+                    <span id="wsInfAudioName" class="hint inf-upload-name">未选择任何文件</span>
+                    <input type="file" id="wsInfAudioFile" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm" tabindex="-1" />
+                  </div>
+                </label>
+              </div>
+              <div class="row inf-upload-row ws-inf-upload-line">
+                <label class="grow inf-upload-field ws-inf-upload-slot" data-ws-inf-slot="image">参考图
+                  <div class="inf-upload-picker">
+                    <button type="button" class="btn-mini" id="wsInfImageBrowse">浏览…</button>
+                    <span id="wsInfImageName" class="hint inf-upload-name">未选择任何文件</span>
+                    <input type="file" id="wsInfImageFile" class="hw-media-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,.tif,.tiff" tabindex="-1" />
+                  </div>
+                </label>
+              </div>
+              <div class="row inf-upload-row ws-inf-upload-line">
+                <label class="grow inf-upload-field ws-inf-upload-slot" data-ws-inf-slot="mask">mask（可选）
+                  <div class="inf-upload-picker">
+                    <button type="button" class="btn-mini" id="wsInfMaskBrowse">浏览…</button>
+                    <span id="wsInfMaskName" class="hint inf-upload-name">未选择</span>
+                    <input type="file" id="wsInfMaskFile" class="hw-media-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff" tabindex="-1" />
+                  </div>
+                </label>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="hw-fs inf-fs">
+            <legend>生成参数</legend>
+            <div class="row inf-two-col-row">
+              <label class="grow"><span class="inf-label-title">提示词 prompt（可选）</span>
+                <input type="text" id="wsInfPrompt" value="A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth." placeholder="英文描述为佳，勿过长" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="grow"><span class="inf-label-title">分辨率 resolution</span>
+                <select id="wsInfResolution">
+                  <option value="480p">480p</option>
+                  <option value="720p" selected>720p</option>
+                </select>
+              </label>
+              <label class="grow"><span class="inf-label-title">随机种子 seed</span>
+                <input type="number" id="wsInfSeed" min="-1" step="1" placeholder="-1 随机" />
+              </label>
+            </div>
+          </fieldset>
+          <div class="ws-inf-estimate">
+            <p class="ws-inf-estimate-label">预估计价</p>
+            <p id="wsInfCalcSourceHint" class="hint ws-inf-calc-source-hint"></p>
+            <p id="wsInfPriceMeta" class="ws-inf-price-meta" aria-live="polite"></p>
+          </div>
+          <div class="preview-render-btns ws-inf-actions">
+            <button type="button" id="btnWsInfSubmit" class="primary">提交云端渲染</button>
+          </div>
+          <p id="wsInfStatus" class="hint ws-inf-status" aria-live="polite"></p>
+          <video id="wsInfResultVideo" class="ws-inf-result-video" controls playsinline hidden></video>
+        </div>
+      </section>
       <section class="card card--collapsed preview-card">
         <div class="card__head">
           <h2 id="headingPreview">成片预览</h2>
@@ -600,6 +676,54 @@
     </aside>
 
     <aside class="layout-studio__infinitetalk">
+      <section class="card card--collapsed audio-library-card" id="audioLibraryCard">
+        <div class="card__head">
+          <h2 id="headingAudioLib">音效库检索</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="false"
+            aria-controls="cardBodyAudioLib"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodyAudioLib">
+          <p class="hint">数据来源 <code>audio/manifest.json</code>；支持标题、英文名、标签、中文备注、文件名与路径关键词（空格表示同时包含）。点击行或「试听」播放；「复制路径」为相对仓库根的完整路径（含 <code>audio/</code> 前缀）。「随心听」从库内 <code>coverr_music</code> / <code>music</code> 随机一首长音乐，播放结束后自动随机下一首；点击列表任意条目即退出连播（不含短音效）。</p>
+          <div class="row audio-lib-search-row">
+            <label class="hw-fld grow audio-lib-search-field">
+              <span class="audio-lib-search-combo">
+                <span class="audio-lib-search-prefix" id="audioLibSearchLabel">
+                  <span class="audio-lib-search-prefix-ico" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </span>
+                  <span class="audio-lib-search-prefix-txt">搜索</span>
+                </span>
+                <input
+                  type="text"
+                  id="audioLibSearch"
+                  class="audio-lib-search-input"
+                  placeholder="如 bell、alert、点击…"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-labelledby="audioLibSearchLabel"
+                />
+              </span>
+            </label>
+            <button
+              type="button"
+              id="audioLibRandomMusicBtn"
+              class="btn-mini"
+              title="随机一首库内长音乐；播放结束后自动随机下一首。点击列表或试听某条后退出连播。"
+            >随心听</button>
+          </div>
+          <p id="audioLibMeta" class="hint audio-lib-meta" aria-live="polite">尚未加载目录</p>
+          <div id="audioLibList" class="audio-lib-list" role="list"></div>
+          <audio id="audioLibPlayer" class="audio-lib-player" controls preload="none"></audio>
+        </div>
+      </section>
       <section class="card card--collapsed infinitetalk-card">
         <div class="card__head">
           <h2 id="headingInfiniteTalk">
@@ -1476,6 +1600,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=153"></script>
+  <script src="/app.js?v=170"></script>
 </body>
 </html>

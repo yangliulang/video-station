@@ -406,6 +406,9 @@ const UI_ICONS = {
   /** 上传到远端（向上进入托盘） */
   upload:
     '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 14 12 9 7 14"/><line x1="12" x2="12" y1="9" y2="21"/>',
+  /** 提交云端渲染（云 + 上行箭头，区别于普通上传） */
+  cloudRender:
+    '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><line x1="12" x2="12" y1="16" y2="11"/><polyline points="9 13 12 10 15 13"/>',
   save:
     '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
   refresh:
@@ -415,6 +418,9 @@ const UI_ICONS = {
     '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   folder:
     '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  /** 弧形加载（配合按钮 CSS 旋转） */
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
   filePlus:
     '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" x2="12" y1="18" y2="12"/><line x1="9" x2="15" y1="15" y2="15"/>',
   x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
@@ -435,6 +441,10 @@ const UI_ICONS = {
     '<path d="M4 20h10"/><path d="M6 16l7-13 4 4-7 13H6z"/><path d="M14.5 3.5L18 7"/>',
   headingBackground:
     '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+  headingAudioLib:
+    '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  headingWsInfiniteTalk:
+    '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M8 21h8"/><path d="M12 17v4"/>',
 };
 const CS_CARD_COLLAPSE_STATE_PREFIX = "configStudio.cardCollapsed:";
 /** 主界面 / 弹窗内静态 <details>：1=展开，0=收起（与分镜 panel 记忆一致，与卡片折叠键相反） */
@@ -466,6 +476,8 @@ function applyConfigStudioHeadingIcons() {
   prependCardHeadingIcon($("headingSceneTitle"), UI_ICONS.headingSceneTitle);
   prependCardHeadingIcon($("headingEditScene"), UI_ICONS.headingEditScene);
   prependCardHeadingIcon($("headingPreview"), UI_ICONS.headingPreview);
+  prependCardHeadingIcon($("headingAudioLib"), UI_ICONS.headingAudioLib);
+  prependCardHeadingIcon($("headingWsInfiniteTalk"), UI_ICONS.headingWsInfiniteTalk);
 }
 
 /** 主界面各卡片：标题栏右侧折叠/展开 */
@@ -528,6 +540,844 @@ function wireCardPanelCollapses() {
       syncAria();
     });
   });
+}
+
+const AUDIO_LIB_MAX_RESULTS = 280;
+/** manifest 中视为配乐/长音乐（非短音效）；与生成脚本写入的 kind 一致 */
+const AUDIO_LIB_MUSIC_KINDS = new Set(["coverr_music", "music"]);
+
+function wireAudioLibraryBrowser() {
+  const listEl = $("audioLibList");
+  const inp = $("audioLibSearch");
+  const metaEl = $("audioLibMeta");
+  const audioEl = $("audioLibPlayer");
+  const btnRandomMusic = $("audioLibRandomMusicBtn");
+  if (!listEl || !inp || !audioEl) return;
+
+  let manifest = null;
+  let loadPromise = null;
+  let playingSub = "";
+  /** 随心听：曲终自动随机下一首；点列表/试听任意条目则退出 */
+  let shuffleListenActive = false;
+  let debounceTimer = 0;
+
+  function searchableText(entry) {
+    const tags = Array.isArray(entry.tags) ? entry.tags.join(" ") : "";
+    return [
+      entry.title,
+      entry.slug,
+      entry.zh_note,
+      entry.filename,
+      entry.path,
+      entry.primary_tag,
+      entry.kind,
+      tags,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+  }
+
+  async function ensureManifest() {
+    if (manifest) return manifest;
+    if (!loadPromise) {
+      loadPromise = api("/api/audio/manifest")
+        .then((data) => {
+          manifest = Array.isArray(data) ? data : [];
+          return manifest;
+        })
+        .catch((e) => {
+          loadPromise = null;
+          throw e;
+        });
+    }
+    return loadPromise;
+  }
+
+  function tokens(q) {
+    return String(q || "")
+      .toLowerCase()
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function filterEntries(q) {
+    const toks = tokens(q);
+    if (!manifest || !manifest.length) return [];
+    if (!toks.length) return manifest.slice();
+    return manifest.filter((e) => {
+      const hay = searchableText(e);
+      return toks.every((t) => hay.includes(t));
+    });
+  }
+
+  function repoRelativePath(entry) {
+    const sub = String(entry.path || "").replace(/^\/+/, "");
+    if (!sub) return "";
+    return "audio/" + sub;
+  }
+
+  function syncPlayingRow() {
+    listEl.querySelectorAll(".audio-lib-row").forEach((row) => {
+      const sub = row.dataset.manifestPath || "";
+      row.classList.toggle(
+        "is-playing",
+        Boolean(sub && sub === playingSub && !audioEl.paused)
+      );
+    });
+  }
+
+  /** @param {{ fromRandomMusicQueue?: boolean }} [opts] */
+  function playEntry(entry, opts = {}) {
+    if (!opts.fromRandomMusicQueue) shuffleListenActive = false;
+    const sub = String(entry.path || "").replace(/^\/+/, "");
+    if (!sub) return;
+    const url = "/api/audio/file?path=" + encodeURIComponent(sub);
+    if (playingSub === sub) {
+      if (audioEl.paused) void audioEl.play().catch(() => {});
+      else audioEl.pause();
+    } else {
+      playingSub = sub;
+      audioEl.src = url;
+      void audioEl.play().catch(() => {});
+    }
+    syncPlayingRow();
+  }
+
+  async function copyEntry(entry) {
+    const rel = repoRelativePath(entry);
+    if (!rel) return;
+    try {
+      await navigator.clipboard.writeText(rel);
+      if (metaEl) metaEl.textContent = "已复制：" + rel;
+    } catch (_) {
+      if (metaEl) metaEl.textContent = "无法写入剪贴板，路径：" + rel;
+    }
+  }
+
+  function render() {
+    const q = inp.value;
+    let rows = filterEntries(q);
+    const totalMatched = rows.length;
+    const truncated = totalMatched > AUDIO_LIB_MAX_RESULTS;
+    rows = rows.slice(0, AUDIO_LIB_MAX_RESULTS);
+    if (metaEl && manifest) {
+      const qt = q.trim();
+      if (!qt) {
+        metaEl.textContent =
+          manifest.length > AUDIO_LIB_MAX_RESULTS
+            ? `共 ${manifest.length} 条，列出前 ${AUDIO_LIB_MAX_RESULTS} 条（输入关键词以筛选）`
+            : `共 ${manifest.length} 条`;
+      } else if (truncated) {
+        metaEl.textContent = `匹配 ${totalMatched} 条（仅显示前 ${AUDIO_LIB_MAX_RESULTS} 条，请缩小关键词）`;
+      } else {
+        metaEl.textContent = `匹配 ${totalMatched} 条`;
+      }
+    }
+    listEl.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const e of rows) {
+      const sub = String(e.path || "").replace(/^\/+/, "");
+      if (!sub) continue;
+      const rel = repoRelativePath(e);
+      const row = document.createElement("div");
+      row.className = "audio-lib-row";
+      row.setAttribute("role", "listitem");
+      row.tabIndex = 0;
+      row.dataset.manifestPath = sub;
+
+      const main = document.createElement("div");
+      main.className = "audio-lib-row-main";
+      const title = document.createElement("div");
+      title.className = "audio-lib-row-title";
+      title.textContent = e.zh_note || e.title || e.filename || e.path;
+      const subEl = document.createElement("div");
+      subEl.className = "audio-lib-row-sub";
+      subEl.textContent =
+        rel + (e.kind ? " · " + String(e.kind) : "") + (e.primary_tag ? " · " + e.primary_tag : "");
+      main.appendChild(title);
+      main.appendChild(subEl);
+
+      const actions = document.createElement("div");
+      actions.className = "audio-lib-row-actions";
+
+      const btnPlay = document.createElement("button");
+      btnPlay.type = "button";
+      btnPlay.className = "btn-mini";
+      btnPlay.textContent = "试听";
+      btnPlay.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        playEntry(e);
+      });
+
+      const btnCopy = document.createElement("button");
+      btnCopy.type = "button";
+      btnCopy.className = "btn-mini";
+      btnCopy.textContent = "复制路径";
+      btnCopy.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void copyEntry(e);
+      });
+
+      actions.appendChild(btnPlay);
+      actions.appendChild(btnCopy);
+      row.appendChild(main);
+      row.appendChild(actions);
+
+      row.addEventListener("click", () => playEntry(e));
+      row.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          playEntry(e);
+        }
+      });
+
+      frag.appendChild(row);
+    }
+    listEl.appendChild(frag);
+    syncPlayingRow();
+  }
+
+  async function refreshFromManifest() {
+    try {
+      await ensureManifest();
+      render();
+    } catch (e) {
+      if (metaEl) metaEl.textContent = "加载失败：" + (e.message || e);
+    }
+  }
+
+  function musicScoreEntries() {
+    if (!manifest || !manifest.length) return [];
+    return manifest.filter((e) => {
+      const k = e && e.kind;
+      return typeof k === "string" && AUDIO_LIB_MUSIC_KINDS.has(k);
+    });
+  }
+
+  /**
+   * @param {string | undefined} excludeSubOpt 指定上一首 path（曲终连播时传入，避免与 playingSub 清空竞态）
+   */
+  async function playRandomMusicTrack(excludeSubOpt) {
+    try {
+      await ensureManifest();
+      const pool = musicScoreEntries();
+      if (!pool.length) {
+        shuffleListenActive = false;
+        if (metaEl) {
+          metaEl.textContent =
+            "随心听：暂无可用长音乐（manifest 需含 kind 为 coverr_music / music）";
+        }
+        return;
+      }
+      shuffleListenActive = true;
+      const exclude =
+        excludeSubOpt !== undefined && excludeSubOpt !== null
+          ? String(excludeSubOpt).replace(/^\/+/, "")
+          : String(playingSub || "").replace(/^\/+/, "");
+      let choices = pool;
+      if (pool.length > 1 && exclude) {
+        const filtered = pool.filter((e) => {
+          const sub = String(e.path || "").replace(/^\/+/, "");
+          return sub && sub !== exclude;
+        });
+        if (filtered.length) choices = filtered;
+      }
+      const pick = choices[Math.floor(Math.random() * choices.length)];
+      const label =
+        (pick.zh_note && String(pick.zh_note).trim()) ||
+        (pick.title && String(pick.title).trim()) ||
+        pick.filename ||
+        pick.path ||
+        "配乐";
+      if (metaEl) {
+        metaEl.textContent =
+          `随心听：${label} · ${repoRelativePath(pick)}` +
+          (pool.length > 1 ? "（曲终自动随机下一首）" : "");
+      }
+      playEntry(pick, { fromRandomMusicQueue: true });
+    } catch (e) {
+      shuffleListenActive = false;
+      if (metaEl) metaEl.textContent = "随心听加载失败：" + (e.message || e);
+    }
+  }
+
+  if (btnRandomMusic) {
+    btnRandomMusic.addEventListener("click", () =>
+      void playRandomMusicTrack()
+    );
+  }
+
+  inp.addEventListener("input", () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => void refreshFromManifest(), 200);
+  });
+
+  audioEl.addEventListener("playing", syncPlayingRow);
+  audioEl.addEventListener("pause", syncPlayingRow);
+  audioEl.addEventListener("ended", () => {
+    const chainShuffle = shuffleListenActive;
+    const endedSub = playingSub;
+    playingSub = "";
+    syncPlayingRow();
+    if (chainShuffle && endedSub) void playRandomMusicTrack(endedSub);
+  });
+
+  void refreshFromManifest();
+}
+
+const WS_INF_MAX_AUDIO_SEC = 600;
+const WS_INF_POLL_MS = 2800;
+const WS_INF_MAX_POLLS = 480;
+const WS_INF_CALC_DEBOUNCE_MS = 420;
+/** WaveSpeed center 计价接口：金额为 micro-USD 整数（÷10⁶ 即官网美元价，如 600480 → $0.60048） */
+const WS_INF_PRICE_MICRO_UNIT = 1_000_000;
+/** 人民币仅为估算展示（非实时汇价） */
+const WS_INF_USD_CNY_RATE = 7.2;
+
+/** 本地上传成功后 WaveSpeed 返回的直链（计价与提交共用） */
+const wsInfRemote = { audio: "", image: "", mask: "" };
+/** 并发上传时递增世代，仅采纳与当前选择匹配的响应 */
+const wsInfUploadGen = { audio: 0, image: 0, mask: 0 };
+const WS_INF_BROWSE_BTN_IDS = {
+  audio: "wsInfAudioBrowse",
+  image: "wsInfImageBrowse",
+  mask: "wsInfMaskBrowse",
+};
+/** @type {Record<string, ReturnType<typeof setTimeout>>} */
+let wsInfBrowseDoneTimers = {};
+let wsInfCalcTimer = null;
+let wsInfCalcSeq = 0;
+
+function wsInfBrowseButton(slot) {
+  const id = WS_INF_BROWSE_BTN_IDS[slot];
+  return id ? $(id) : null;
+}
+
+function wsInfBrowseDoneClear(slot) {
+  const t = wsInfBrowseDoneTimers[slot];
+  if (t) {
+    clearTimeout(t);
+    delete wsInfBrowseDoneTimers[slot];
+  }
+}
+
+function wsInfBrowseBtnSetState(slot, state) {
+  const btn = wsInfBrowseButton(slot);
+  if (!btn) return;
+  const uploading = state === "uploading";
+  btn.classList.toggle("ws-inf-browse-btn--busy", uploading);
+  btn.disabled = uploading;
+  btn.setAttribute("aria-busy", uploading ? "true" : "false");
+  if (state === "idle") {
+    setButtonIconContent(btn, UI_ICONS.folder, "浏览…");
+  } else if (state === "uploading") {
+    setButtonIconContent(btn, UI_ICONS.loader, "上传中…");
+  } else if (state === "done") {
+    setButtonIconContent(btn, UI_ICONS.check, "完成");
+  }
+}
+
+function wsInfBrowseBtnScheduleIdle(slot, ms = 2200) {
+  wsInfBrowseDoneClear(slot);
+  wsInfBrowseDoneTimers[slot] = setTimeout(() => {
+    wsInfBrowseBtnSetState(slot, "idle");
+    delete wsInfBrowseDoneTimers[slot];
+  }, ms);
+}
+
+function wsInfUploadSlotMarkDone(slot, done) {
+  const el = document.querySelector(`label.ws-inf-upload-slot[data-ws-inf-slot="${slot}"]`);
+  if (!el) return;
+  el.classList.toggle("ws-inf-upload-slot--done", !!done);
+}
+
+function scheduleWsInfCalculate() {
+  clearTimeout(wsInfCalcTimer);
+  wsInfCalcTimer = setTimeout(() => void runWsInfCalculate(), WS_INF_CALC_DEBOUNCE_MS);
+}
+
+function wsInfFormatUsdFromMicroInt(microInt) {
+  const usd = Number(microInt) / WS_INF_PRICE_MICRO_UNIT;
+  if (!Number.isFinite(usd)) return "";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(usd);
+}
+
+function wsInfFormatCnyEstimateFromMicroUsd(usd) {
+  if (!Number.isFinite(usd)) return "";
+  return new Intl.NumberFormat("zh-CN", {
+    style: "currency",
+    currency: "CNY",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(usd * WS_INF_USD_CNY_RATE);
+}
+
+function formatWsInfCalcSummary(j) {
+  if (j == null) return "（空响应）";
+  if (typeof j === "string") return j;
+  if (typeof j !== "object") return String(j);
+
+  const code = j.code;
+  const data = j.data;
+  if (typeof code === "number" && code !== 200 && (j.message || j.msg)) {
+    return String(j.message || j.msg).trim();
+  }
+
+  if (
+    code === 200 &&
+    data != null &&
+    typeof data === "object" &&
+    !Array.isArray(data)
+  ) {
+    const num = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : NaN;
+    };
+    const baseMicro = num(data.base_price);
+    const discMicro = num(data.discounted_price);
+    const priceMicro = num(data.price);
+    const floorMicro = num(data.floor_price);
+    const finalMicro = Number.isFinite(discMicro)
+      ? discMicro
+      : Number.isFinite(priceMicro)
+        ? priceMicro
+        : NaN;
+    if (Number.isFinite(finalMicro)) {
+      const finalUsd = finalMicro / WS_INF_PRICE_MICRO_UNIT;
+      const usdMain = wsInfFormatUsdFromMicroInt(finalMicro);
+      const cnyMain = wsInfFormatCnyEstimateFromMicroUsd(finalUsd);
+      const parts = [];
+      if (cnyMain && usdMain) {
+        parts.push(`约合 ${cnyMain}（${usdMain}）`);
+      } else if (usdMain) {
+        parts.push(usdMain);
+      }
+      if (Number.isFinite(baseMicro) && baseMicro !== finalMicro) {
+        const tag = wsInfFormatUsdFromMicroInt(baseMicro);
+        if (tag) parts.push(`标价 ${tag}`);
+      }
+      if (Number.isFinite(floorMicro) && floorMicro > 0) {
+        const fl = wsInfFormatUsdFromMicroInt(floorMicro);
+        if (fl) parts.push(`底价 ${fl}`);
+      }
+      parts.push(`CNY 按汇率 ${WS_INF_USD_CNY_RATE} 估算`);
+      return parts.join(" · ");
+    }
+  }
+
+  const dig = (o, keys) => {
+    if (!o || typeof o !== "object") return null;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (o[k] != null && o[k] !== "") return o[k];
+    }
+    return null;
+  };
+  const keys = [
+    "price",
+    "cost",
+    "credits",
+    "credit",
+    "amount",
+    "total",
+    "estimate",
+    "coins",
+    "fee",
+    "money",
+  ];
+  let cand =
+    dig(j, keys) ??
+    dig(j.data, keys) ??
+    dig(j.result, keys);
+  if (cand == null && j.data != null && typeof j.data === "object") {
+    cand =
+      dig(j.data.result, keys) ??
+      dig(j.data.detail, keys) ??
+      dig(j.data.outputs, keys);
+  }
+  if (cand != null) return String(cand);
+  try {
+    const s = JSON.stringify(j);
+    return s.length > 480 ? s.slice(0, 480) + "…" : s;
+  } catch (_) {
+    return String(j);
+  }
+}
+
+/** 标明计价与提交均使用 WaveSpeed 上传接口返回的直链 */
+function wsInfRefreshCalcSourceHint(hasMask) {
+  const hintEl = $("wsInfCalcSourceHint");
+  if (!hintEl) return;
+  let s = "音频 / 参考图：已由本站上传至 WaveSpeed，使用返回直链参与计价";
+  if (hasMask) s += "；mask 同上";
+  s += "（下方为控制台计价接口返回）";
+  hintEl.textContent = s;
+}
+
+async function runWsInfCalculate() {
+  const priceEl = $("wsInfPriceMeta");
+  const seq = ++wsInfCalcSeq;
+
+  const audioInp = $("wsInfAudioFile");
+  const imageInp = $("wsInfImageFile");
+  const audioFile = audioInp && audioInp.files ? audioInp.files[0] : null;
+  const imageFile = imageInp && imageInp.files ? imageInp.files[0] : null;
+
+  const audioEff = audioFile ? wsInfRemote.audio : "";
+  const imageEff = imageFile ? wsInfRemote.image : "";
+
+  const maskInp = $("wsInfMaskFile");
+  const maskFile = maskInp && maskInp.files ? maskInp.files[0] : null;
+  const maskEff = maskFile ? wsInfRemote.mask : "";
+
+  if (!audioEff || !imageEff) {
+    const hintEl = $("wsInfCalcSourceHint");
+    if (hintEl) hintEl.textContent = "";
+    if (priceEl) {
+      priceEl.textContent =
+        "待选择口播音频与参考图，并在上传完成后自动估算（请先浏览文件并等待上传成功）";
+    }
+    return;
+  }
+
+  wsInfRefreshCalcSourceHint(!!maskEff);
+
+  const seedEl = $("wsInfSeed");
+  const seedRaw = seedEl ? String(seedEl.value || "").trim() : "";
+  let seedNum = -1;
+  if (seedRaw !== "") {
+    const sn = Number(seedRaw);
+    if (Number.isInteger(sn) && sn >= -1 && sn <= 2147483647) seedNum = sn;
+  }
+  const resEl = $("wsInfResolution");
+  const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
+
+  const inputs = {
+    audio: audioEff,
+    image: imageEff,
+    prompt: String(($("wsInfPrompt") && $("wsInfPrompt").value) || ""),
+    resolution: resolution === "720p" ? "720p" : "480p",
+    seed: seedNum,
+  };
+  if (maskEff) inputs.mask_image = maskEff;
+
+  if (priceEl) priceEl.textContent = "计算中…";
+  try {
+    const j = await api("/api/wavespeed/calculate", {
+      method: "POST",
+      body: JSON.stringify({ inputs }),
+    });
+    if (seq !== wsInfCalcSeq) return;
+    if (priceEl) priceEl.textContent = formatWsInfCalcSummary(j);
+  } catch (e) {
+    if (seq !== wsInfCalcSeq) return;
+    const msg = e && e.message ? e.message : String(e);
+    if (priceEl) priceEl.textContent = "请求失败：" + msg;
+  }
+}
+
+function wireWaveSpeedInfCalculateInputs() {
+  ["wsInfPrompt", "wsInfResolution", "wsInfSeed"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => scheduleWsInfCalculate());
+    el.addEventListener("change", () => scheduleWsInfCalculate());
+  });
+}
+
+async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
+  const f = inp.files && inp.files[0];
+  if (!f) {
+    wsInfUploadGen[slot] = (wsInfUploadGen[slot] || 0) + 1;
+    wsInfRemote[slot] = "";
+    nameEl.textContent = emptyLabel;
+    nameEl.removeAttribute("title");
+    wsInfBrowseDoneClear(slot);
+    wsInfBrowseBtnSetState(slot, "idle");
+    wsInfUploadSlotMarkDone(slot, false);
+    scheduleWsInfCalculate();
+    return;
+  }
+
+  if (slot === "audio") {
+    const dur = await probeAudioFileDurationSec(f);
+    if (dur == null) {
+      alert("无法在浏览器中读取本地音频时长，请尝试 WAV/MP3 等常见格式");
+      inp.value = "";
+      nameEl.textContent = emptyLabel;
+      nameEl.removeAttribute("title");
+      wsInfBrowseBtnSetState(slot, "idle");
+      wsInfUploadSlotMarkDone(slot, false);
+      scheduleWsInfCalculate();
+      return;
+    }
+    if (dur > WS_INF_MAX_AUDIO_SEC + 0.25) {
+      alert(
+        `音频时长约 ${dur.toFixed(1)} 秒，超过允许的 ${WS_INF_MAX_AUDIO_SEC} 秒（10 分钟）`
+      );
+      inp.value = "";
+      nameEl.textContent = emptyLabel;
+      nameEl.removeAttribute("title");
+      wsInfBrowseBtnSetState(slot, "idle");
+      wsInfUploadSlotMarkDone(slot, false);
+      scheduleWsInfCalculate();
+      return;
+    }
+  }
+
+  wsInfUploadGen[slot] = (wsInfUploadGen[slot] || 0) + 1;
+  const myGen = wsInfUploadGen[slot];
+  wsInfBrowseDoneClear(slot);
+  wsInfBrowseBtnSetState(slot, "uploading");
+  wsInfUploadSlotMarkDone(slot, false);
+  nameEl.textContent = f.name + " · 上传中…";
+  nameEl.title = f.name;
+  try {
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("slot", slot);
+    const j = await apiForm("/api/wavespeed/media/upload", fd);
+    if (myGen !== wsInfUploadGen[slot]) return;
+    wsInfRemote[slot] = String((j && j.url) || "").trim();
+    nameEl.textContent = f.name;
+    nameEl.title = f.name;
+    wsInfBrowseBtnSetState(slot, "done");
+    wsInfBrowseBtnScheduleIdle(slot);
+    wsInfUploadSlotMarkDone(slot, true);
+    scheduleWsInfCalculate();
+  } catch (e) {
+    if (myGen !== wsInfUploadGen[slot]) return;
+    wsInfRemote[slot] = "";
+    inp.value = "";
+    nameEl.textContent = emptyLabel;
+    nameEl.removeAttribute("title");
+    wsInfBrowseDoneClear(slot);
+    wsInfBrowseBtnSetState(slot, "idle");
+    wsInfUploadSlotMarkDone(slot, false);
+    const msg = e && e.message ? e.message : String(e);
+    alert(msg);
+    scheduleWsInfCalculate();
+  }
+}
+
+function wireWaveSpeedInfPickers() {
+  const rows = [
+    ["wsInfAudioBrowse", "wsInfAudioFile", "wsInfAudioName", "audio", "未选择任何文件"],
+    ["wsInfImageBrowse", "wsInfImageFile", "wsInfImageName", "image", "未选择任何文件"],
+    ["wsInfMaskBrowse", "wsInfMaskFile", "wsInfMaskName", "mask", "未选择"],
+  ];
+  rows.forEach(([browseId, fileId, nameId, slot, emptyLabel]) => {
+    const btn = $(browseId);
+    const inp = $(fileId);
+    const nameEl = $(nameId);
+    if (!btn || !inp || !nameEl) return;
+    btn.addEventListener("click", () => inp.click());
+    inp.addEventListener("change", () =>
+      void wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel)
+    );
+  });
+
+  wireWaveSpeedInfCalculateInputs();
+  scheduleWsInfCalculate();
+}
+
+function probeAudioFileDurationSec(file) {
+  return new Promise((resolve) => {
+    if (!file) {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const a = new Audio();
+    const finish = (v) => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      resolve(v);
+    };
+    a.addEventListener("loadedmetadata", () => {
+      const d = a.duration;
+      finish(Number.isFinite(d) && d > 0 ? d : null);
+    });
+    a.addEventListener("error", () => finish(null));
+    a.preload = "metadata";
+    a.src = url;
+  });
+}
+
+function wsInfNormalizeStatus(st) {
+  return String(st || "").trim().toLowerCase();
+}
+
+function wsInfIsSuccessStatus(st) {
+  const s = wsInfNormalizeStatus(st);
+  return s === "completed" || s === "succeeded" || s === "success";
+}
+
+function wsInfIsFailedStatus(st) {
+  const s = wsInfNormalizeStatus(st);
+  return s === "failed" || s === "error" || s === "canceled" || s === "cancelled";
+}
+
+async function pollWaveSpeedInfiniteTalkResult(predictionId) {
+  const enc = encodeURIComponent(predictionId);
+  for (let i = 0; i < WS_INF_MAX_POLLS; i++) {
+    const j = await api(`/api/wavespeed/infinitetalk/result/${enc}`);
+    const st = j.status;
+    if (wsInfIsSuccessStatus(st)) return j;
+    if (wsInfIsFailedStatus(st)) {
+      const err = j.error || "WaveSpeed 任务失败";
+      throw new Error(typeof err === "string" ? err : JSON.stringify(err));
+    }
+    await new Promise((r) => setTimeout(r, WS_INF_POLL_MS));
+  }
+  throw new Error(
+    "等待 WaveSpeed 结果超时（生成较慢时可稍后刷新任务）；亦可登录 WaveSpeed 控制台查看任务状态"
+  );
+}
+
+function setWsInfSubmitBusy(busy) {
+  const btn = $("btnWsInfSubmit");
+  if (!btn) return;
+  btn.disabled = !!busy;
+}
+
+function wsInfIsHttpUrl(s) {
+  const t = String(s || "").trim().toLowerCase();
+  return t.startsWith("https://") || t.startsWith("http://");
+}
+
+async function submitWaveSpeedInfiniteTalkJob() {
+  const statusEl = $("wsInfStatus");
+  const vid = $("wsInfResultVideo");
+  const audioInp = $("wsInfAudioFile");
+  const imageInp = $("wsInfImageFile");
+  const audioFile = audioInp && audioInp.files ? audioInp.files[0] : null;
+  const imageFile = imageInp && imageInp.files ? imageInp.files[0] : null;
+
+  if (!audioFile) {
+    alert("请先选择口播音频文件");
+    return;
+  }
+  if (!imageFile) {
+    alert("请先选择参考图文件");
+    return;
+  }
+
+  const audioEff = String(wsInfRemote.audio || "").trim();
+  const imageEff = String(wsInfRemote.image || "").trim();
+  if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
+    alert("音频尚未上传成功或直链无效，请等待上传完成后再提交");
+    return;
+  }
+  if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
+    alert("参考图尚未上传成功或直链无效，请等待上传完成后再提交");
+    return;
+  }
+
+  const maskInp = $("wsInfMaskFile");
+  const maskFile = maskInp && maskInp.files ? maskInp.files[0] : null;
+  let maskEff = "";
+  if (maskFile) {
+    maskEff = String(wsInfRemote.mask || "").trim();
+    if (!maskEff || !wsInfIsHttpUrl(maskEff)) {
+      alert("mask 尚未上传成功或直链无效，请等待上传完成后再提交，或清除 mask 文件");
+      return;
+    }
+  }
+
+  const seedEl = $("wsInfSeed");
+  const seedRaw = seedEl ? String(seedEl.value || "").trim() : "";
+  if (seedRaw !== "") {
+    const sn = Number(seedRaw);
+    if (!Number.isInteger(sn) || sn < -1 || sn > 2147483647) {
+      alert("seed 须为 -1～2147483647 的整数，留空表示随机（-1）");
+      return;
+    }
+  }
+  const resEl = $("wsInfResolution");
+  const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
+  if (resolution !== "480p" && resolution !== "720p") {
+    alert("resolution 仅支持 480p / 720p");
+    return;
+  }
+
+  const promptStr = String(($("wsInfPrompt") && $("wsInfPrompt").value) || "").trim();
+  const seedDisp = seedRaw === "" ? "-1（随机）" : seedRaw;
+  const maskLine = maskFile ? maskFile.name : "（未使用）";
+  let promptPreview = promptStr || "（空）";
+  if (promptPreview.length > 480) promptPreview = promptPreview.slice(0, 480) + "…";
+
+  const confirmMsg = [
+    "确认提交云端渲染？",
+    "",
+    "【素材】",
+    "音频：" + audioFile.name,
+    "参考图：" + imageFile.name,
+    "Mask：" + maskLine,
+    "",
+    "【参数】",
+    "分辨率：" + resolution,
+    "Seed：" + seedDisp,
+    "提示词：" + promptPreview,
+  ].join("\n");
+
+  if (!confirm(confirmMsg)) return;
+
+  const fd = new FormData();
+  fd.append("audio_url", audioEff);
+  fd.append("image_url", imageEff);
+  if (maskEff) fd.append("mask_image_url", maskEff);
+  fd.append("prompt", promptStr);
+  fd.append("resolution", resolution);
+  fd.append("seed", seedRaw === "" ? "-1" : seedRaw);
+
+  setWsInfSubmitBusy(true);
+  if (statusEl) {
+    statusEl.textContent =
+      "正在提交 InfiniteTalk（媒体已在选文件时上传为直链，此处不再重复上传）…";
+  }
+  if (vid) {
+    vid.hidden = true;
+    vid.removeAttribute("src");
+    if (typeof vid.load === "function") vid.load();
+  }
+  try {
+    const sub = await apiForm("/api/wavespeed/infinitetalk/submit", fd);
+    const pid = sub.prediction_id;
+    if (!pid) throw new Error("服务端未返回 prediction_id");
+    if (statusEl) {
+      statusEl.textContent = `任务已创建 ${pid}，云端排队/生成中（可按定价等待数秒～数分钟）…`;
+    }
+    const done = await pollWaveSpeedInfiniteTalkResult(String(pid));
+    const outs = done.outputs || [];
+    const outUrl = outs.length ? outs[0] : "";
+    if (!outUrl) throw new Error("任务已完成但未返回输出视频 URL");
+    if (vid) {
+      vid.hidden = false;
+      vid.src = String(outUrl);
+    }
+    if (statusEl) statusEl.textContent = "已完成：下方为 WaveSpeed 返回的成片链接预览（外链）";
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    if (statusEl) statusEl.textContent = "失败：" + msg;
+    alert(msg);
+  } finally {
+    setWsInfSubmitBusy(false);
+  }
+}
+
+function wireWaveSpeedInfiniteTalkSubmit() {
+  const btn = $("btnWsInfSubmit");
+  if (!btn) return;
+  btn.addEventListener("click", () => void submitWaveSpeedInfiniteTalkJob());
 }
 
 function uiDetailsStorageKey(detailsId) {
@@ -620,6 +1470,15 @@ function applyConfigStudioButtonIcons() {
   setButtonIconContent($("btnLoad"), UI_ICONS.load, "加载");
   setButtonIconContent($("btnSave"), UI_ICONS.save, "应用分镜并编辑");
   setButtonIconContent($("btnPreviewRefresh"), UI_ICONS.refresh, "刷新预览");
+  setButtonIconContent(
+    $("audioLibRandomMusicBtn"),
+    UI_ICONS.play,
+    "随心听"
+  );
+  setButtonIconContent($("wsInfAudioBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("wsInfImageBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("wsInfMaskBrowse"), UI_ICONS.folder, "浏览…");
+  setButtonIconContent($("btnWsInfSubmit"), UI_ICONS.cloudRender, "提交云端渲染");
   setButtonIconContent(
     $("btnStripContinueRenderFull"),
     UI_ICONS.layers,
@@ -9841,6 +10700,9 @@ function init() {
   applyConfigStudioButtonIcons();
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
+  wireAudioLibraryBrowser();
+  wireWaveSpeedInfPickers();
+  wireWaveSpeedInfiniteTalkSubmit();
   wireStaticDetailsOpenPersistence();
   wireOpenDetailsLinks();
   wirePathRowClearAndExplicitOff();

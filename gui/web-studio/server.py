@@ -14,10 +14,12 @@ import base64
 import difflib
 import hashlib
 import json
+import mimetypes
 import os
 import random
 import re
 import ssl
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -121,6 +123,35 @@ def safe_workspace_relpath(rel: str) -> Path:
     p = (root / rel).resolve()
     if not _within_dir(p, root):
         raise HTTPException(status_code=400, detail="路径须位于项目根内")
+    return p
+
+
+_AUDIO_LIB_PREVIEW_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg", ".opus"}
+_AUDIO_LIB_MEDIA_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/opus",
+}
+
+
+def safe_audio_library_file(rel: str) -> Path:
+    """manifest / Web 试听：`path` 为相对 `audio/`（如 alert/foo.wav）。"""
+    rel = rel.strip().replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        raise HTTPException(status_code=400, detail="非法路径")
+    audio_root = (VIDEO_WORK / "audio").resolve()
+    p = (audio_root / rel).resolve()
+    if not _within_dir(p, audio_root):
+        raise HTTPException(status_code=400, detail="须位于 audio/ 下")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    ext = p.suffix.lower()
+    if ext not in _AUDIO_LIB_PREVIEW_EXTS:
+        raise HTTPException(status_code=400, detail="不支持的音频类型")
     return p
 
 
@@ -421,6 +452,12 @@ class InfiniteTalkRenderBody(BaseModel):
         object.__setattr__(self, "max_frame_num", mf)
         object.__setattr__(self, "frame_num", fn)
         return self
+
+
+class WaveSpeedCalculateBody(BaseModel):
+    """代理控制台计价接口的请求体（仅转发 inputs，model_uuid 由服务端固定）。"""
+
+    inputs: dict[str, Any] = Field(..., description="与 model_product/calculate 的 inputs 字段一致")
 
 
 class DuplicateBody(BaseModel):
@@ -3448,6 +3485,599 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
             "Expires": "0",
         },
     )
+
+
+@app.get("/api/audio/manifest")
+def api_audio_manifest():
+    """音效库索引，与仓库 `audio/manifest.json` 一致（供 Web Studio 检索）。"""
+    p = VIDEO_WORK / "audio" / "manifest.json"
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="audio/manifest.json 不存在")
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=500, detail="manifest.json 解析失败") from e
+    return JSONResponse(content=data)
+
+
+@app.get("/api/audio/file")
+def api_audio_file(path: str = Query(..., description="相对 audio/，与 manifest 条目的 path 一致")):
+    """浏览器试听：`audio/` 下允许扩展名的音频文件。"""
+    p = safe_audio_library_file(path)
+    mt = _AUDIO_LIB_MEDIA_TYPES.get(p.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        p,
+        media_type=mt,
+        filename=p.name,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+# --- WaveSpeed InfiniteTalk（image + audio → 口播视频），参见文档 ---
+# https://wavespeed.ai/docs/docs-api/wavespeed-ai/infinitetalk
+
+WAVESPEED_API_V3 = "https://api.wavespeed.ai/api/v3"
+WAVESPEED_CENTER_CALCULATE_URL = (
+    "https://wavespeed.ai/center/default/api/v1/model_product/calculate"
+)
+WAVESPEED_INF_MODEL_UUID = "wavespeed-ai/infinitetalk"
+_WAVESPEED_INF_MAX_AUDIO_SEC = 600.0
+_WS_INF_AUDIO_EXT = {
+    ".wav",
+    ".mp3",
+    ".m4a",
+    ".flac",
+    ".aac",
+    ".ogg",
+    ".opus",
+    ".webm",
+}
+_WS_INF_IMAGE_EXT = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".tif",
+    ".tiff",
+}
+
+
+def _wavespeed_env_path() -> Path:
+    raw = os.environ.get("WAVESPEED_ENV_FILE", "").strip()
+    if raw:
+        p = Path(raw).expanduser()
+        return p if p.is_absolute() else (VIDEO_WORK / p).resolve()
+    return (VIDEO_WORK / "account" / "wavespeed.env").resolve()
+
+
+def _wavespeed_api_key() -> str:
+    key = os.environ.get("WAVESPEED_API_KEY", "").strip()
+    if key:
+        return key
+    path = _wavespeed_env_path()
+    if not path.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="未配置 WaveSpeed：请在 account/wavespeed.env 设置 WAVESPEED_API_KEY，或导出环境变量",
+        )
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip().upper() == "WAVESPEED_API_KEY":
+            got = v.strip().strip('"').strip("'")
+            if got:
+                return got
+    raise HTTPException(
+        status_code=503,
+        detail="account/wavespeed.env 中未找到 WAVESPEED_API_KEY",
+    )
+
+
+def _wavespeed_unpack(resp: dict[str, Any]) -> dict[str, Any]:
+    if resp.get("code") != 200:
+        msg = str(resp.get("message", "") or "").strip()
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed API 错误 {resp.get('code')}: {msg}".strip(),
+        )
+    data = resp.get("data")
+    return data if isinstance(data, dict) else {}
+
+
+def _wavespeed_request_json(
+    method: str,
+    url: str,
+    *,
+    api_key: str,
+    body: dict[str, Any] | None = None,
+    timeout: float = 180.0,
+) -> dict[str, Any]:
+    hdrs = {"Authorization": f"Bearer {api_key}"}
+    data_bytes: bytes | None = None
+    if body is not None:
+        data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
+    ctx = _minimax_ssl_context()
+    try:
+        open_kw: dict[str, Any] = {"timeout": timeout}
+        if ctx is not None:
+            open_kw["context"] = ctx
+        with urllib.request.urlopen(req, **open_kw) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed HTTP {e.code}: {err_body[:1600]}",
+        ) from e
+    except urllib.error.URLError as e:
+        hint = _ssl_failure_hint(e.reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed 网络错误: {e.reason}.{hint}",
+        ) from e
+
+
+def _wavespeed_center_post_json(
+    api_key: str, url: str, body: dict[str, Any], *, timeout: float = 60.0
+) -> Any:
+    """POST wavespeed.ai/center/… JSON；响应可能是 dict 或 list。"""
+    hdrs = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method="POST")
+    ctx = _minimax_ssl_context()
+    try:
+        open_kw: dict[str, Any] = {"timeout": timeout}
+        if ctx is not None:
+            open_kw["context"] = ctx
+        with urllib.request.urlopen(req, **open_kw) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            if not raw.strip():
+                return {}
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError:
+                raise HTTPException(
+                    status_code=502,
+                    detail="WaveSpeed 计价接口返回非 JSON",
+                ) from None
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed 计价 HTTP {e.code}: {err_body[:1600]}",
+        ) from e
+    except urllib.error.URLError as e:
+        hint = _ssl_failure_hint(e.reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed 计价网络错误: {e.reason}.{hint}",
+        ) from e
+
+
+def _wavespeed_safe_upload_filename(name: str, fallback: str) -> str:
+    base = Path(name or "").name.strip() or fallback
+    base = re.sub(r"[^\w.\-]+", "_", base, flags=re.UNICODE)
+    base = base.strip("._") or fallback
+    return base[:180]
+
+
+def _wavespeed_upload_media_binary(api_key: str, content: bytes, filename: str) -> str:
+    if not content:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    fn = _wavespeed_safe_upload_filename(filename, "media.bin")
+    ctype = mimetypes.guess_type(fn)[0] or "application/octet-stream"
+    boundary = f"----------WavespeedBoundary{uuid.uuid4().hex}"
+    nl = b"\r\n"
+    parts: list[bytes] = [
+        f"--{boundary}".encode(),
+        f'Content-Disposition: form-data; name="file"; filename="{fn}"'.encode(),
+        f"Content-Type: {ctype}".encode(),
+        b"",
+        content,
+        f"--{boundary}--".encode(),
+        b"",
+    ]
+    body = nl.join(parts)
+    url = f"{WAVESPEED_API_V3}/media/upload/binary"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+        method="POST",
+    )
+    ctx = _minimax_ssl_context()
+    try:
+        open_kw: dict[str, Any] = {"timeout": 300.0}
+        if ctx is not None:
+            open_kw["context"] = ctx
+        with urllib.request.urlopen(req, **open_kw) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed 上传 HTTP {e.code}: {err_body[:1600]}",
+        ) from e
+    except urllib.error.URLError as e:
+        hint = _ssl_failure_hint(e.reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"WaveSpeed 上传失败: {e.reason}.{hint}",
+        ) from e
+    data = _wavespeed_unpack(parsed)
+    url_out = data.get("download_url") or data.get("url")
+    if not url_out:
+        raise HTTPException(status_code=502, detail="WaveSpeed 上传未返回下载 URL")
+    return str(url_out).strip()
+
+
+def _ffprobe_duration_seconds_any(source: str) -> float:
+    """读取音频时长：`source` 为本地路径或可访问的 http(s) URL。"""
+    exe = shutil.which("ffprobe")
+    if not exe:
+        raise HTTPException(
+            status_code=500,
+            detail="本机未找到 ffprobe，无法校验音频时长（请安装 ffmpeg/ffprobe）",
+        )
+    src = (source or "").strip()
+    if not src:
+        raise HTTPException(status_code=400, detail="缺少音频源路径或 URL")
+    r = subprocess.run(
+        [
+            exe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            src,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip()
+        raise HTTPException(
+            status_code=400,
+            detail="无法读取音频时长（ffprobe）" + (f": {err[:400]}" if err else ""),
+        )
+    try:
+        return float(r.stdout.strip())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="音频时长解析失败") from e
+
+
+def _ffprobe_duration_seconds(path: Path) -> float:
+    return _ffprobe_duration_seconds_any(str(path))
+
+
+def _safe_wavespeed_prediction_id(pid: str) -> str:
+    s = (pid or "").strip()
+    if not re.match(r"^[a-zA-Z0-9_-]{8,128}$", s):
+        raise HTTPException(status_code=400, detail="非法 prediction id")
+    return s
+
+
+def _wavespeed_parse_seed(raw: str) -> int:
+    s = (raw or "").strip()
+    if not s or s == "-1":
+        return -1
+    try:
+        v = int(s, 10)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="seed 须为整数，留空或 -1 表示随机")
+    if v < -1 or v > 2147483647:
+        raise HTTPException(status_code=400, detail="seed 超出允许范围（-1 ~ 2147483647）")
+    return v
+
+
+def _wavespeed_optional_media_url(label: str, raw: str) -> str | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    low = s.lower()
+    if not (low.startswith("https://") or low.startswith("http://")):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{label} 须为以 http:// 或 https:// 开头的 URL（与官方 JSON 中 audio/image 字段一致）",
+        )
+    if len(s) > 4096:
+        raise HTTPException(status_code=400, detail=f"{label} URL 过长")
+    return s
+
+
+async def _read_upload_bytes(u: UploadFile | None) -> bytes:
+    if u is None:
+        return b""
+    try:
+        return await u.read()
+    finally:
+        await u.close()
+
+
+# 须同时注册带尾斜杠路径：否则 POST …/upload/ 会落到根路径 StaticFiles（仅允许 GET/HEAD）→ 405。
+@app.post("/api/wavespeed/media/upload")
+@app.post("/api/wavespeed/media/upload/")
+async def wavespeed_media_upload(
+    file: UploadFile = File(...),
+    slot: str = Form(..., description="audio | image | mask"),
+) -> dict[str, Any]:
+    """选择本地文件后立即上传 WaveSpeed media/upload/binary，返回直链供计价与提交使用。"""
+    slot_norm = (slot or "").strip().lower()
+    if slot_norm not in ("audio", "image", "mask"):
+        raise HTTPException(status_code=400, detail="slot 须为 audio / image / mask")
+    api_key = _wavespeed_api_key()
+    try:
+        raw = await file.read()
+    finally:
+        await file.close()
+    if not raw:
+        raise HTTPException(status_code=400, detail="文件为空")
+    ext = _safe_suffix(file.filename or "")
+    tmp_audio: Path | None = None
+    dur_sec: float | None = None
+    try:
+        if slot_norm == "audio":
+            if ext not in _WS_INF_AUDIO_EXT:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"音频扩展名不支持（允许：{', '.join(sorted(_WS_INF_AUDIO_EXT))}）",
+                )
+            with tempfile.NamedTemporaryFile(suffix=ext or ".audio", delete=False) as tf:
+                tf.write(raw)
+                tmp_audio = Path(tf.name)
+            dur_sec = _ffprobe_duration_seconds(tmp_audio)
+            if dur_sec > _WAVESPEED_INF_MAX_AUDIO_SEC + 0.05:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"音频时长约 {dur_sec:.1f}s，超过允许的 "
+                        f"{_WAVESPEED_INF_MAX_AUDIO_SEC:.0f}s（10 分钟）"
+                    ),
+                )
+        elif ext not in _WS_INF_IMAGE_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"图片扩展名不支持（允许：{', '.join(sorted(_WS_INF_IMAGE_EXT))}）",
+            )
+        fn = file.filename or f"{slot_norm}{ext or '.bin'}"
+        url = _wavespeed_upload_media_binary(api_key, raw, fn)
+        out: dict[str, Any] = {"url": url}
+        if dur_sec is not None:
+            out["duration_sec"] = round(float(dur_sec), 3)
+        return out
+    finally:
+        if tmp_audio is not None:
+            try:
+                tmp_audio.unlink()
+            except OSError:
+                pass
+
+
+@app.post("/api/wavespeed/calculate")
+@app.post("/api/wavespeed/calculate/")
+def wavespeed_calculate(body: WaveSpeedCalculateBody) -> Any:
+    """代理控制台 model_product/calculate，用于预估积分/价格。"""
+    api_key = _wavespeed_api_key()
+    if not isinstance(body.inputs, dict):
+        raise HTTPException(status_code=400, detail="inputs 须为 JSON 对象")
+    payload = {
+        "model_uuid": WAVESPEED_INF_MODEL_UUID,
+        "inputs": body.inputs,
+    }
+    return _wavespeed_center_post_json(api_key, WAVESPEED_CENTER_CALCULATE_URL, payload)
+
+
+@app.post("/api/wavespeed/infinitetalk/submit")
+@app.post("/api/wavespeed/infinitetalk/submit/")
+async def wavespeed_infinitetalk_submit(
+    audio: UploadFile | None = File(None, description="口播音频二进制；与 audio_url 二选一"),
+    image: UploadFile | None = File(None, description="参考图；与 image_url 二选一"),
+    mask_image: UploadFile | None = File(None, description="可选 mask；与 mask_image_url 二选一"),
+    audio_url: str = Form("", description="已有音频直链，形如 static.wavespeed.ai/..."),
+    image_url: str = Form("", description="已有参考图直链"),
+    mask_image_url: str = Form("", description="已有 mask 直链"),
+    prompt: str = Form(""),
+    resolution: str = Form("720p"),
+    seed: str = Form("-1"),
+) -> dict[str, Any]:
+    """
+    InfiniteTalk 请求体里的 audio/image 必须是 URL（见官方文档）。
+    - 若上传本地文件：服务端先 POST WaveSpeed「媒体上传」接口换 download_url，再提交任务。
+    - 若填写 audio_url/image_url：直接使用（须外网可访问），跳过对应文件上传。
+    """
+    api_key = _wavespeed_api_key()
+
+    audio_bytes = await _read_upload_bytes(audio)
+    image_bytes = await _read_upload_bytes(image)
+    mask_bytes = await _read_upload_bytes(mask_image)
+
+    audio_remote = _wavespeed_optional_media_url("音频 audio_url", audio_url)
+    image_remote = _wavespeed_optional_media_url("参考图 image_url", image_url)
+    mask_remote = _wavespeed_optional_media_url("mask_image URL", mask_image_url)
+
+    has_audio_file = bool(audio_bytes)
+    has_audio_remote = audio_remote is not None
+    if has_audio_file == has_audio_remote:
+        raise HTTPException(
+            status_code=400,
+            detail="音频须指定其一：上传本地文件，或填写可从外网访问的音频 URL（二者勿同时使用）",
+        )
+    has_img_file = bool(image_bytes)
+    has_img_remote = image_remote is not None
+    if has_img_file == has_img_remote:
+        raise HTTPException(
+            status_code=400,
+            detail="参考图须指定其一：上传本地文件，或填写图片 URL",
+        )
+    if mask_bytes and mask_remote:
+        raise HTTPException(status_code=400, detail="mask 请勿同时上传文件并填写 URL")
+
+    audio_ext = _safe_suffix(audio.filename or "") if has_audio_file else ""
+    img_ext = _safe_suffix(image.filename or "") if has_img_file else ""
+    if has_audio_file:
+        if audio_ext not in _WS_INF_AUDIO_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"音频扩展名不支持（允许：{', '.join(sorted(_WS_INF_AUDIO_EXT))}）",
+            )
+    if has_img_file:
+        if img_ext not in _WS_INF_IMAGE_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"参考图扩展名不支持（允许：{', '.join(sorted(_WS_INF_IMAGE_EXT))}）",
+            )
+    if mask_bytes:
+        mx = _safe_suffix(mask_image.filename or "") if mask_image else ""
+        if mx not in _WS_INF_IMAGE_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"mask 扩展名不支持（允许：{', '.join(sorted(_WS_INF_IMAGE_EXT))}）",
+            )
+
+    res = (resolution or "720p").strip().lower()
+    if res not in ("480p", "720p"):
+        raise HTTPException(status_code=400, detail="resolution 仅支持 480p / 720p")
+    seed_int = _wavespeed_parse_seed(seed)
+
+    tmp_audio: Path | None = None
+    try:
+        if has_audio_file:
+            with tempfile.NamedTemporaryFile(suffix=audio_ext, delete=False) as tf:
+                tf.write(audio_bytes)
+                tmp_audio = Path(tf.name)
+            dur = _ffprobe_duration_seconds(tmp_audio)
+        else:
+            if audio_remote is None:
+                raise HTTPException(status_code=500, detail="内部错误：缺少音频 URL")
+            dur = _ffprobe_duration_seconds_any(audio_remote)
+        if dur > _WAVESPEED_INF_MAX_AUDIO_SEC + 0.05:
+            raise HTTPException(
+                status_code=400,
+                detail=f"音频时长约 {dur:.1f}s，超过允许的 {_WAVESPEED_INF_MAX_AUDIO_SEC:.0f}s（10 分钟）",
+            )
+    finally:
+        if tmp_audio is not None:
+            try:
+                tmp_audio.unlink()
+            except OSError:
+                pass
+
+    if has_audio_file:
+        audio_final = _wavespeed_upload_media_binary(
+            api_key, audio_bytes, audio.filename or f"audio{audio_ext}"
+        )
+    else:
+        audio_final = audio_remote  # type: ignore[assignment]
+
+    if has_img_file:
+        image_final = _wavespeed_upload_media_binary(
+            api_key, image_bytes, image.filename or f"image{img_ext}"
+        )
+    else:
+        image_final = image_remote  # type: ignore[assignment]
+
+    mask_final: str | None = None
+    if mask_bytes:
+        mn = (mask_image.filename if mask_image else "") or "mask.png"
+        mask_final = _wavespeed_upload_media_binary(api_key, mask_bytes, mn)
+    elif mask_remote:
+        mask_final = mask_remote
+
+    payload: dict[str, Any] = {
+        "audio": audio_final,
+        "image": image_final,
+        "resolution": res,
+        "seed": seed_int,
+    }
+    if mask_final:
+        payload["mask_image"] = mask_final
+    pt = (prompt or "").strip()
+    if pt:
+        payload["prompt"] = pt[:8000]
+
+    submit_url = f"{WAVESPEED_API_V3}/wavespeed-ai/infinitetalk"
+    wrapped = _wavespeed_request_json(
+        "POST",
+        submit_url,
+        api_key=api_key,
+        body=payload,
+        timeout=180.0,
+    )
+    data = _wavespeed_unpack(wrapped)
+    pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
+    if not pid:
+        raise HTTPException(status_code=502, detail="WaveSpeed 未返回任务 id")
+    return {"prediction_id": str(pid), "status": data.get("status")}
+
+
+def _wavespeed_get_prediction_status(api_key: str, pid: str) -> dict[str, Any]:
+    """优先文档推荐的 …/result；若 404 再尝试 …/predictions/{id}。"""
+    qid = urllib.parse.quote(pid, safe="")
+    urls = (
+        f"{WAVESPEED_API_V3}/predictions/{qid}/result",
+        f"{WAVESPEED_API_V3}/predictions/{qid}",
+    )
+    last_exc: HTTPException | None = None
+    for url in urls:
+        try:
+            wrapped = _wavespeed_request_json("GET", url, api_key=api_key, timeout=90.0)
+            return _wavespeed_unpack(wrapped)
+        except HTTPException as e:
+            last_exc = e
+            det = str(e.detail or "")
+            if url.endswith("/result") and "404" in det:
+                continue
+            raise
+    if last_exc:
+        raise last_exc
+    return {}
+
+
+@app.get("/api/wavespeed/infinitetalk/result/{prediction_id}")
+def wavespeed_infinitetalk_result(prediction_id: str) -> dict[str, Any]:
+    """代理查询 WaveSpeed 任务状态与 outputs（不向浏览器暴露 API Key）。"""
+    pid = _safe_wavespeed_prediction_id(prediction_id)
+    api_key = _wavespeed_api_key()
+    data = _wavespeed_get_prediction_status(api_key, pid)
+    outs = data.get("outputs")
+    if isinstance(outs, str):
+        outs = [outs]
+    elif not isinstance(outs, list):
+        outs = []
+    err = data.get("error")
+    if isinstance(err, dict):
+        err = json.dumps(err, ensure_ascii=False)
+    elif err is not None:
+        err = str(err)
+    return {
+        "id": str(data.get("id") or pid),
+        "status": data.get("status"),
+        "outputs": outs,
+        "error": err or None,
+        "model": data.get("model"),
+    }
 
 
 static_dir = HERE / "static"

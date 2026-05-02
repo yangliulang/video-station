@@ -170,6 +170,29 @@ def safe_output_video_path(rel: str) -> Path:
     return p
 
 
+_MATERIAL_PREVIEW_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+
+def safe_material_image_file(rel: str) -> Path:
+    """Web Studio：预览 material/ 下图片（如 MiniMax 文生图落盘结果）。"""
+    rel = rel.strip().replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        raise HTTPException(status_code=400, detail="非法路径")
+    root = VIDEO_WORK.resolve()
+    p = (root / rel).resolve()
+    if not _within_dir(p, root):
+        raise HTTPException(status_code=400, detail="路径须位于项目根内")
+    mat_root = (VIDEO_WORK / "material").resolve()
+    if not _within_dir(p, mat_root):
+        raise HTTPException(status_code=400, detail="须位于 material/ 下")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    ext = p.suffix.lower()
+    if ext not in _MATERIAL_PREVIEW_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="不支持的图片类型")
+    return p
+
+
 def _safe_suffix(name: str) -> str:
     s = Path(name or "").suffix.lower()
     if len(s) > 10:
@@ -943,6 +966,22 @@ class MinimaxImageGenReq(BaseModel):
     aigc_watermark: bool = False
     style_type: str | None = None
     style_weight: float | None = Field(default=None, gt=0, le=1)
+    subject_reference_image_file: str | None = Field(
+        default=None,
+        max_length=25_000_000,
+        description=(
+            "图生图：参考图，公网 URL 或 data:image/...;base64,...；"
+            "写入 subject_reference[{type: character, image_file: ...}]"
+        ),
+    )
+
+    @field_validator("subject_reference_image_file", mode="before")
+    @classmethod
+    def _norm_subject_ref_image(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        return s if s else None
 
     @field_validator("keyword", mode="before")
     @classmethod
@@ -1027,6 +1066,12 @@ def minimax_image_generate(body: MinimaxImageGenReq) -> dict[str, Any]:
     if body.model == "image-01-live" and st:
         sw = float(body.style_weight) if body.style_weight is not None else 0.8
         payload["style"] = {"style_type": st, "style_weight": sw}
+
+    ref_img = (body.subject_reference_image_file or "").strip()
+    if ref_img:
+        payload["subject_reference"] = [
+            {"type": "character", "image_file": ref_img}
+        ]
 
     resp = _http_json(
         "POST",
@@ -3480,6 +3525,28 @@ def preview_video(path: str = Query(..., description="相对 output/，如 2026-
         filename=p.name,
         headers={
             # 预览成片可能被同路径反复覆盖；强制禁用缓存，避免播放器拿到旧内容。
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/api/workspace/image")
+def api_workspace_image(
+    path: str = Query(
+        ...,
+        description="相对仓库根，须位于 material/ 下，如 material/foo/scene_1/a.png",
+    ),
+):
+    """浏览器预览 material/ 下图片（须白名单扩展名）。"""
+    p = safe_material_image_file(path)
+    mt = mimetypes.guess_type(p.name)[0] or "image/png"
+    return FileResponse(
+        p,
+        media_type=mt,
+        filename=p.name,
+        headers={
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
             "Pragma": "no-cache",
             "Expires": "0",

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=125" />
+  <link rel="stylesheet" href="/styles.css?v=130" />
 </head>
 <body>
   <header class="top">
@@ -51,18 +51,24 @@
 
   <main class="layout-studio">
     <div class="layout-studio__edit">
-      <section class="card card--collapsed">
+      <section class="card tpl-scene-edit-shell" id="tplSceneEditShell">
         <div class="card__head">
-          <h2 id="headingConfigTpl">配置模版</h2>
+          <h2 id="headingTplSceneEdit">模版分镜编辑</h2>
           <button
             type="button"
             class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyConfigTpl"
+            aria-expanded="true"
+            aria-controls="cardBodyTplSceneEdit"
             title="折叠或展开此面板"
           ></button>
         </div>
-        <div class="card__body" id="cardBodyConfigTpl">
+        <div class="card__body tpl-scene-edit-body" id="cardBodyTplSceneEdit">
+
+      <details class="tpl-scene-edit-sub scene-bgm-mod" id="tplDetConfigTpl">
+        <summary>
+          <h2 id="headingConfigTpl">配置模版</h2>
+        </summary>
+        <div class="tpl-scene-edit-sub-inner">
         <div class="row">
           <label class="grow tpl-template-field">
             <span class="tpl-template-label-row">
@@ -73,7 +79,7 @@
           </label>
           <button type="button" id="btnLoad">加载</button>
         </div>
-        <p class="hint">保存会重写 JSON5 文件，<strong>原文件中的注释会丢失</strong>，请用 Git 管理或保留母版副本。</p>
+        <p class="hint">保存会<strong>整文件重写</strong> JSON5（先解析为数据再写出），<strong>无法保留</strong>原文件中的注释与空白格式；重要说明请用 Git / 母版副本留存，或在保存后用编辑器补注释。</p>
         <div class="root-template-flags" role="group" aria-label="模版根级调试开关">
           <label class="root-flag-label">
             <input type="checkbox" id="cfgRenderDebug" />
@@ -83,12 +89,31 @@
             <input type="checkbox" id="cfgLocalTtsDebug" />
             <span><code>local_tts_debug</code> 本机 TTS，跳过 MiniMax（省钱调画面/节奏）</span>
           </label>
-          <div class="root-minimax-voice-row">
-            <label class="grow">MiniMax 远程音色 <code>voice_id</code>
+          <div class="root-minimax-voice-tts-row" role="group" aria-label="MiniMax 远程音色与 TTS 参数">
+            <label class="hw-fld root-minimax-voice-fld">
+              <span class="hw-lbl">MiniMax 远程音色 <code>voice_id</code></span>
               <select id="cfgMinimaxVoiceSelect" aria-label="当前模版渲染用的 MiniMax 音色"></select>
             </label>
+            <label class="hw-fld root-minimax-tts-fld">
+              <span class="hw-lbl">语速 <code>minimax.speed</code></span>
+              <input type="number" id="cfgMinimaxSpeed" min="0.5" max="2.5" step="0.01" placeholder="1.04" aria-describedby="rootMinimaxTtsParamsHint" />
+            </label>
+            <label class="hw-fld root-minimax-tts-fld">
+              <span class="hw-lbl">情感 <code>minimax.emotion</code></span>
+              <select id="cfgMinimaxEmotion" aria-describedby="rootMinimaxTtsParamsHint">
+                <option value="">（不指定）</option>
+                <option value="happy">happy</option>
+                <option value="sad">sad</option>
+                <option value="angry">angry</option>
+                <option value="fearful">fearful</option>
+                <option value="disgusted">disgusted</option>
+                <option value="surprised">surprised</option>
+                <option value="calm">calm</option>
+                <option value="whipser">whipser</option>
+              </select>
+            </label>
           </div>
-          <p class="hint root-minimax-voice-hint">选项来自 <code>account/minimax.env</code> 的 <code>MINIMAX_TTS_VOICE_ID</code> / <code>MINIMAX_TTS_VOICE_ID_*</code>；按<strong>当前模版路径</strong>单独记忆。非空时全流程渲染会带 <code>--voice-id</code>（覆盖环境变量与模版里的音色）。勾选「本机 TTS」时 MiniMax 不参与，此项无效。</p>
+          <p class="hint root-minimax-voice-hint" id="rootMinimaxTtsParamsHint">选项来自 <code>account/minimax.env</code> 的 <code>MINIMAX_TTS_VOICE_ID</code> / <code>MINIMAX_TTS_VOICE_ID_*</code>；按<strong>当前模版路径</strong>单独记忆。非空时全流程渲染会带 <code>--voice-id</code>（覆盖环境变量与模版里的音色）。勾选「本机 TTS」时 MiniMax 不参与，此项无效。<strong>语速 / 情感</strong>写入模版根级 <code>minimax.speed</code> · <code>minimax.emotion</code>，与 JSON 一致；留空保存则不在模版中保留该键（沿用管线默认）。</p>
         </div>
 
         <fieldset class="hw-fs root-canvas-fs" aria-labelledby="legendRootCanvas">
@@ -110,20 +135,13 @@
           </div>
         </fieldset>
         </div>
-      </section>
+      </details>
 
-      <section class="card card--collapsed hooks-defaults-card" id="hooksDefaultsCard" hidden>
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod hooks-defaults-card" id="hooksDefaultsCard" hidden>
+        <summary>
           <h2 id="headingHooksDefaults">钩子默认配置 <code>hooks_defaults</code></h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyHooksDefaults"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodyHooksDefaults">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodyHooksDefaults">
         <p class="hint hint--mb">根级钩子默认配置。与分镜级 <code>scenes[].hooks</code> 浅合并，根级默认优先。用于正文内 <code>&lt;hook id="…"&gt;…&lt;/hook&gt;</code> 的文本/媒体叠层（drawtext 或图/视频）。</p>
 
         <details class="scene-bgm-mod hooks-defaults-sub" id="hooksDefaultsDetMotion">
@@ -317,20 +335,13 @@
           <button type="button" id="btnSaveHooksDefaults" class="primary">保存钩子默认配置</button>
         </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card card--collapsed hotwords-defaults-card" id="hotwordsDefaultsCard" hidden>
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod hotwords-defaults-card" id="hotwordsDefaultsCard" hidden>
+        <summary>
           <h2 id="headingHotwordsDefaults">热词默认配置 <code>hotwords_defaults</code></h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyHotwordsDefaults"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodyHotwordsDefaults">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodyHotwordsDefaults">
         <p class="hint hint--mb">根级默认，与 <code>scenes[].hotwords_defaults</code> 及单条 <code>hotwords[]</code> 浅合并（后者覆盖前者）。影响纯文案行内高亮字色、相对字幕放大与 KTV 染色等；与热词编辑弹窗字段一致。</p>
 
         <fieldset class="hw-fs">
@@ -408,20 +419,13 @@
           <button type="button" id="btnSaveHotwordsDefaults" class="primary">保存热词默认配置</button>
         </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card card--collapsed background-card" id="backgroundCard" hidden>
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod background-card" id="backgroundCard" hidden>
+        <summary>
           <h2 id="headingBackground">视频背景配置 <code>background</code></h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyBackground"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodyBackground">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodyBackground">
         <p class="hint">根级视频背景配置。未写 <code>media</code> 时成片仅用上方 <code>color</code> 铺底；与输出成片同路径的底视频会叠出旧画面，请避免。</p>
         
         <fieldset class="hw-fs">
@@ -465,20 +469,13 @@
           <button type="button" id="btnSaveBackground" class="primary">保存背景配置</button>
         </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card card--collapsed" id="scenePickSection">
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod" id="scenePickSection">
+        <summary>
           <h2 id="headingScenesPick">分镜</h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyScenePick"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodyScenePick">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodyScenePick">
         <div class="row scene-pick-row">
           <span class="scene-pick-label">当前编辑</span>
           <label class="root-flag-label scene-pick-toggle" title="勾选后仅渲染当前分镜；不勾选则全镜渲染">
@@ -491,21 +488,13 @@
         </div>
         <p class="hint">先加载模版；在此选择要编辑的分镜，下方「编辑分镜」仅展示当前镜。</p>
         </div>
-      </section>
+      </details>
 
-
-      <section class="card card--collapsed scene-title-card" id="sceneTitleCard" hidden>
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod scene-title-card" id="sceneTitleCard" hidden>
+        <summary>
           <h2 id="headingSceneTitle">分镜标题 <code>scene_title</code></h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodySceneTitle"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodySceneTitle">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodySceneTitle">
         <p class="hint scene-title-scene-hint" id="sceneTitleSceneHint"></p>
         <p class="hint">针对上方「当前编辑」选中的分镜。与根级 <code>scene_title_defaults</code> 浅合并，本分镜优先。用于片头/金句叠字（drawtext）、可选先 TTS 再正文等，详见管线说明。</p>
         <label class="root-flag-label scene-title-enable-row">
@@ -517,25 +506,22 @@
           <textarea id="sceneTitleText" rows="3" spellcheck="false" placeholder="例如：嗨！大家好，我是六郎。" disabled></textarea>
         </label>
         </div>
-      </section>
+      </details>
 
-      <section class="card card--collapsed" id="sceneEditorSection">
-        <div class="card__head">
+      <details class="tpl-scene-edit-sub scene-bgm-mod" id="sceneEditorSection">
+        <summary>
           <h2 id="headingEditScene">编辑分镜</h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodySceneEditor"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodySceneEditor">
+        </summary>
+        <div class="tpl-scene-edit-sub-inner" id="cardBodySceneEditor">
         <div id="sceneEditor" class="scene-editor-single"></div>
-        <div class="scene-editor-actions">
-          <button type="button" id="btnSave" class="primary">应用分镜并编辑</button>
-          <p class="hint scene-editor-save-hint">将当前镜写回模版前会确认（口播、间隔、bridge_after 等）；其余分镜将不参与本趟管线。保存会覆盖磁盘 JSON5。</p>
         </div>
+      </details>
+
+      <div class="tpl-scene-edit-footer scene-editor-actions">
+        <button type="button" id="btnSave" class="primary">应用分镜并编辑</button>
+        <p class="hint scene-editor-save-hint">将当前镜写回模版前会确认（口播、间隔、bridge_after 等）；其余分镜将不参与本趟管线。保存会覆盖磁盘 JSON5。</p>
+      </div>
+
         </div>
       </section>
     </div>
@@ -1600,6 +1586,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=170"></script>
+  <script src="/app.js?v=174"></script>
 </body>
 </html>

@@ -215,6 +215,73 @@ main.layout-studio {
   min-width: 0;
   grid-column: 1;
 }
+
+/* 「模版分镜编辑」总卡片：内层块为与钩子子段同款的 details */
+.tpl-scene-edit-shell.card {
+  margin-bottom: 0;
+}
+.tpl-scene-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.tpl-scene-edit-body > .tpl-scene-edit-sub {
+  margin-bottom: 0.55rem;
+}
+.tpl-scene-edit-body > .tpl-scene-edit-sub:last-of-type {
+  margin-bottom: 0;
+}
+.tpl-scene-edit-sub > summary {
+  list-style: none;
+}
+.tpl-scene-edit-sub > summary::-webkit-details-marker {
+  display: none;
+}
+.tpl-scene-edit-sub.scene-bgm-mod > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e6edf3;
+}
+/* 右侧开合箭头（与顶栏卡片折叠按钮同款 chevron） */
+.tpl-scene-edit-sub.scene-bgm-mod > summary::after {
+  content: "";
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  margin-left: auto;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  transition: transform 0.18s ease;
+  opacity: 0.95;
+}
+.tpl-scene-edit-sub.scene-bgm-mod:not([open]) > summary::after {
+  transform: rotate(-90deg);
+}
+.tpl-scene-edit-sub.scene-bgm-mod > summary h2 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  line-height: 1.35;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 0;
+}
+.tpl-scene-edit-sub-inner {
+  padding: 0.35rem 0.65rem 0.75rem;
+  border-top: 1px solid #30363d;
+  background: rgba(13, 17, 23, 0.25);
+}
+.tpl-scene-edit-footer {
+  margin-top: 0.65rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #30363d;
+}
 .layout-studio__preview {
   min-width: 0;
   grid-column: 2;
@@ -842,26 +909,41 @@ textarea::-webkit-scrollbar-thumb:hover {
   flex-shrink: 0;
 }
 
-.root-minimax-voice-row {
-  width: 100%;
-  margin-top: 0.15rem;
-}
-.root-minimax-voice-row label.grow {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  width: 100%;
-  max-width: 100%;
-  cursor: default;
-}
-.root-minimax-voice-row select {
-  width: 100%;
-  max-width: 100%;
-}
 p.hint.root-minimax-voice-hint {
   margin: 0.35rem 0 0;
   font-size: 0.82rem;
   line-height: 1.45;
+}
+
+/* MiniMax voice_id + speed + emotion：同一行；极窄时横向滚动 */
+.root-minimax-voice-tts-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 0.65rem 1rem;
+  width: 100%;
+  margin-top: 0.15rem;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.root-minimax-voice-tts-row > .hw-fld {
+  margin-bottom: 0;
+}
+.root-minimax-voice-tts-row .root-minimax-voice-fld {
+  flex: 1 1 0;
+  min-width: 9rem;
+}
+.root-minimax-voice-tts-row .root-minimax-tts-fld {
+  flex: 0 1 7.5rem;
+  min-width: 6.25rem;
+  max-width: 11rem;
+}
+.root-minimax-voice-tts-row .root-minimax-voice-fld select,
+.root-minimax-voice-tts-row .root-minimax-tts-fld input,
+.root-minimax-voice-tts-row .root-minimax-tts-fld select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .scene-title-card .scene-title-scene-hint {
@@ -1726,8 +1808,54 @@ details.scene-minimax-gen:not([open]) > summary {
   align-items: end;
   margin-bottom: 0.55rem;
 }
-/* 文生图：第二行 n | seed */
-.scene-minimax-ctrl-row--params2 {
+/* 图生图：纵向堆叠，与 WaveSpeed inf-upload-row / ws-inf-upload-stack 一致 */
+.scene-minimax-i2i-hint {
+  margin: 0 0 0.5rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.scene-minimax-i2i-wrap.scene-minimax-fld--invalid {
+  outline: 1px solid #f85149;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.scene-minimax-i2i-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+}
+.row.scene-minimax-i2i-line {
+  align-items: stretch;
+  margin-bottom: 0;
+  flex-wrap: nowrap;
+}
+.scene-minimax-i2i-line > label.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.scene-minimax-i2i-stack .scene-minimax-i2i-fld.scene-minimax-fld--block {
+  margin-bottom: 0;
+}
+.scene-minimax-i2i-stack .inf-upload-picker {
+  min-width: 0;
+}
+.scene-minimax-i2i-stack .inf-upload-picker .btn-mini {
+  flex-shrink: 0;
+}
+.scene-minimax-i2i-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 140px;
+  width: auto;
+  height: auto;
+  margin-top: 0.35rem;
+  border-radius: 6px;
+  border: 1px solid #30363d;
+  object-fit: contain;
+}
+
   display: grid;
   grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
   gap: 0.65rem 0.85rem;
@@ -1901,6 +2029,121 @@ details.scene-minimax-gen:not([open]) > summary {
   padding: 0 !important;
   min-height: 0 !important;
   border: none !important;
+}
+
+/* MiniMax 文生图：生成结果缩略图 + 点击放大 */
+.mmx-img-gen-preview-host {
+  margin: 0.35rem 0 0.5rem;
+}
+.mmx-img-gen-preview-host[hidden] {
+  display: none !important;
+}
+.mmx-img-gen-preview-hint {
+  margin: 0 0 0.4rem;
+  font-size: 0.76rem;
+}
+.mmx-img-gen-thumb-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.mmx-img-gen-thumb-wrap {
+  flex: 0 0 auto;
+}
+.mmx-img-gen-thumb {
+  display: block;
+  max-height: 120px;
+  max-width: min(180px, 42vw);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid #30363d;
+  background: #0d1117;
+  cursor: pointer;
+}
+.mmx-img-gen-thumb:hover {
+  border-color: #58a6ff;
+  box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.35);
+}
+.mmx-img-gen-thumb:focus-visible {
+  outline: 2px solid #58a6ff;
+  outline-offset: 2px;
+}
+
+.workspace-image-lightbox {
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+}
+.workspace-image-lightbox::backdrop {
+  background: rgba(1, 4, 9, 0.88);
+}
+.workspace-image-lightbox__scrim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: min(96vw, 1200px);
+  min-height: min(90vh, 880px);
+  padding: 1rem;
+  box-sizing: border-box;
+}
+.workspace-image-lightbox__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: 100%;
+}
+.workspace-image-lightbox__close {
+  align-self: flex-end;
+  flex-shrink: 0;
+}
+.workspace-image-lightbox__img {
+  display: block;
+  max-width: 92vw;
+  max-height: min(82vh, 900px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid #30363d;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+.workspace-image-lightbox__cap {
+  margin: 0;
+  max-width: 92vw;
+  text-align: center;
+  word-break: break-all;
+  font-size: 0.76rem;
+  color: #e6edf3;
+}
+
+html[data-theme="light"] .mmx-img-gen-thumb {
+  background: #fff;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .mmx-img-gen-thumb:hover {
+  border-color: #0969da;
+  box-shadow: 0 0 0 1px rgba(9, 105, 218, 0.28);
+}
+html[data-theme="light"] .mmx-img-gen-thumb:focus-visible {
+  outline-color: #0969da;
+}
+html[data-theme="light"] .workspace-image-lightbox__img {
+  border-color: #d0d7de;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+html[data-theme="light"] .workspace-image-lightbox__cap {
+  color: #24292f;
+}
+html[data-theme="light"] .workspace-image-lightbox::backdrop {
+  background: rgba(255, 255, 255, 0.86);
 }
 
 details.scene-bridge {
@@ -3687,6 +3930,16 @@ html[data-theme="light"] .hook-mgr-mod > summary {
 /* BGM ①②③：summary 下方实线为 fieldset 顶边，原 #30363d 在浅色下过深 */
 html[data-theme="light"] .scene-bgm-mod > .hw-fs.scene-bgm-fs {
   border-top: 1px solid #d0d7de;
+}
+html[data-theme="light"] .tpl-scene-edit-sub-inner {
+  background: rgba(246, 248, 250, 0.65);
+  border-top-color: #d0d7de;
+}
+html[data-theme="light"] .tpl-scene-edit-sub.scene-bgm-mod > summary::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2357606a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+html[data-theme="light"] .tpl-scene-edit-footer {
+  border-top-color: #d0d7de;
 }
 html[data-theme="light"] details.scene-bgm .hw-fs.scene-bgm-fs legend {
   color: #57606a;

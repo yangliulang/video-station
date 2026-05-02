@@ -465,6 +465,7 @@ function prependCardHeadingIcon(h2, pathsInner) {
 }
 
 function applyConfigStudioHeadingIcons() {
+  prependCardHeadingIcon($("headingTplSceneEdit"), UI_ICONS.layers);
   prependCardHeadingIcon($("headingConfigTpl"), UI_ICONS.headingTpl);
   prependCardHeadingIcon($("headingHooksDefaults"), UI_ICONS.headingHooksDefaults);
   prependCardHeadingIcon(
@@ -523,7 +524,11 @@ function wireCardPanelCollapses() {
     const body = bodyId ? document.getElementById(bodyId) : null;
     if (!section || !body) return;
     const rememberedCollapsed = loadCollapsedState(bodyId);
-    if (rememberedCollapsed !== null) {
+    if (section.classList.contains("tpl-scene-edit-shell")) {
+      if (rememberedCollapsed !== null) {
+        section.classList.toggle("card--collapsed", rememberedCollapsed);
+      }
+    } else if (rememberedCollapsed !== null) {
       section.classList.toggle("card--collapsed", rememberedCollapsed);
     } else {
       section.classList.add("card--collapsed");
@@ -1427,6 +1432,13 @@ function bindUiDetailsOpenPersistence(detailsEl, detailsId, fallbackOpen = false
 /** 配置页与弹窗内带固定 id 的 details（与卡片折叠独立存储，父子可同时记忆） */
 function wireStaticDetailsOpenPersistence() {
   const ids = [
+    "tplDetConfigTpl",
+    "hooksDefaultsCard",
+    "hotwordsDefaultsCard",
+    "backgroundCard",
+    "scenePickSection",
+    "sceneTitleCard",
+    "sceneEditorSection",
     "hooksDefaultsDetMotion",
     "hooksDefaultsDetDrawtext",
     "hooksDefaultsDetMedia",
@@ -1876,6 +1888,85 @@ function collectRootTemplateFlagsIntoCfg() {
   if (lt) {
     if (lt.checked) cfg.local_tts_debug = true;
     else delete cfg.local_tts_debug;
+  }
+}
+
+/** 模版根级 minimax.speed / minimax.emotion ↔ 表单（与 JSON5 一致）。 */
+function syncMinimaxTtsExtrasFromCfg() {
+  if (!cfg) return;
+  const mm =
+    cfg.minimax && typeof cfg.minimax === "object" && !Array.isArray(cfg.minimax)
+      ? cfg.minimax
+      : {};
+  const sp = $("cfgMinimaxSpeed");
+  const em = $("cfgMinimaxEmotion");
+  if (sp) {
+    if (mm.speed != null && String(mm.speed).trim() !== "") {
+      const n = Number(mm.speed);
+      sp.value =
+        Number.isFinite(n) && n >= 0.25 && n <= 4 ? String(n) : "";
+    } else {
+      sp.value = "";
+    }
+  }
+  if (em) {
+    const ev =
+      mm.emotion != null && String(mm.emotion).trim() !== ""
+        ? String(mm.emotion).trim()
+        : "";
+    if (em.tagName === "SELECT") {
+      const knownBefore = Array.from(em.options).some((o) => o.value === ev);
+      if (ev && !knownBefore) {
+        const opt = document.createElement("option");
+        opt.value = ev;
+        opt.textContent = "模版 · " + ev;
+        em.appendChild(opt);
+      }
+      em.value = ev;
+    } else {
+      em.value = ev;
+    }
+  }
+}
+
+function collectMinimaxTtsExtrasIntoCfg() {
+  if (!cfg) return;
+  const sp = $("cfgMinimaxSpeed");
+  const em = $("cfgMinimaxEmotion");
+  const hadMinimax =
+    cfg.minimax &&
+    typeof cfg.minimax === "object" &&
+    !Array.isArray(cfg.minimax);
+  const rawSp = sp && sp.value != null ? String(sp.value).trim() : "";
+  const rawEm = em && em.value != null ? String(em.value).trim() : "";
+  if (!hadMinimax && !rawSp && !rawEm) {
+    return;
+  }
+  if (
+    !cfg.minimax ||
+    typeof cfg.minimax !== "object" ||
+    Array.isArray(cfg.minimax)
+  ) {
+    cfg.minimax = {};
+  }
+  if (sp) {
+    if (!rawSp) {
+      delete cfg.minimax.speed;
+    } else {
+      const n = parseFloat(rawSp);
+      if (Number.isFinite(n) && n >= 0.25 && n <= 4) {
+        cfg.minimax.speed = n;
+      } else {
+        delete cfg.minimax.speed;
+      }
+    }
+  }
+  if (em) {
+    if (!rawEm) delete cfg.minimax.emotion;
+    else cfg.minimax.emotion = rawEm;
+  }
+  if (Object.keys(cfg.minimax).length === 0) {
+    delete cfg.minimax;
   }
 }
 
@@ -8995,6 +9086,138 @@ async function deleteHotwordDialog() {
 /**
  * 与 server._minimax_save_stem_from_prompt 一致：在 prompt 前最多 maxChars 字内随机取一段作 keyword（保存名）。
  */
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ""));
+    fr.onerror = () => reject(fr.error || new Error("读取文件失败"));
+    fr.readAsDataURL(file);
+  });
+}
+
+/** 将文生图返回的 saved 统一为字符串数组（兼容单行/多行字符串）。 */
+function coerceMinimaxSavedList(saved) {
+  if (saved == null) return [];
+  if (Array.isArray(saved)) {
+    return saved.map((x) => String(x || "").trim()).filter(Boolean);
+  }
+  const s = String(saved).trim();
+  if (!s) return [];
+  if (s.includes("\n")) {
+    return s.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  }
+  return [s];
+}
+
+function templateStemFromPath(templatePath) {
+  const p = String(templatePath || "").trim();
+  if (!p) return "";
+  const base = p.split(/[/\\]/).pop() || p;
+  const i = base.lastIndexOf(".");
+  return i > 0 ? base.slice(0, i) : base;
+}
+
+/**
+ * 规范化 MiniMax 落盘相对路径供预览。
+ * 兼容误记在 material 根下的「stem_关键词.扩展名」形式（如 material/ubi_ai_productivity_上.png），
+ * 纠正为 material/<模版 stem>/scene_n/<关键词>.ext。
+ */
+function normalizeMinimaxSavedMaterialRel(rel, templatePath, sceneIdx) {
+  const r = String(rel || "").trim().replace(/\\/g, "/");
+  if (!r || !r.startsWith("material/")) return r;
+  const parts = r.split("/").filter(Boolean);
+  if (parts[0] !== "material") return r;
+  const sceneSegAt = (i) => /^scene_\d+$/i.test(parts[i] || "");
+
+  if (parts.length >= 4 && sceneSegAt(2)) return r;
+  if (parts.length === 3 && sceneSegAt(1)) return r;
+
+  const tplStem = templateStemFromPath(templatePath);
+  const si =
+    Number.isFinite(sceneIdx) && sceneIdx >= 0 ? sceneIdx + 1 : 1;
+  const imgExt = /\.(png|jpe?g|webp|gif)$/i;
+
+  if (parts.length === 3 && imgExt.test(parts[2]) && tplStem && parts[1] === tplStem) {
+    return `material/${tplStem}/scene_${si}/${parts[2]}`;
+  }
+
+  if (parts.length === 2 && imgExt.test(parts[1])) {
+    const file = parts[1];
+    const extM = file.match(/\.([^.]+)$/i);
+    const ext = extM ? extM[1] : "png";
+    const base = file.replace(/\.[^.]+$/i, "");
+    const cjkTail = base.match(/_([\u4e00-\u9fff]{1,32})$/u);
+    if (cjkTail && tplStem) {
+      return `material/${tplStem}/scene_${si}/${cjkTail[1]}.${ext}`;
+    }
+    if (tplStem) {
+      return `material/${tplStem}/scene_${si}/${file}`;
+    }
+  }
+  return r;
+}
+
+/** material/ 相对路径 → 预览 URL（服务端 /api/workspace/image） */
+function workspaceMaterialImageUrl(relPath) {
+  const r = String(relPath || "").trim();
+  if (!r) return "";
+  return `/api/workspace/image?path=${encodeURIComponent(r)}&_=${Date.now()}`;
+}
+
+let _workspaceImageLightbox = null;
+/** 全屏放大预览 material 配图（须已为仓库内相对路径） */
+function showWorkspaceMaterialImageLightbox(relPath) {
+  const rel = String(relPath || "").trim();
+  if (!rel) return;
+  if (!_workspaceImageLightbox) {
+    const dlg = document.createElement("dialog");
+    dlg.className = "workspace-image-lightbox";
+    const scrim = document.createElement("div");
+    scrim.className = "workspace-image-lightbox__scrim";
+    const panel = document.createElement("div");
+    panel.className = "workspace-image-lightbox__panel";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "btn-mini workspace-image-lightbox__close";
+    closeBtn.textContent = "关闭";
+    closeBtn.setAttribute("aria-label", "关闭预览");
+    const img = document.createElement("img");
+    img.className = "workspace-image-lightbox__img";
+    img.alt = "";
+    const cap = document.createElement("p");
+    cap.className = "hint workspace-image-lightbox__cap";
+    panel.appendChild(closeBtn);
+    panel.appendChild(img);
+    panel.appendChild(cap);
+    scrim.appendChild(panel);
+    dlg.appendChild(scrim);
+    const close = () => {
+      try {
+        if (dlg.open) dlg.close();
+      } catch (_) {
+        /* ignore */
+      }
+    };
+    closeBtn.addEventListener("click", close);
+    scrim.addEventListener("click", (e) => {
+      if (e.target === scrim) close();
+    });
+    dlg.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      close();
+    });
+    document.body.appendChild(dlg);
+    _workspaceImageLightbox = { dlg, img, cap, close };
+  }
+  const lb = _workspaceImageLightbox;
+  lb.img.src = workspaceMaterialImageUrl(rel);
+  lb.img.alt = rel;
+  lb.cap.textContent = rel;
+  if (typeof lb.dlg.showModal === "function" && !lb.dlg.open) {
+    lb.dlg.showModal();
+  }
+}
+
 function minimaxKeywordStemFromPrompt(prompt, maxChars = 10) {
   const s = String(prompt || "")
     .trim()
@@ -9019,6 +9242,7 @@ function minimaxKeywordStemFromPrompt(prompt, maxChars = 10) {
 }
 
 function buildSceneMinimaxGenPanel(sc, sceneIdx) {
+  const MMV_INVALID = "scene-minimax-fld--invalid";
   const det = document.createElement("details");
   det.className = "scene-minimax-gen";
   bindScenePanelOpenPersistence(
@@ -9029,12 +9253,12 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     false
   );
   const sum = document.createElement("summary");
-  sum.textContent = "AI 配图 / 配视频（MiniMax 文生图 · 文生视频）";
+  sum.textContent = "AI 配图 / 配视频（MiniMax 文生图 · 图生图 · 文生视频）";
   det.appendChild(sum);
   const hint = document.createElement("p");
   hint.className = "hint scene-minimax-gen-hint";
   hint.innerHTML =
-    "保存文件名：<strong>在文生图 / 文生视频各自的 prompt 前最多 10 个字/字符范围内随机取一段</strong>（每次可能不同；特殊符号会规整为下划线）。成片保存到 <code>material/&lt;模版名&gt;/scene_<em>n</em>/</code>。API Key 从 <code>account/minimax.env</code> 的 <code>MINIMAX_API_KEY</code> 读取。视频生成较慢，请耐心等待。";
+    "保存文件名：<strong>在文生图 / 图生图 / 文生视频各自的 prompt 前最多 10 个字/字符范围内随机取一段</strong>（每次可能不同；特殊符号会规整为下划线）。成片保存到 <code>material/&lt;模版名&gt;/scene_<em>n</em>/</code>。图生图须<strong>本地上传参考图</strong>，请求带 <code>subject_reference</code>。API Key 从 <code>account/minimax.env</code> 的 <code>MINIMAX_API_KEY</code> 读取。视频生成较慢，请耐心等待。";
   det.appendChild(hint);
   const hintErr = document.createElement("span");
   hintErr.className = "scene-minimax-gen-hint-err";
@@ -9057,7 +9281,7 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   const fsImg = document.createElement("fieldset");
   fsImg.className = "hw-fs scene-minimax-fs scene-minimax-fs--image";
   const legImg = document.createElement("legend");
-  legImg.textContent = "文生图";
+  legImg.textContent = "文生图 / 图生图";
   fsImg.appendChild(legImg);
 
   const rowModel = document.createElement("div");
@@ -9082,6 +9306,97 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   taImg.placeholder = "画面描述…";
   labPrompt.appendChild(taImg);
   fsImg.appendChild(labPrompt);
+
+  const pI2iHint = document.createElement("p");
+  pI2iHint.className = "hint scene-minimax-i2i-hint";
+  pI2iHint.innerHTML =
+    "<strong>图生图（可选）</strong>：上传参考图后，请求将附带 <code>subject_reference</code>（<code>type: character</code>，本地文件转为 Data URL）。要求 JPG/PNG，&lt;10MB；单人正面参考效果更佳。";
+  fsImg.appendChild(pI2iHint);
+
+  const labI2i = document.createElement("div");
+  labI2i.className =
+    "scene-minimax-fld scene-minimax-fld--block scene-minimax-i2i-wrap";
+  const stackI2i = document.createElement("div");
+  stackI2i.className = "scene-minimax-i2i-stack";
+
+  const rowFile = document.createElement("div");
+  rowFile.className = "row inf-upload-row scene-minimax-i2i-line";
+  const labRefFile = document.createElement("label");
+  labRefFile.className =
+    "grow inf-upload-field scene-minimax-fld scene-minimax-fld--block scene-minimax-i2i-fld";
+  labRefFile.innerHTML =
+    "<span class=\"hw-lbl\">参考图文件（可选）</span>";
+  const refPick = document.createElement("div");
+  refPick.className = "inf-upload-picker";
+  const refBrowse = document.createElement("button");
+  refBrowse.type = "button";
+  refBrowse.className = "btn-mini";
+  refBrowse.textContent = "浏览…";
+  const refName = document.createElement("span");
+  refName.className = "hint inf-upload-name";
+  refName.textContent = "未选择任何文件";
+  const refFileInput = document.createElement("input");
+  refFileInput.type = "file";
+  refFileInput.className = "hw-media-file-input";
+  refFileInput.accept =
+    "image/jpeg,image/png,.jpg,.jpeg,.png,image/jpg";
+  refFileInput.tabIndex = -1;
+  const refClear = document.createElement("button");
+  refClear.type = "button";
+  refClear.className = "btn-mini btn-path-row-clear";
+  refClear.textContent = "清除";
+  refClear.title = "清空已选参考图";
+  const refPreview = document.createElement("img");
+  refPreview.className = "scene-minimax-i2i-preview";
+  refPreview.alt = "";
+  refPreview.hidden = true;
+  const revokePreviewObject = () => {
+    const prev = refPreview.dataset.objectUrl;
+    if (prev) {
+      try {
+        URL.revokeObjectURL(prev);
+      } catch (_) {
+        /* ignore */
+      }
+      delete refPreview.dataset.objectUrl;
+    }
+  };
+  refBrowse.addEventListener("click", () => refFileInput.click());
+  refFileInput.addEventListener("change", () => {
+    revokePreviewObject();
+    const f = refFileInput.files && refFileInput.files[0];
+    refName.textContent = f ? f.name : "未选择任何文件";
+    labI2i.classList.remove(MMV_INVALID);
+    labI2i.removeAttribute("title");
+    if (f && /^image\/(jpeg|png|jpg)$/i.test(f.type)) {
+      const u = URL.createObjectURL(f);
+      refPreview.dataset.objectUrl = u;
+      refPreview.src = u;
+      refPreview.hidden = false;
+    } else {
+      refPreview.hidden = true;
+      refPreview.removeAttribute("src");
+    }
+  });
+  refClear.addEventListener("click", () => {
+    refFileInput.value = "";
+    refName.textContent = "未选择任何文件";
+    revokePreviewObject();
+    refPreview.hidden = true;
+    refPreview.removeAttribute("src");
+    labI2i.classList.remove(MMV_INVALID);
+    labI2i.removeAttribute("title");
+  });
+  refPick.appendChild(refBrowse);
+  refPick.appendChild(refName);
+  refPick.appendChild(refFileInput);
+  refPick.appendChild(refClear);
+  labRefFile.appendChild(refPick);
+  rowFile.appendChild(labRefFile);
+  stackI2i.appendChild(rowFile);
+  labI2i.appendChild(stackI2i);
+  labI2i.appendChild(refPreview);
+  fsImg.appendChild(labI2i);
 
   const rowAsp1 = document.createElement("div");
   rowAsp1.className =
@@ -9228,6 +9543,17 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   statusImg.textContent = "";
   statusImg.hidden = true;
   fsImg.appendChild(statusImg);
+  const mmxPreviewHost = document.createElement("div");
+  mmxPreviewHost.className = "mmx-img-gen-preview-host";
+  mmxPreviewHost.hidden = true;
+  const mmxPreviewHint = document.createElement("p");
+  mmxPreviewHint.className = "hint mmx-img-gen-preview-hint";
+  mmxPreviewHint.textContent = "生成结果预览（点击缩略图放大）";
+  const mmxThumbRow = document.createElement("div");
+  mmxThumbRow.className = "mmx-img-gen-thumb-row";
+  mmxPreviewHost.appendChild(mmxPreviewHint);
+  mmxPreviewHost.appendChild(mmxThumbRow);
+  fsImg.appendChild(mmxPreviewHost);
   det.appendChild(fsImg);
 
   const fsVid = document.createElement("fieldset");
@@ -9344,7 +9670,6 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     btnVid.disabled = on;
   };
 
-  const MMV_INVALID = "scene-minimax-fld--invalid";
   const clearMmxFieldErrors = () => {
     det.querySelectorAll(`.${MMV_INVALID}`).forEach((el) => {
       el.classList.remove(MMV_INVALID);
@@ -9352,7 +9677,7 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     hint.classList.remove("scene-minimax-gen-hint--invalid");
     hintErr.hidden = true;
     hintErr.textContent = "";
-    [labPrompt, labVp, labM, labVm].forEach((el) => {
+    [labPrompt, labVp, labM, labVm, labI2i].forEach((el) => {
       if (el) el.removeAttribute("title");
     });
   };
@@ -9377,6 +9702,44 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     hintErr.hidden = !msg;
     det.open = true;
     hint.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  const clearMmxImgPreviews = () => {
+    mmxThumbRow.replaceChildren();
+    mmxPreviewHost.hidden = true;
+  };
+  const setMmxImgPreviews = (rels) => {
+    mmxThumbRow.replaceChildren();
+    const tp = String(currentPath || "").trim();
+    const list = coerceMinimaxSavedList(rels);
+    for (const relRaw of list) {
+      const raw = String(relRaw || "").trim();
+      if (!raw) continue;
+      const relStr = normalizeMinimaxSavedMaterialRel(raw, tp, sceneIdx);
+      const wrap = document.createElement("div");
+      wrap.className = "mmx-img-gen-thumb-wrap";
+      const thumb = document.createElement("img");
+      thumb.className = "mmx-img-gen-thumb";
+      thumb.decoding = "async";
+      thumb.loading = "lazy";
+      thumb.alt = relStr;
+      thumb.title = "点击放大预览";
+      thumb.src = workspaceMaterialImageUrl(relStr);
+      thumb.tabIndex = 0;
+      thumb.setAttribute("role", "button");
+      thumb.addEventListener("click", () => {
+        showWorkspaceMaterialImageLightbox(thumb.alt || relStr);
+      });
+      thumb.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          showWorkspaceMaterialImageLightbox(thumb.alt || relStr);
+        }
+      });
+      wrap.appendChild(thumb);
+      mmxThumbRow.appendChild(wrap);
+    }
+    mmxPreviewHost.hidden = mmxThumbRow.childElementCount === 0;
   };
 
   taImg.addEventListener("input", () => {
@@ -9457,16 +9820,50 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
       const sw = parseFloat(swInp.value);
       if (!Number.isNaN(sw)) body.style_weight = sw;
     }
+    let subjRef = "";
+    const refFile = refFileInput.files && refFileInput.files[0];
+    if (refFile) {
+      if (refFile.size > 10 * 1024 * 1024) {
+        markFieldInvalid(labI2i, {
+          title: "参考图须小于 10MB（平台要求）",
+          focusEl: refBrowse,
+        });
+        return;
+      }
+      if (!/^image\/(jpeg|png|jpg)$/i.test(refFile.type)) {
+        markFieldInvalid(labI2i, {
+          title: "参考图仅支持 JPG / PNG",
+          focusEl: refBrowse,
+        });
+        return;
+      }
+      try {
+        subjRef = await readFileAsDataUrl(refFile);
+      } catch (_) {
+        markFieldInvalid(labI2i, {
+          title: "读取参考图失败",
+          focusEl: refBrowse,
+        });
+        return;
+      }
+    }
+    if (subjRef) {
+      body.subject_reference_image_file = subjRef;
+    }
+    const isI2i = Boolean(subjRef);
     if (
       !(await showSiteConfirm(
-        "确定调用 MiniMax 文生图并写入当前模版的 material 目录吗？将按平台规则计费。",
-        { title: "确认文生图" }
+        isI2i
+          ? "确定调用 MiniMax 图生图并写入当前模版的 material 目录吗？将按平台规则计费。"
+          : "确定调用 MiniMax 文生图并写入当前模版的 material 目录吗？将按平台规则计费。",
+        { title: isI2i ? "确认图生图" : "确认文生图" }
       ))
     ) {
       return;
     }
     setBusy(true);
-    setMmxPre(statusImg, "文生图请求中…");
+    clearMmxImgPreviews();
+    setMmxPre(statusImg, isI2i ? "图生图请求中…" : "文生图请求中…");
     try {
       const r = await api("/api/minimax/image-generate", {
         method: "POST",
@@ -9476,9 +9873,11 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
         statusImg,
         `已写入目录：${r.dir}\n` + (r.saved || []).join("\n")
       );
+      setMmxImgPreviews(r.saved);
       clearMmxFieldErrors();
     } catch (e) {
       setMmxPre(statusImg, "");
+      clearMmxImgPreviews();
       alert(e.message || e);
     } finally {
       setBusy(false);
@@ -10628,6 +11027,7 @@ async function loadTemplate() {
   syncRootTemplateFlagsFromCfg();
   syncCanvasFromCfg();
   syncMinimaxVoiceSelectForCurrentTemplate();
+  syncMinimaxTtsExtrasFromCfg();
   syncRenderContinueByToggle();
   populateSceneSelect();
   renderSingleSceneEditor();
@@ -10651,6 +11051,7 @@ async function persistTemplate(opts = {}) {
   }
   collectRootTemplateFlagsIntoCfg();
   collectCanvasIntoCfg();
+  collectMinimaxTtsExtrasIntoCfg();
   collectCurrentSceneFromEditor();
   collectBackgroundIntoCfg();
   if (
@@ -10681,8 +11082,15 @@ async function persistTemplate(opts = {}) {
 /** 主界面「应用分镜并编辑」写入磁盘前的确认文案（含 gap、bridge 等分镜字段） */
 const CONFIRM_SYNC_SCENE_TEMPLATE =
   "确定将当前分镜的编辑同步到模版文件吗？\n\n" +
-  "将写入口播正文、与下一分镜间隔（gap_after_sec）、本分镜 BGM（bgm_segment）、衔接片 bridge_after 配置、分镜标题 scene_title，以及热词/钩子等当前分镜相关项。\n\n" +
-  "会覆盖磁盘上的 JSON5；原文件中的注释会丢失。";
+  "保存时会把左侧与口播编辑区的当前内容写入磁盘；下列项在 JSON5 里若已存在，会被本次界面上的值整段覆盖（以你当前编辑结果为准）：\n\n" +
+  "· 口播正文：本分镜叙述文案，对应 scenes[n].text。\n" +
+  "· 与下一分镜间隔：本镜结束到下一镜开始的静音/间隔秒数，对应 gap_after_sec。\n" +
+  "· 本分镜 BGM：本镜 bed 等 BGM 段配置，对应 bgm_segment。\n" +
+  "· 衔接片 bridge_after：本镜后的过渡/垫片等，对应 bridge_after。\n" +
+  "· 分镜标题：片头叠字等 scene_title 相关项，对应 scene_title。\n" +
+  "· 热词与钩子：本分镜 hotwords、hooks 及口播里的 <hook> 标记等，与表单一致的数据会写入并覆盖原字段。\n\n" +
+  "若你还在「配置模版」「背景」等卡片里改过根级选项，本次也会随整份模版一并保存，磁盘上对应键同样会被覆盖为重载后的内存内容。\n\n" +
+  "另：整文件按标准 JSON 重写，不保留原 JSON5 里的注释与多余空白；重要说明请用 Git 或母版副本留存。";
 
 async function save() {
   try {

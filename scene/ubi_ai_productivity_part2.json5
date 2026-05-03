@@ -9,7 +9,7 @@
   "minimax": {
     "voice_id": "liaotian-style",
     "model": "speech-2.8-hd",
-    "speed": 1.04,
+    "speed": 1.1,
     "emotion": "calm",
     "cache": {
       "enabled": true,
@@ -70,13 +70,19 @@
   "preview": {
     "enabled": true,
     "image": "brand/poster.png",
-    "first_frame": true,
-    "last_frame": true,
     "filename_suffix": "_poster",
     "embed_in_mp4": true
   },
   "bgm": {
     "enabled": true,
+    "global": {
+      "path": "audio/coverr/coverr-song-12-monolith-ambient-4-mix-2.mp3",
+      "gain_db": -5,
+      "boost_db": 0,
+      "loop": true,
+      "fade_in_sec": 0.6,
+      "fade_out_sec": 0.8
+    },
     "ducking": {
       "enabled": true,
       "threshold": 0.03,
@@ -91,7 +97,7 @@
   "background": {
     "enabled": true,
     "color": "#c9f722",
-    "media": "material/ubi-future.mp4",
+    "media": "material/ubi_ai_productivity_part1/scene_1/ubi-2.mp4",
     "media_playback_speed": 1
   },
   "hotwords_defaults": {
@@ -140,7 +146,7 @@
   },
   "scenes": [
     {
-      "text": "接上集。我们聊了AI时代的\"跑步机效应\"。什么叫跑步机效应？就是技术越进步，我们反而越忙碌。也聊了全民基本收入这个打破恶性循环的可能出路。但问题来了：如果UBI真的落地，谁来出钱？当AI创造的巨额财富都进了科技巨头的口袋，普通人凭什么分享红利？今天这集，我们来探讨一个更深层的问题。技术进步创造的剩余价值，究竟应该流向哪里？当机器能做绝大多数事情时，人之为人的不可替代价值又是什么？",
+      "text": "欢迎回来。上集,我们聊了AI时代<hook id='hook_1'>跑步机效应</hook>的\"跑步机效应\"。什么叫跑步机效应？就是技术越进步，我们反而越忙碌。也聊了全民基本收入这个<hook id='hook_2'>恶心循环</hook>打破恶性循环的可能出路。但问题来了：如果UBI真的落地，谁来出钱？当AI创造的巨额财富都进了科技巨头的口袋，普通人凭什么分享红利？今天这集，我们来探讨一个更深层的问题。技术进步创造的剩余价值，究竟应该流向哪里？当机器能做绝大多数事情时，人之为人的不可替代价值又是什么？",
       "bridge_after": {
         "video": "brand/poster_video.mp4",
         "mix_video_gain_db": 1,
@@ -148,39 +154,72 @@
         "motion": "none",
         "pause_before_sec": 0.2
       },
-      "gap_after_sec": 0.18
+      "gap_after_sec": 0.18,
+      "hooks": {
+        "hook_1": {
+          "duration_sec": 5,
+          "font_size": 80,
+          "y": "100",
+          "font_color": "yellow",
+          "border_w": 1,
+          "hook_enter": "pop_in",
+          "hook_exit": "pop_out",
+          "sfx_enter": "audio/alert/mixkit-video-game-mystery-alert-234.wav",
+          "sfx_exit": "audio/alert/audio/click/mixkit-mechanical-typewriter-hit-1365.wav",
+          "sfx_enter_gain_db": 1,
+          "sfx_exit_gain_db": 1
+        },
+        "hook_2": {
+          "y": "100",
+          "border_w": 1,
+          "hook_enter": "slide_left_light",
+          "hook_exit": "pop_out_soft",
+          "sfx_enter": "audio/arcade/mixkit-fairy-arcade-sparkle-866.wav",
+          "sfx_enter_gain_db": 1,
+          "sfx_exit_gain_db": 1,
+          "sfx_enter_max_duration_sec": 5
+        }
+      }
     },
     {
       "text": "让我们看看更大的图景。AI带来的生产力爆发，本质上是一次\"剩余价值再分配\"的历史性机会。问题是，这个剩余价值是流向少数科技巨头和资本所有者，还是流向整个社会？当前趋势令人担忧。那些AI公司用公开互联网数据训练模型，创造巨大商业价值，但收益绝大部分进入股东口袋。那些贡献了数据的普通网民、那些被替代的普通员工，并没有因为\"AI变强了\"而自动受益。相反，他们可能面临失业、收入下降、甚至社会福利系统的崩塌。",
-      "gap_after_sec": 0.16
+      "gap_after_sec": 0.16,
+      "render_continue": true
     },
     {
       "text": "这不仅是分配问题，更是文明级别的拷问。如果一个社会的技术进步只让1%的人更富，却让99%的人更焦虑、更没有安全感，那这种进步真的是进步吗？还是说，它只是把旧有阶级结构用更精致的方式重新编码？你看，当AI可以写诗、作画、编程、诊断疾病，我们却在讨论\"如何让失业者更有竞争力\"，这是不是搞错了重点？更深层的追问是：当机器能做这么多事情时，人应该做什么？我们想要的\"好生活\"，难道真的只是更高效率地产出更多东西吗？",
-      "gap_after_sec": 0.2
+      "gap_after_sec": 0.2,
+      "render_continue": true
     },
     {
       "text": "我想提出一个观点：AI时代最重要的技能，可能不是编程、不是数据分析、不是提示词工程，而是\"无用之用\"。什么叫无用之用？就是那些市场暂时不买单，但却是人之为人的核心能力。深度阅读能力、面对面共情能力、在大自然中发呆的能力、不被算法喂养的独立思考能力。这些能力在效率至上的评价体系里可能显得\"无用\"，但恰恰是机器无法替代、而人赖以生存的根基。",
-      "gap_after_sec": 0.18
+      "gap_after_sec": 0.18,
+      "render_continue": true
     },
     {
       "text": "如果我们要为AI时代的闲暇正名，就必须打破一种有毒的观念：认为\"只有创造价值的人才配活着\"。这种观念本质上是社会达尔文主义，把人的价值完全等同于经济价值。但当机器能创造绝大多数经济价值时，这个等式就崩塌了。人需要重新学习\"存在先于本质\"。什么意思呢？你的价值不在于你做了什么，而在于你是独一无二、不可复制、有感知、有情感的存在。这不是虚无，这是自由。",
-      "gap_after_sec": 0.16
+      "gap_after_sec": 0.16,
+      "render_continue": true
     },
     {
       "text": "面对这样一个系统性问题，我们能做什么？我想给出三个层面的建议。第一层，作为个人，你首先要理解AI的能力边界。不是要你去学编程，而是要知道AI能干什么、不能干什么，这个认知差就是生死线。第二层，重新定义你的工作流。不是让AI替代你，而是让它成为你的\"第一助理\"。以前做报告自己折腾两天，现在让AI处理重复性工作，你把精力留给创造性判断。这样，你就有更多时间去培养那些\"无用之用\"的能力。具体来说，就是深度阅读、面对面共情、不被算法喂养的独立思考。",
-      "gap_after_sec": 0.2
+      "gap_after_sec": 0.2,
+      "render_continue": true
     },
     {
       "text": "第三层，培养\"管理智能体\"的能力。未来的稀缺人才不是会用AI的人，而是能把多个智能体串起来干成一件大事的\"指挥者\"。让A调研市场，B写方案，C做设计，你负责把关方向、最终决策。这样，你不仅提升了个人的产出效率，更重要的是，你正在从\"被迫劳动者\"向\"自由创造者\"转型。但这里有一个前提：社会制度必须允许这种转型，而不是让效率提升只转化为更多失业和更大贫富差距。",
-      "gap_after_sec": 0.18
+      "gap_after_sec": 0.18,
+      "render_continue": true
     },
     {
       "text": "这就引出了制度层面的变革。刚才说的个人转型，只有在一个更公平的制度框架下才能真正实现。我们需要重新思考：当技术创造了足够的财富，这些钱应该如何分配？当前\"谁劳动谁受益\"的逻辑在AI时代已经不够用了。也许我们需要对AI产生的价值征税来支持UBI；也许那些贡献了训练数据的普通人应该分享AI的收益；也许我们需要一个全新的社会契约。也就是说，技术进步的红利必须惠及所有人，而不只是科技巨头的股东。",
-      "gap_after_sec": 0.2
+      "gap_after_sec": 0.2,
+      "render_continue": true
     },
     {
       "text": "最后，回到我们最初的问题。当AI把一个人的工作量压缩到十分之一，我们应该欢欣还是忧虑？答案取决于我们选择什么样的社会制度。如果坚持现有的逐利逻辑，技术进步只会加剧不平等，制造更多\"无用阶级\"。但如果我们有勇气重新设计规则，让技术红利惠及所有人，让人从被迫劳动中解放出来追求真正的自由和意义，那么AI就不是威胁，而是人类迈向更高文明形态的阶梯。",
-      "gap_after_sec": 0.16
+      "gap_after_sec": 0.16,
+      "render_continue": true
     },
     {
       "text": "全民基本收入可能不是终极答案，但它是一个开始。一个让我们严肃思考\"人为什么而活\"的开始。未来的历史学家也许会这样评价：人类在21世纪面临的选择，不是要更努力工作还是接受机器替代，而是要让机器服务于人的自由，还是让人成为机器的附庸。答案不取决于AI有多强大，而取决于我们有多少勇气去想象一种不同的生活，去争取更公平的社会契约。那么，你呢？如果明天开始你每月能拿到一笔无条件的基本收入，你会选择做什么？这也许是检验你内心深处真正渴望的最好试金石。欢迎评论区聊聊，我们下期见。",
@@ -191,7 +230,8 @@
         "motion": "none",
         "pause_before_sec": 0.2
       },
-      "gap_after_sec": 0.32
+      "gap_after_sec": 0.32,
+      "render_continue": true
     }
   ]
 }

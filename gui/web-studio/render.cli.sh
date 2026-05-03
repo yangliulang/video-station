@@ -15,7 +15,7 @@ AUDIO_FILE="${JOB_DIR}/audio_input.wav"
 # 生成 input.json（绝对路径）
 cat > /tmp/inf_last_input.json <<EOF
 {
-  "prompt": "A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth.",
+  "prompt": "A person speaking to camera; mouth not wide open; natural head movement; professional camera presence;",
   "cond_video": "$FACE_FILE",
   "cond_audio": {
     "person1": "$AUDIO_FILE"

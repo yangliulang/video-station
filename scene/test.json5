@@ -65,8 +65,6 @@
   "preview": {
     "enabled": true,
     "image": "brand/poster.png",
-    "first_frame": true,
-    "last_frame": true,
     "filename_suffix": "_poster",
     "embed_in_mp4": true
   },

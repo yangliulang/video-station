@@ -434,7 +434,7 @@
             <label class="hw-fld hw-inline"><input type="checkbox" id="backgroundEnabled" checked /> <code>enabled</code> 启用背景</label>
           </div>
           <div class="hw-fld-row hw-fld-row--check">
-            <label class="hw-fld hw-inline"><input type="checkbox" id="backgroundColorOnly" /> 仅铺底色（不写 <code>media</code>，清空路径并保存后生效）</label>
+            <label class="hw-fld hw-inline"><input type="checkbox" id="backgroundColorOnly" /> 仅铺底色<span class="inf-help" title="不写 media，清空路径并保存后生效">?</span></label>
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--third">
@@ -578,7 +578,7 @@
             <legend>生成参数</legend>
             <div class="row inf-two-col-row">
               <label class="grow"><span class="inf-label-title">提示词 prompt（可选）</span>
-                <input type="text" id="wsInfPrompt" value="A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth." placeholder="英文描述为佳，勿过长" autocomplete="off" spellcheck="false" />
+                <input type="text" id="wsInfPrompt" value="A person speaking to camera; mouth not wide open; natural head movement; professional camera presence;" placeholder="英文描述为佳，勿过长" autocomplete="off" spellcheck="false" />
               </label>
               <label class="grow"><span class="inf-label-title">分辨率 resolution</span>
                 <select id="wsInfResolution">
@@ -595,6 +595,7 @@
             <p class="ws-inf-estimate-label">预估计价</p>
             <p id="wsInfCalcSourceHint" class="hint ws-inf-calc-source-hint"></p>
             <p id="wsInfPriceMeta" class="ws-inf-price-meta" aria-live="polite"></p>
+            <p id="wsInfPriceBreakdown" class="hint ws-inf-price-breakdown" aria-live="polite"></p>
           </div>
           <div class="preview-render-btns ws-inf-actions">
             <button type="button" id="btnWsInfSubmit" class="primary">提交云端渲染</button>

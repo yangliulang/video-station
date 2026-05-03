@@ -19,14 +19,14 @@
   - `scenes[].tts_overrides`：可选，与根级 `tts` 浅合并后再合成该 scene 旁白（用于分镜级语速、参考音频等）
   - `scenes[].tts_text`：可选，仅用于 TTS 朗读的文案；未写时与原先一致（用 `text`）。若与 `text` 不同，字幕仍以 `text` 为准断句与显示；热词 `timing_mode=spoken_text` 若无法在朗读稿中定位，会依赖 `subtitle_match` / 字幕同步
   - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`proportional_display`（按显示宽度加权）等
-  - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；默认 `first_frame` / `last_frame` 为 true 时在成片**主视频轨**首帧与末帧各一帧时间段叠满预览图（不改变总时长）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）
+  - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）。**不再**把预览图叠入主视频轨首/末帧。
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
   - `scenes[].bridge_after`：写在**哪一镜**就在**该镜片尾**（口播与主画面段结束后）接一段过渡视频，再进入下一镜；**最后一镜**也可写，过渡接在全片末尾。`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段；最后一镜时即为全片末尾黑场）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
   - `scenes[].scene_title`：可选，在画面上叠加分镜标题或短时金句（drawtext + enable 时间窗）。对象内可写 `sfx`（或 `sfx_path`/`audio`）及 `sfx_gain_db`、`sfx_max_duration_sec`，在标题出现时刻（默认 `start`，可用 `sfx_start_sec` 覆盖）叠短音效。另可设 `speak_before_body`（或 `narrate_title_first`）为 true：先按同一 TTS 合成朗读 `text`，再 `pause_after_title_sec`（默认约 1.5s， clamp 0.5～3）静音，可选 `pause_before_body_extra_sec` 追加静音，最后合成 `scenes[].text` 正文口播；打字机可调 `typewriter_anim_fraction` 等。字幕与热词时间轴相对正文段平移。`hold_assets_until_body`（默认 true）：该段时长内仅铺全局 `background` 底色/底图，不展示本分镜 `assets` 主轨与 broll，正文开始后再按原逻辑展示素材，见 docs/SHORT_VIDEO_STYLE_RESEARCH.md 第三节。（旧键 `overlay_text` 仍兼容读取，新稿请只用 `scene_title`。）
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
-  - `background.media_playback_speed`（可选，默认 `1.0`；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按 `1.0`；静图/纯色底忽略
+  - `background.media_playback_speed`（可选，默认 **1**，常量 ``DEFAULT_MEDIA_PLAYBACK_SPEED``；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按默认值 **1**；静图/纯色底忽略
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video`（或同义 **`path`**）之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
     - `hotwords_defaults` / `hotword_defaults`（根级）：**仅 `text`、未声明 `media`/`media_group` 的纯文案热词**在烧录字幕**同一行 Dialogue** 内高亮（匹配子串、`font_size`/`uniform_font_size`、`ink_color`/`font_color`），高亮时长与该行字幕一致。热词片段字号为 ``max(显式 uniform_font_size/font_size, 本行字幕字号×emphasis_scale+emphasis_boost_px)``；未写 ``emphasis_scale`` 时默认 **1.1**；``emphasis_scale: 1`` 且不写 boost 时仅取显式字号与基准的 max。烧录色自 `subtitles.font_color`（Bridge 为 `bridge_font_color`）。可选 **`ink_progress`** / **`ink_progress_duration_sec`**、词级 `sfx` 等。声明了 media 的热词仍走叠层与音效。热词 **media 为视频**时可写 `media_playback_speed` 等；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
@@ -115,6 +115,9 @@ from term_style import (
     style_warn,
     tty_spinner_stream,
 )
+
+# 视频素材 ``media_playback_speed`` / ``playback_speed`` 未写、≤0 或非有限时的默认值（与文档一致，数值为 1）
+DEFAULT_MEDIA_PLAYBACK_SPEED = 1.0
 
 try:
     from pipeline_04_scaffold_topic import (
@@ -390,130 +393,6 @@ def embed_preview_attached_pic_in_mp4(video_path: Path, image_path: Path) -> Non
     if has_a:
         cmd.extend(["-c:a:0", "copy"])
     cmd.append(str(tmp))
-    try:
-        run(cmd)
-    except RuntimeError:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
-    tmp.replace(video_path)
-
-
-def _preview_edge_overlay_enable_expr(
-    *,
-    fps: int,
-    duration_sec: float,
-    timebase_fps: float,
-    first_frame: bool,
-    last_frame: bool,
-    nb_frames: int | None,
-) -> str:
-    """构建 overlay enable：优先用帧序号 ``n``（与真实 PTS 脱钩，末帧更稳）；否则用 ``t``。"""
-    parts: list[str] = []
-    fi = max(1e-6, float(timebase_fps))
-    fi_canvas = max(1, int(fps))
-
-    if first_frame:
-        if nb_frames is not None:
-            parts.append("lt(n\\,1)")
-        else:
-            fr_s = f"{fi:.6f}".rstrip("0").rstrip(".")
-            if not fr_s:
-                fr_s = str(fi_canvas)
-            parts.append(f"lt(t*{fr_s}\\,1)")
-    if last_frame:
-        if nb_frames is not None:
-            last_i = max(0, int(nb_frames) - 1)
-            parts.append(f"gte(n\\,{last_i})")
-        else:
-            last_start = max(0.0, float(duration_sec) - 1.0 / fi - 0.0005)
-            ls = f"{last_start:.6f}"
-            parts.append(f"gte(t\\,{ls})")
-    if not parts:
-        return "0"
-    if len(parts) == 1:
-        return parts[0]
-    return "max(" + "\\,".join(parts) + ")"
-
-
-def apply_preview_edge_frame_overlays(
-    video_path: Path,
-    image_path: Path,
-    *,
-    width: int,
-    height: int,
-    fps: int,
-    first_frame: bool = True,
-    last_frame: bool = True,
-) -> None:
-    """将预览图铺满画布叠在主视频轨首帧/末帧各一帧时间段（与画布 fps 对齐），不改变时长与音轨。"""
-    if not first_frame and not last_frame:
-        return
-    w = max(1, int(width))
-    h = max(1, int(height))
-    fi_canvas = max(1, int(fps))
-    probed_fr = ffprobe_video_r_frame_rate(video_path)
-    timebase_fps = (
-        float(probed_fr)
-        if probed_fr is not None and probed_fr > 1e-3
-        else float(fi_canvas)
-    )
-    v_dur = ffprobe_video_stream_duration(video_path)
-    dur = float(v_dur) if v_dur is not None else ffprobe_duration(video_path)
-    nb = ffprobe_video_nb_frames(video_path)
-    enable_expr = _preview_edge_overlay_enable_expr(
-        fps=fi_canvas,
-        duration_sec=dur,
-        timebase_fps=timebase_fps,
-        first_frame=first_frame,
-        last_frame=last_frame,
-        nb_frames=nb,
-    )
-    # 临时文件勿用 video._firstframe.mp4：易与成片混淆；中断时由 mkstemp 名可见为缓存
-    fd, tmp_name = tempfile.mkstemp(
-        suffix=video_path.suffix,
-        prefix="._ffprev_",
-        dir=str(video_path.parent),
-    )
-    os.close(fd)
-    tmp = Path(tmp_name)
-    # 第二路为 -loop 1 静图，时间轴上近似无限长；必须 shortest=1，否则 overlay 会按长轨拉满成片时长
-    vf = (
-        f"[1:v:0]scale={w}:{h}:force_original_aspect_ratio=increase,"
-        f"crop={w}:{h},setsar=1[__pv];"
-        f"[0:v:0][__pv]overlay=0:0:shortest=1:enable='{enable_expr}'[__out]"
-    )
-    cmd: list[str | Path] = [
-        ffmpeg_bin(),
-        "-y",
-        "-i",
-        str(video_path),
-        "-loop",
-        "1",
-        "-i",
-        str(image_path),
-        "-filter_complex",
-        vf,
-        "-map",
-        "[__out]",
-    ]
-    if ffprobe_has_audio(video_path):
-        cmd.extend(["-map", "0:a:0", "-c:a", "copy"])
-    cmd.extend(
-        [
-            "-c:v",
-            "h264_videotoolbox",
-            "-b:v",
-            "12M",
-            "-maxrate",
-            "16M",
-            "-pix_fmt",
-            "yuv420p",
-            str(tmp),
-        ]
-    )
     try:
         run(cmd)
     except RuntimeError:
@@ -2814,11 +2693,11 @@ def append_narration_pip_to_bundle(
                 vp = (root / bk).resolve()
                 use_bg_timeline = True
                 try:
-                    bg_spd = float((bg_eff or {}).get("media_playback_speed", 1.0))
+                    bg_spd = float((bg_eff or {}).get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
                 except (TypeError, ValueError):
-                    bg_spd = 1.0
+                    bg_spd = DEFAULT_MEDIA_PLAYBACK_SPEED
                 if not math.isfinite(bg_spd) or bg_spd <= 0:
-                    bg_spd = 1.0
+                    bg_spd = DEFAULT_MEDIA_PLAYBACK_SPEED
                 bg_spd = max(0.05, min(20.0, bg_spd))
             else:
                 pk = try_resolve_scene_media_key(scene)
@@ -3366,29 +3245,29 @@ def _resolve_hotword_media_playback_speed(
             raw_sp = d.get("playback_speed")
             break
     if raw_sp is None:
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     try:
         spd = float(raw_sp)
     except (TypeError, ValueError):
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     if not math.isfinite(spd) or spd <= 0:
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     return max(0.05, min(20.0, spd))
 
 
 def _resolve_hook_media_playback_speed(cfg_h: dict) -> float:
     """钩子叠层视频：``media_playback_speed`` / ``playback_speed``（仅 ``cfg_h`` 本条，无 defaults 合并）。"""
     if not isinstance(cfg_h, dict):
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     raw_sp = cfg_h.get("media_playback_speed", cfg_h.get("playback_speed"))
     if raw_sp is None:
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     try:
         spd = float(raw_sp)
     except (TypeError, ValueError):
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     if not math.isfinite(spd) or spd <= 0:
-        return 1.0
+        return DEFAULT_MEDIA_PLAYBACK_SPEED
     return max(0.05, min(20.0, spd))
 
 
@@ -3403,9 +3282,9 @@ def _hotword_overlay_video_speed_prefix(
         return ""
     spd = float(media_playback_speed)
     if not math.isfinite(spd) or spd <= 0:
-        spd = 1.0
+        spd = DEFAULT_MEDIA_PLAYBACK_SPEED
     spd = max(0.05, min(20.0, spd))
-    if abs(spd - 1.0) <= 1e-9:
+    if abs(spd - DEFAULT_MEDIA_PLAYBACK_SPEED) <= 1e-9:
         return ""
     parts: list[str] = []
     src_fr = ffprobe_video_r_frame_rate(media_path)
@@ -5797,7 +5676,11 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
                 "请使用 PNG/JPG/JPEG/WEBP/GIF/BMP 或 MP4/MOV/M4V/AVI/MKV/WEBM"
             )
         background_is_video = ext in _SUPPORTED_VIDEO_EXTS
-    raw_sp = raw.get("media_playback_speed", raw.get("playback_speed", 1.0))
+    raw_sp = raw.get("media_playback_speed")
+    if raw_sp is None:
+        raw_sp = raw.get("playback_speed")
+    if raw_sp is None:
+        raw_sp = DEFAULT_MEDIA_PLAYBACK_SPEED
     try:
         media_playback_speed = float(raw_sp)
     except (TypeError, ValueError):
@@ -5806,9 +5689,9 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
         raise SystemExit(
             f"background.media_playback_speed 须为有限数字，当前: {media_playback_speed!r}"
         )
-    # 与热词 / _append_background_visual_input 一致：≤0 视为未指定，按 1.0（含写 0 占位）
+    # 与热词 / _append_background_visual_input 一致：≤0 视为未指定，按默认值（含写 0 占位）
     if media_playback_speed <= 0:
-        media_playback_speed = 1.0
+        media_playback_speed = DEFAULT_MEDIA_PLAYBACK_SPEED
     media_playback_speed = max(0.05, min(20.0, media_playback_speed))
     return {
         "enabled": True,
@@ -8773,7 +8656,7 @@ def _build_media_group_stagger_cells_per_cell_windows(
                 "x_expr": ox,
                 "y_expr": oy,
                 "enable": en_i_expr,
-                "media_playback_speed": float(e.get("media_playback_speed", 1.0)),
+                "media_playback_speed": float(e.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)),
             }
         )
     return out if out else None
@@ -8919,7 +8802,7 @@ def _build_media_group_stagger_cells(
                 "x_expr": ox,
                 "y_expr": oy,
                 "enable": en_i,
-                "media_playback_speed": float(e.get("media_playback_speed", 1.0)),
+                "media_playback_speed": float(e.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)),
             }
         )
     return out if out else None
@@ -9519,7 +9402,7 @@ def append_hotwords_left_stack_center(
                     "oy": "0",
                     "tw": int(canvas_w),
                     "th": int(canvas_h),
-                    "media_playback_speed": float(spec.get("media_playback_speed", 1.0)),
+                    "media_playback_speed": float(spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)),
                     **pend_extra,
                 }
             )
@@ -9572,7 +9455,7 @@ def append_hotwords_left_stack_center(
                         "cell_h": int(spec["mh"]),
                         "debug_frame": bool(spec.get("media_debug_frame")),
                         "media_playback_speed": float(
-                            spec.get("media_playback_speed", 1.0)
+                            spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                         ),
                     }
                 ]
@@ -9609,7 +9492,7 @@ def append_hotwords_left_stack_center(
                             "tw": int(spec["mw"]),
                             "th": int(spec["mh"]),
                             "media_playback_speed": float(
-                                spec.get("media_playback_speed", 1.0)
+                                spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                             ),
                             **pend_extra,
                         }
@@ -9784,7 +9667,7 @@ def append_hotwords_left_stack_center(
                         "tw": mw,
                         "th": mh,
                         "media_playback_speed": float(
-                            r.get("media_playback_speed", 1.0)
+                            r.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                         ),
                     }
                 )
@@ -10033,7 +9916,7 @@ def append_hotwords_left_stack_center(
                     vin = in_idx
                     lab = f"mg{j}_{i}"
                     _p_cell = Path(str(pth))
-                    _spd_c = float(cell.get("media_playback_speed", 1.0))
+                    _spd_c = float(cell.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
                     _pre_c = _hotword_overlay_video_speed_prefix(
                         _p_cell, is_vid, _spd_c, canvas_fps
                     )
@@ -10076,7 +9959,7 @@ def append_hotwords_left_stack_center(
                 vin = in_idx + i
                 lab = f"mg{j}_{i}"
                 _p_e = Path(str(pth))
-                _spd_e = float(e.get("media_playback_speed", 1.0))
+                _spd_e = float(e.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
                 _pre_e = _hotword_overlay_video_speed_prefix(
                     _p_e, is_vid, _spd_e, canvas_fps
                 )
@@ -10119,7 +10002,7 @@ def append_hotwords_left_stack_center(
             en = o["enable"]
             scn = f"hmed{j}"
             _p_med = Path(str(o["path"]))
-            _spd_m = float(o.get("media_playback_speed", 1.0))
+            _spd_m = float(o.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
             _pre_m = _hotword_overlay_video_speed_prefix(
                 _p_med, bool(o["is_video"]), _spd_m, canvas_fps
             )
@@ -10302,7 +10185,7 @@ def append_hotwords_bottom_stack_center(
                     "oy": "0",
                     "tw": int(canvas_w),
                     "th": int(canvas_h),
-                    "media_playback_speed": float(spec.get("media_playback_speed", 1.0)),
+                    "media_playback_speed": float(spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)),
                     **pend_extra,
                 }
             )
@@ -10354,7 +10237,7 @@ def append_hotwords_bottom_stack_center(
                         "cell_h": int(spec["mh"]),
                         "debug_frame": bool(spec.get("media_debug_frame")),
                         "media_playback_speed": float(
-                            spec.get("media_playback_speed", 1.0)
+                            spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                         ),
                     }
                 ]
@@ -10391,7 +10274,7 @@ def append_hotwords_bottom_stack_center(
                             "tw": int(spec["mw"]),
                             "th": int(spec["mh"]),
                             "media_playback_speed": float(
-                                spec.get("media_playback_speed", 1.0)
+                                spec.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                             ),
                             **pend_extra,
                         }
@@ -10540,7 +10423,7 @@ def append_hotwords_bottom_stack_center(
                         "tw": mw,
                         "th": mh,
                         "media_playback_speed": float(
-                            r.get("media_playback_speed", 1.0)
+                            r.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED)
                         ),
                     }
                 )
@@ -10770,7 +10653,7 @@ def append_hotwords_bottom_stack_center(
                     vin = in_idx
                     lab = f"mg{j}_{i}"
                     _p_cell = Path(str(pth))
-                    _spd_c = float(cell.get("media_playback_speed", 1.0))
+                    _spd_c = float(cell.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
                     _pre_c = _hotword_overlay_video_speed_prefix(
                         _p_cell, is_vid, _spd_c, canvas_fps
                     )
@@ -10813,7 +10696,7 @@ def append_hotwords_bottom_stack_center(
                 vin = in_idx + i
                 lab = f"mg{j}_{i}"
                 _p_e = Path(str(pth))
-                _spd_e = float(e.get("media_playback_speed", 1.0))
+                _spd_e = float(e.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
                 _pre_e = _hotword_overlay_video_speed_prefix(
                     _p_e, is_vid, _spd_e, canvas_fps
                 )
@@ -10856,7 +10739,7 @@ def append_hotwords_bottom_stack_center(
             en = o["enable"]
             scn = f"hmed{j}"
             _p_med = Path(str(o["path"]))
-            _spd_m = float(o.get("media_playback_speed", 1.0))
+            _spd_m = float(o.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
             _pre_m = _hotword_overlay_video_speed_prefix(
                 _p_med, bool(o["is_video"]), _spd_m, canvas_fps
             )
@@ -11846,7 +11729,7 @@ def _append_background_visual_input(
     fps: int,
     scene_duration: float,
     filter_out_label: str,
-    media_playback_speed: float = 1.0,
+    media_playback_speed: float = DEFAULT_MEDIA_PLAYBACK_SPEED,
     source_start_sec: float = 0.0,
 ) -> None:
     """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。
@@ -12120,7 +12003,7 @@ def render_media_to_duration(
     fc_parts: list[str] = []
     cmd = [ffmpeg_bin(), "-y"]
     if bg_path is not None:
-        bg_speed = float(background_cfg.get("media_playback_speed", 1.0))
+        bg_speed = float(background_cfg.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -12378,7 +12261,7 @@ def render_intro_hold_background(
     cmd = [ffmpeg_bin(), "-y"]
     fc_parts: list[str] = []
     if bg_path is not None and bg_path.is_file():
-        bg_speed = float(background_cfg.get("media_playback_speed", 1.0))
+        bg_speed = float(background_cfg.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -14012,37 +13895,6 @@ def main() -> None:
 
     poster_path = copy_preview_image_if_configured(cfg, root, out_path)
     preview_src = _resolve_preview_source(cfg, root)
-    pv_prev = preview_src[0] if preview_src is not None else {}
-    do_prev_first = bool(pv_prev.get("first_frame", True))
-    do_prev_last = bool(pv_prev.get("last_frame", True))
-    if preview_src is not None and (do_prev_first or do_prev_last):
-        try:
-            apply_preview_edge_frame_overlays(
-                out_path,
-                preview_src[1],
-                width=w,
-                height=h,
-                fps=fps,
-                first_frame=do_prev_first,
-                last_frame=do_prev_last,
-            )
-            _labels: list[str] = []
-            if do_prev_first:
-                _labels.append("首帧")
-            if do_prev_last:
-                _labels.append("末帧")
-            _which = "、".join(_labels)
-            print(
-                style_tag(f"[preview] 已将预览图叠入主视频轨{_which}（像素）"),
-                file=sys.stderr,
-            )
-        except RuntimeError as exc:
-            print(
-                style_warn(
-                    f"警告: 首/末帧叠预览图失败（成片仍为原画面）: {exc}"
-                ),
-                file=sys.stderr,
-            )
     if preview_src is not None and bool(preview_src[0].get("embed_in_mp4", True)):
         try:
             embed_preview_attached_pic_in_mp4(out_path, preview_src[1])

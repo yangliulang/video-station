@@ -3798,7 +3798,8 @@ def _wavespeed_upload_media_binary(api_key: str, content: bytes, filename: str) 
 
 
 def _ffprobe_duration_seconds_any(source: str) -> float:
-    """读取音频时长：`source` 为本地路径或可访问的 http(s) URL。"""
+    """读取音频时长：`source` 为本地路径或可访问的 http(s) URL。
+    对于远程 URL，先下载到本地临时文件再读取，避免 ffprobe 直接网络超时。"""
     exe = shutil.which("ffprobe")
     if not exe:
         raise HTTPException(
@@ -3808,21 +3809,72 @@ def _ffprobe_duration_seconds_any(source: str) -> float:
     src = (source or "").strip()
     if not src:
         raise HTTPException(status_code=400, detail="缺少音频源路径或 URL")
-    r = subprocess.run(
-        [
-            exe,
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            src,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
+
+    # 判断是否为远程 URL
+    is_remote = src.startswith(("http://", "https://"))
+
+    if is_remote:
+        # 远程 URL：先下载到临时文件，再读取时长（避免 ffprobe 直接网络超时）
+        import urllib.request
+        import tempfile
+
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as tf:
+                tmp_path = tf.name
+                # 下载文件（30秒超时）
+                req = urllib.request.Request(src)
+                req.add_header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    tf.write(response.read())
+            # 用 ffprobe 读取本地临时文件
+            r = subprocess.run(
+                [
+                    exe,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    tmp_path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            # 清理临时文件
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+        except urllib.error.URLError as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"下载音频失败（网络超时或不可访问）: {str(e)[:200]}"
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"获取远程音频时长失败: {str(e)[:200]}"
+            )
+    else:
+        # 本地路径：直接读取
+        r = subprocess.run(
+            [
+                exe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                src,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
     if r.returncode != 0:
         err = (r.stderr or r.stdout or "").strip()
         raise HTTPException(

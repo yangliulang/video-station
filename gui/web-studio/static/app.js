@@ -843,6 +843,8 @@ const WS_INF_USD_CNY_RATE = 7.2;
 
 /** 本地上传成功后 WaveSpeed 返回的直链（计价与提交共用） */
 const wsInfRemote = { audio: "", image: "", mask: "" };
+/** 音频时长（秒）：上传接口返回的 duration_sec，与 ffprobe 一致，用于估价对照说明 */
+let wsInfAudioDurationSec = null;
 /** 并发上传时递增世代，仅采纳与当前选择匹配的响应 */
 const wsInfUploadGen = { audio: 0, image: 0, mask: 0 };
 const WS_INF_BROWSE_BTN_IDS = {
@@ -922,6 +924,41 @@ function wsInfFormatCnyEstimateFromMicroUsd(usd) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(usd * WS_INF_USD_CNY_RATE);
+}
+
+/** 与 WaveSpeed InfiniteTalk 文档一致：https://wavespeed.ai/docs/docs-api/wavespeed-ai/infinitetalk */
+const WS_INF_DOC_MIN_BILL_SEC = 5;
+const WS_INF_DOC_MAX_BILL_SEC = 600;
+const WS_INF_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.03, "720p": 0.06 });
+
+function wsInfFormatDocBillingBreakdown(durationSec, resolution) {
+  const res = resolution === "720p" ? "720p" : "480p";
+  const rate = WS_INF_DOC_USD_PER_SEC[res];
+  if (
+    rate == null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return "";
+  }
+  const billed = Math.min(
+    WS_INF_DOC_MAX_BILL_SEC,
+    Math.max(WS_INF_DOC_MIN_BILL_SEC, durationSec),
+  );
+  const approxUsd = billed * rate;
+  return (
+    `文档口径（最短按 ${WS_INF_DOC_MIN_BILL_SEC}s、最长按 ${WS_INF_DOC_MAX_BILL_SEC}s 封顶）：` +
+    `上传校验时长约 ${durationSec.toFixed(2)} s · ${res} $${rate.toFixed(2)}/s → ` +
+    `计费时长 ${billed.toFixed(1)} s × $${rate.toFixed(2)} ≈ $${approxUsd.toFixed(2)}；` +
+    `与官网 Playground 选同一分辨率时应接近上方控制台估价`
+  );
+}
+
+function wsInfSetPriceBreakdownEl(durationSec, resolution) {
+  const el = $("wsInfPriceBreakdown");
+  if (!el) return;
+  const line = wsInfFormatDocBillingBreakdown(durationSec, resolution);
+  el.textContent = line || "";
 }
 
 function formatWsInfCalcSummary(j) {
@@ -1045,6 +1082,7 @@ async function runWsInfCalculate() {
   if (!audioEff || !imageEff) {
     const hintEl = $("wsInfCalcSourceHint");
     if (hintEl) hintEl.textContent = "";
+    wsInfSetPriceBreakdownEl(null, "480p");
     if (priceEl) {
       priceEl.textContent =
         "待选择口播音频与参考图，并在上传完成后自动估算（请先浏览文件并等待上传成功）";
@@ -1063,6 +1101,8 @@ async function runWsInfCalculate() {
   }
   const resEl = $("wsInfResolution");
   const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
+
+  wsInfSetPriceBreakdownEl(wsInfAudioDurationSec, resolution);
 
   const inputs = {
     audio: audioEff,
@@ -1102,6 +1142,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
   if (!f) {
     wsInfUploadGen[slot] = (wsInfUploadGen[slot] || 0) + 1;
     wsInfRemote[slot] = "";
+    if (slot === "audio") wsInfAudioDurationSec = null;
     nameEl.textContent = emptyLabel;
     nameEl.removeAttribute("title");
     wsInfBrowseDoneClear(slot);
@@ -1116,6 +1157,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
     if (dur == null) {
       alert("无法在浏览器中读取本地音频时长，请尝试 WAV/MP3 等常见格式");
       inp.value = "";
+      wsInfAudioDurationSec = null;
       nameEl.textContent = emptyLabel;
       nameEl.removeAttribute("title");
       wsInfBrowseBtnSetState(slot, "idle");
@@ -1128,6 +1170,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
         `音频时长约 ${dur.toFixed(1)} 秒，超过允许的 ${WS_INF_MAX_AUDIO_SEC} 秒（10 分钟）`
       );
       inp.value = "";
+      wsInfAudioDurationSec = null;
       nameEl.textContent = emptyLabel;
       nameEl.removeAttribute("title");
       wsInfBrowseBtnSetState(slot, "idle");
@@ -1142,6 +1185,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
   wsInfBrowseDoneClear(slot);
   wsInfBrowseBtnSetState(slot, "uploading");
   wsInfUploadSlotMarkDone(slot, false);
+  if (slot === "audio") wsInfAudioDurationSec = null;
   nameEl.textContent = f.name + " · 上传中…";
   nameEl.title = f.name;
   try {
@@ -1151,6 +1195,11 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
     const j = await apiForm("/api/wavespeed/media/upload", fd);
     if (myGen !== wsInfUploadGen[slot]) return;
     wsInfRemote[slot] = String((j && j.url) || "").trim();
+    if (slot === "audio") {
+      const d = j && j.duration_sec;
+      wsInfAudioDurationSec =
+        typeof d === "number" && Number.isFinite(d) && d > 0 ? d : null;
+    }
     nameEl.textContent = f.name;
     nameEl.title = f.name;
     wsInfBrowseBtnSetState(slot, "done");
@@ -1160,6 +1209,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
   } catch (e) {
     if (myGen !== wsInfUploadGen[slot]) return;
     wsInfRemote[slot] = "";
+    if (slot === "audio") wsInfAudioDurationSec = null;
     inp.value = "";
     nameEl.textContent = emptyLabel;
     nameEl.removeAttribute("title");

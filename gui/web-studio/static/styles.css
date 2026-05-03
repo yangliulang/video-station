@@ -405,6 +405,17 @@ button.ws-inf-browse-btn--busy .btn-ico svg {
 html[data-theme="light"] .ws-inf-price-meta {
   color: #1a7f37;
 }
+.ws-inf-price-breakdown {
+  margin: 0.35rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  opacity: 0.82;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ws-inf-price-breakdown:empty {
+  display: none;
+}
 .preview-render-btns.ws-inf-actions {
   margin-top: 0.9rem;
   flex-direction: column;
@@ -2633,6 +2644,19 @@ input.hw-validation-error:not([type="checkbox"]):not([type="radio"]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+}
+/* 含「素材根 + 相对路径 + 按钮」的路径行：宽屏单行排列，避免清除/浏览无故折行 */
+.hw-media-path-row.hw-media-path-row--with-base {
+  flex-wrap: nowrap;
+}
+.hw-media-path-row.hw-media-path-row--with-base > .btn-mini,
+.hw-media-path-row.hw-media-path-row--with-base .hw-mat-base-inline > .btn-mini {
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .hw-media-path-row.hw-media-path-row--with-base {
+    flex-wrap: wrap;
+  }
 }
 /* 与全局 input 的 margin-top 解耦，否则同一行里输入框与按钮会上下错位 */
 .hw-media-path-row input[type="text"],

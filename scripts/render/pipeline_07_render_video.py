@@ -34,7 +34,7 @@
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
-  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**多段递进叠画**：同一钩无显式可选 ``text``、无解析到的图/视频素材、``overlay_segments`` 至少 2 条且（可选）``overlay_stack_preset`` 指明集中叠画风格时，各段顺序入画、同框保留，见 ``scripts/render/hook_overlay_segments.py``；未写 ``duration_sec`` 时总长按字数/预设推断。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
   - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。对象内 ``enabled: true`` 时生效；可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（``top_left`` / ``top_right`` / ``bottom_left`` / ``bottom_right``，默认左上）、``margin_px``、``inner_scale``（>1 放大裁切以调整主播占比）、``inner_offset_x`` / ``inner_offset_y``（裁切平移，像素）、``circle_feather_px``（圆边**羽化**宽度，抗锯齿；默认按直径自动约 **2%** 且夹在 2～8px）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
@@ -86,6 +86,13 @@ from hook_overlay_motion import (
     hook_overlay_stack_depth,
     hook_stack_vertical_shift_px,
     resolve_hook_motion_from_cfg,
+)
+from hook_overlay_segments import (
+    expand_hook_overlay_segment_plan,
+    normalize_overlay_stack_preset_key,
+    normalized_overlay_segments,
+    hook_cfg_eligible_for_overlay_segment_stack,
+    overlay_segments_smart_window_sec,
 )
 
 from minimax.pipeline_05_minimax_voice import minimax_voice_setting_from_cfg
@@ -1483,6 +1490,21 @@ def _resolve_hook_overlay_window_sec(cfg: dict, root: Path) -> float:
     return 1.5
 
 
+def _resolve_hook_overlay_window_sec_with_segments(
+    cfg_h: dict[str, Any], root: Path, scene: dict[str, Any]
+) -> float:
+    """同 ``_resolve_hook_overlay_window_sec``；无显式 ``duration_sec`` 时，多段 ``overlay_segments`` 纯文案钩按需拉长窗。"""
+    base = _resolve_hook_overlay_window_sec(cfg_h, root)
+    if cfg_h.get("duration_sec") is not None:
+        return base
+    segs = normalized_overlay_segments(cfg_h)
+    if not hook_cfg_eligible_for_overlay_segment_stack(cfg_h, root, segs):
+        return base
+    ch = _scene_canvas_height_from_cfg(scene)
+    pk = normalize_overlay_stack_preset_key(cfg_h.get("overlay_stack_preset"))
+    return max(base, overlay_segments_smart_window_sec(segs, pk, canvas_h=ch))
+
+
 def _hook_is_mixin_timeline_flag(cfg_h: dict) -> bool:
     """配置里 ``is_mixin_timeline`` 是否为真（兼容 JSON true / 1 / \"yes\"）。"""
     v = cfg_h.get("is_mixin_timeline")
@@ -2134,6 +2156,9 @@ def _finalize_hook_overlay_plan_and_audio_mix(
         scene["_hook_audio_mix"] = []
         return
     plan.sort(key=lambda x: float(x.get("start", 0.0)))
+    ch = _scene_canvas_height_from_cfg(scene)
+    expand_hook_overlay_segment_plan(plan, float(duration), Path(root).resolve(), ch)
+    plan.sort(key=lambda x: float(x.get("start", 0.0)))
     d = float(duration)
     for i, hk in enumerate(plan):
         if not isinstance(hk, dict):
@@ -2223,7 +2248,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
             prefix = int(hm.get("prefix_stripped_len", 0))
             t_body_local = _body_local_time_at_stripped_prefix(scene, prefix, duration)
             t0 = intro + t_body_local
-            win = _resolve_hook_overlay_window_sec(cfg_h, root)
+            win = _resolve_hook_overlay_window_sec_with_segments(cfg_h, root, scene)
             t1 = min(float(duration), float(t0) + float(win))
             if t1 <= float(t0) + 1e-3:
                 continue
@@ -2259,7 +2284,7 @@ def build_hook_overlay_plan(scene: dict, duration: float, root: Path, cfg: dict)
         cfg_h: dict[str, Any] = _merged_hook_cfg_for_id(root_hooks, scene_hooks, hid)
         prefix = int(hm.get("prefix_stripped_len", 0))
         t0 = t_line + float(speech_w) * min(1.0, max(0.0, float(prefix) / float(L)))
-        win = _resolve_hook_overlay_window_sec(cfg_h, root)
+        win = _resolve_hook_overlay_window_sec_with_segments(cfg_h, root, scene)
         t1 = min(float(duration), float(t0) + float(win))
         if t1 <= float(t0) + 1e-3:
             continue
@@ -2951,6 +2976,7 @@ def append_scene_hooks_to_visual_bundle(
         font_piece = _hook_drawtext_font_piece(cfg_h, ff)
         fs = int(cfg_h.get("font_size", max(36, min(64, int(height * 0.07)))))
         yexpr = str(cfg_h.get("y", "(h-text_h)*0.62")).strip() or "(h-text_h)*0.62"
+        xexpr = str(cfg_h.get("x", "(w-text_w)/2")).strip() or "(w-text_w)/2"
         fcol = str(cfg_h.get("font_color", "white")).strip() or "white"
         bw = int(cfg_h.get("border_w", 2))
         use_box = _hook_drawtext_use_box(cfg_h)
@@ -2961,7 +2987,7 @@ def append_scene_hooks_to_visual_bundle(
             box_part = f"box=1:boxcolor={bcol}:boxborderw={bbw}:"
         _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
         _hk_al, _hk_xe, _hk_ye = hook_drawtext_motion(
-            st, en, win_dur, _hk_mot, yexpr, "(w-text_w)/2"
+            st, en, win_dur, _hk_mot, yexpr, xexpr
         )
         if _hk_stack_dy:
             _hk_ye = hook_expr_add_py_offset(_hk_ye, _hk_stack_dy)
@@ -6252,7 +6278,7 @@ def parse_hook_overlay_sfx_events(
         hid = str(hk.get("id", "") or f"hook_{idx}").strip() or f"hook_{idx}"
 
         rp, gg, mx, off = _hook_sfx_one_side_from_cfg(cfg_h, "enter")
-        if rp:
+        if rp and not hk.get("_suppress_hook_enter_sfx"):
             ap = _resolve_hook_sfx_audio_path(rp, root, library_dir, f"钩子 {hid} 入场")
             if ap is not None:
                 t_sec = st + off

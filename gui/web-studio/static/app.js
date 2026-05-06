@@ -401,6 +401,8 @@ const UI_ICONS = {
     '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="16"/><line x1="8" x2="16" y1="12" y2="12"/>',
   cog:
     '<circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>',
+  aiSuggest:
+    '<path d="M12 3l1.73 5.58L19 11l-5.27 2.42L12 18l-1.73-4.58L5 11l5.27-2.42L12 3z"/><circle cx="19" cy="5" r="1.25"/><circle cx="5" cy="19" r="1"/>',
   load:
     '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
   /** 上传到远端（向上进入托盘） */
@@ -4904,6 +4906,78 @@ function nextHookIdForSceneText(text, sc) {
   return `hook_${n}`;
 }
 
+/**
+ * 仅从后向前批量插入钩子后，正文中 hook id 常为「先见 hook_5 后见 hook_1」；
+ * 将 **阅读顺序首轮出现**的 id 重排为 hook_1、hook_2…并同步改写 scenes[].hooks 下对应条目键。
+ */
+function orderedUniqueHookIdsByReading(sceneText) {
+  const out = [];
+  const seen = new Set();
+  const re = /<hook\s+id\s*=\s*['"]([^'"]+)['"]\s*>/gi;
+  let m;
+  const body = sceneText != null ? String(sceneText) : "";
+  while ((m = re.exec(body)) !== null) {
+    const id = m[1].trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** @returns {{ text: string, hooks: object }} */
+function remapSceneHooksToReadingOrderIds(sceneText, hooksObj) {
+  const textIn = sceneText != null ? String(sceneText) : "";
+  const orderedIds = orderedUniqueHookIdsByReading(textIn);
+  if (!orderedIds.length) {
+    return { text: textIn, hooks: hooksObj };
+  }
+  let needRemap = false;
+  for (let i = 0; i < orderedIds.length; i++) {
+    if (orderedIds[i] !== `hook_${i + 1}`) {
+      needRemap = true;
+      break;
+    }
+  }
+  if (!needRemap) {
+    return { text: textIn, hooks: hooksObj };
+  }
+  /** @type {Record<string, string>} */
+  const idMap = {};
+  for (let i = 0; i < orderedIds.length; i++) {
+    idMap[orderedIds[i]] = `hook_${i + 1}`;
+  }
+  const newText = textIn.replace(
+    /(<hook\s+id\s*=\s*)(["'])([^"']+)(\2)/gi,
+    (_, pre, quote, oid, qq) => {
+      const nid = idMap[String(oid).trim()];
+      return nid ? pre + quote + nid + qq : pre + quote + oid + qq;
+    },
+  );
+
+  const src = hooksObj && typeof hooksObj === "object" ? hooksObj : {};
+  const appearing = new Set(orderedIds);
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (appearing.has(k)) continue;
+    out[k] = v;
+  }
+  for (let i = 0; i < orderedIds.length; i++) {
+    const oid = orderedIds[i];
+    const nid = idMap[oid];
+    const v = src[oid];
+    if (
+      nid &&
+      v != null &&
+      typeof v === "object" &&
+      !Array.isArray(v)
+    ) {
+      out[nid] = { ...v };
+    }
+  }
+  return { text: newText, hooks: out };
+}
+
 /** 与 pipeline `_merged_hook_cfg_for_id` 一致：顶层标量 + 每 id 对象合并。 */
 function getMergedHookCfg(sceneIdx, hid) {
   const root =
@@ -4943,6 +5017,71 @@ function hookDrawtextBoxTruthy(v) {
   if (v === false || v === 0 || v === null || v === undefined) return false;
   if (typeof v === "string") return /^(1|true|yes|on)$/i.test(v.trim());
   return false;
+}
+
+/** 多段 overlay_segments 集中叠画：与 scripts/render/hook_overlay_segments.py 预设 id 一致。 */
+const HOOK_OVERLAY_STACK_PRESET_ENTRIES = [
+  ["stack_fade_center", "经典居中 · 递进淡入（默认）"],
+  ["stack_slide_lower_third", "下三分之一 · 上移递进"],
+  ["stack_pop_highlight", "强调弹入 · 略偏中下"],
+  ["stack_paste_cards", "贴纸拍下 · 轻描边盒"],
+  ["stack_slide_banner_left", "左侧条幅 · 横滑入画"],
+  ["stack_minimal_corner", "右上轻量 · 小字简报"],
+  ["stack_kinetic_title", "动感大字 · 强弹跳"],
+  ["stack_soft_upper", "画面上部 · 柔和渐入"],
+];
+
+function ensureHookOverlayStackPresetSelectOptions(selectEl) {
+  if (
+    !selectEl ||
+    String(selectEl.getAttribute("data-overlay-stack-options") || "") === "1"
+  )
+    return;
+  selectEl.setAttribute("data-overlay-stack-options", "1");
+  selectEl.innerHTML = "";
+  const z = document.createElement("option");
+  z.value = "";
+  z.textContent = "默认（stack_fade_center）";
+  selectEl.appendChild(z);
+  for (const [val, lab] of HOOK_OVERLAY_STACK_PRESET_ENTRIES) {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = lab;
+    selectEl.appendChild(o);
+  }
+}
+
+function overlayStackPresetValueFromMerged(m) {
+  if (!m || typeof m !== "object") return "";
+  const raw = m.overlay_stack_preset;
+  const s =
+    raw != null && String(raw).trim() !== ""
+      ? String(raw).trim().toLowerCase()
+      : "";
+  if (
+    HOOK_OVERLAY_STACK_PRESET_ENTRIES.some(function (pair) {
+      return pair[0] === s;
+    })
+  )
+    return s;
+  return "";
+}
+
+/** 插入钩子时：从 textarea + 下拉写入 <code>overlay_segments</code> / <code>overlay_stack_preset</code>（与「管理 hooks」一致）。 */
+function applyHookInsertOverlaySegmentsAndPreset(cfgObj) {
+  if (!cfgObj || typeof cfgObj !== "object") return;
+  const ta = $("hookInsertOverlaySegments");
+  if (ta) {
+    const lines = String(ta.value || "")
+      .split(/\r?\n/)
+      .map((x) => String(x != null ? x : "").trim())
+      .filter(Boolean);
+    if (lines.length) cfgObj.overlay_segments = lines;
+  }
+  ensureHookOverlayStackPresetSelectOptions($("hookInsertOverlayStackPreset"));
+  const sel = $("hookInsertOverlayStackPreset");
+  const pr = sel != null && sel.value != null ? String(sel.value).trim() : "";
+  if (pr) cfgObj.overlay_stack_preset = pr;
 }
 
 /** 与 `scripts/render/hook_overlay_motion.py` 中预设 id 一致（供 Web 下拉框）。 */
@@ -5299,7 +5438,7 @@ function removeHookMarkersForId(text, id) {
   return String(text || "").replace(re, "");
 }
 
-/** 与 scripts/common/hook_markers.strip_hook_markers 一致：去掉全部 &lt;hook&gt; 块 */
+/** 与 scripts/common/hook_markers.strip_hook_markers 一致：去掉全部 &lt;hook&gt; 块及钩内（TTS/去钩字数统计、清除钩子用） */
 function stripAllHookMarkersFromText(text) {
   return String(text || "").replace(
     /<hook\s+id\s*=\s*['"][^'"]+['"]\s*>[\s\S]*?<\/hook\s*>/gi,
@@ -5385,7 +5524,8 @@ async function clearSceneHotwordsConfirm(sceneIdx) {
 async function clearSceneHooksConfirm(sceneIdx) {
   const ok = await showSiteConfirm(
     "一键清除本分镜全部钩子\n\n" +
-      "将删除本分镜 hooks 配置，并从口播正文中移除全部 <hook>…</hook> 标记，随后保存到模版。\n\n" +
+      "将删除本分镜 hooks 配置，并从口播中移除整块 `<hook>`…`</hook>`（沟内提要一并移除）。`<hook>` 标签**之外**的字面保持不变；不会因本操作删减口播可读句子。\n\n" +
+      "若往日曾用过「整块替换字面」的旧版回填，`</hook>` 外的句子可能早已被那时改掉，一键清除也无法自动恢复。\n\n" +
       "确定清除请点「确定」，放弃请点「取消」。",
     { title: "清除钩子", okText: "确认清除", danger: true }
   );
@@ -5399,7 +5539,7 @@ async function clearSceneHooksConfirm(sceneIdx) {
   }
   const sc = cfg.scenes[sceneIdx];
   sc.text = stripAllHookMarkersFromText(
-    sc.text != null ? String(sc.text) : ""
+    sc.text != null ? String(sc.text) : "",
   );
   delete sc.hooks;
   syncSceneTextareaFromCfgText(sceneIdx);
@@ -5623,6 +5763,18 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (ch) ch.checked = !!d.is_clear_before_hooks;
   const hf = $("hookInsertHookFont");
   if (hf) hf.value = d.font != null ? String(d.font) : "";
+  const osTa = $("hookInsertOverlaySegments");
+  if (osTa) {
+    const arr = normalizeHookOverlaySegmentsArray(d.overlay_segments);
+    osTa.value = arr.length ? arr.join("\n") : "";
+  }
+  const osSel = $("hookInsertOverlayStackPreset");
+  ensureHookOverlayStackPresetSelectOptions(osSel);
+  if (osSel) {
+    const pv = overlayStackPresetValueFromMerged(d);
+    osSel.value =
+      pv && [...osSel.options].some((op) => op.value === pv) ? pv : "";
+  }
   fillHookMotionFieldsFromCfg(d);
 }
 
@@ -5704,6 +5856,7 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
   if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
     o.narration_pip = true;
   }
+  applyHookInsertOverlaySegmentsAndPreset(o);
   return o;
 }
 
@@ -5830,7 +5983,7 @@ async function commitHookInsert() {
     ss = se;
     se = t;
   }
-  const tag = `<hook id='${id}'>${inner}</hook>`;
+  const tag = formatHookMarkupTag(id, inner);
   ta.value = v.slice(0, ss) + tag + v.slice(se);
   const pos = ss + tag.length;
   ta.setSelectionRange(pos, pos);
@@ -5919,6 +6072,7 @@ async function commitHookInsert() {
       if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
         o.narration_pip = true;
       }
+      applyHookInsertOverlaySegmentsAndPreset(o);
       sc.hooks[id] = o;
     }
   }
@@ -5996,10 +6150,19 @@ function fillHookMgrForm(sceneIdx, hid) {
       'input[name="hookMgrMsMode"][value="scale"]'
     );
     if (scaleM) scaleM.checked = true;
+    const mhAiClear = $("hookMgrMaterialHintAi");
+    if (mhAiClear) mhAiClear.value = "";
+    const ovlSg = $("hookMgrOverlaySegments");
+    if (ovlSg) ovlSg.value = "";
+    const ovlPr = $("hookMgrOverlayStackPreset");
+    ensureHookOverlayStackPresetSelectOptions(ovlPr);
+    if (ovlPr) ovlPr.value = "";
     syncHookMgrKindUI();
     return;
   }
   const m = getMergedHookCfg(sceneIdx, hid);
+  const mhAiLoad = $("hookMgrMaterialHintAi");
+  if (mhAiLoad) mhAiLoad.value = readMaterialHintFromObject(m);
   const kind = inferHookMgrKind(m);
   const kindEl = document.querySelector(
     `input[name="hookMgrKind"][value="${kind}"]`
@@ -6008,6 +6171,18 @@ function fillHookMgrForm(sceneIdx, hid) {
 
   const tt = $("hookMgrText");
   if (tt) tt.value = m.text != null ? String(m.text) : "";
+  const ovlSegTa = $("hookMgrOverlaySegments");
+  if (ovlSegTa) {
+    const ln = normalizeHookOverlaySegmentsArray(m.overlay_segments);
+    ovlSegTa.value = ln.length ? ln.join("\n") : "";
+  }
+  const ovlPrSel = $("hookMgrOverlayStackPreset");
+  ensureHookOverlayStackPresetSelectOptions(ovlPrSel);
+  if (ovlPrSel) {
+    const pv = overlayStackPresetValueFromMerged(m);
+    ovlPrSel.value =
+      pv && [...ovlPrSel.options].some((op) => op.value === pv) ? pv : "";
+  }
   const fs = $("hookMgrFontSize");
   if (fs) {
     const x = m.font_size;
@@ -6247,6 +6422,11 @@ function openHookManageDialog(sceneIdx) {
   else alert("当前浏览器不支持 dialog。");
 }
 
+function applyMaterialHintAiFromHookMgrForm(o) {
+  const el = $("hookMgrMaterialHintAi");
+  applyMaterialHintToObject(o, el && el.value != null ? el.value : "");
+}
+
 async function commitHookMgrSave() {
   const sceneIdx = hookMgrSceneIdx;
   const sel = $("hookMgrSelect");
@@ -6324,7 +6504,34 @@ async function commitHookMgrSave() {
     if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
       o.narration_pip = true;
     }
+    applyMaterialHintAiFromHookMgrForm(o);
+    const segTa = $("hookMgrOverlaySegments");
+    if (segTa) {
+      const lines = String(segTa.value || "")
+        .split(/\r?\n/)
+        .map((x) => String(x != null ? x : "").trim())
+        .filter(Boolean);
+      if (lines.length) o.overlay_segments = lines;
+    }
+    ensureHookOverlayStackPresetSelectOptions($("hookMgrOverlayStackPreset"));
+    const prEl = $("hookMgrOverlayStackPreset");
+    const prTrim =
+      prEl && prEl.value != null ? String(prEl.value).trim() : "";
+    if (prTrim) o.overlay_stack_preset = prTrim;
+    const prevHookCfg = sc.hooks[hid];
     sc.hooks[hid] = o;
+    if (
+      !("overlay_segments" in o) &&
+      prevHookCfg &&
+      typeof prevHookCfg === "object" &&
+      Array.isArray(prevHookCfg.overlay_segments) &&
+      prevHookCfg.overlay_segments.length
+    ) {
+      const clean = prevHookCfg.overlay_segments
+        .map((x) => String(x != null ? x : "").trim())
+        .filter(Boolean);
+      if (clean.length) sc.hooks[hid].overlay_segments = clean;
+    }
   } else {
     const mediaRow = $("hookMgrMediaPathRow");
     const explicitNoMedia = mediaRow && pathRowIsExplicitOff(mediaRow);
@@ -6448,7 +6655,34 @@ async function commitHookMgrSave() {
     if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
       o.narration_pip = true;
     }
+    applyMaterialHintAiFromHookMgrForm(o);
+    const segTaM = $("hookMgrOverlaySegments");
+    if (segTaM) {
+      const linesM = String(segTaM.value || "")
+        .split(/\r?\n/)
+        .map((x) => String(x != null ? x : "").trim())
+        .filter(Boolean);
+      if (linesM.length) o.overlay_segments = linesM;
+    }
+    ensureHookOverlayStackPresetSelectOptions($("hookMgrOverlayStackPreset"));
+    const prElM = $("hookMgrOverlayStackPreset");
+    const prTrimM =
+      prElM && prElM.value != null ? String(prElM.value).trim() : "";
+    if (prTrimM) o.overlay_stack_preset = prTrimM;
+    const prevHookCfgMedia = sc.hooks[hid];
     sc.hooks[hid] = o;
+    if (
+      !("overlay_segments" in o) &&
+      prevHookCfgMedia &&
+      typeof prevHookCfgMedia === "object" &&
+      Array.isArray(prevHookCfgMedia.overlay_segments) &&
+      prevHookCfgMedia.overlay_segments.length
+    ) {
+      const clean = prevHookCfgMedia.overlay_segments
+        .map((x) => String(x != null ? x : "").trim())
+        .filter(Boolean);
+      if (clean.length) sc.hooks[hid].overlay_segments = clean;
+    }
   }
   try {
     collectCurrentSceneFromEditor();
@@ -6474,11 +6708,9 @@ async function commitHookDelete() {
   const hid = sel.value;
   if (
     !(await showSiteConfirm(
-      "确定从正文移除 &lt;hook id='" +
-        hid +
-        "'&gt;…&lt;/hook&gt; 并删除本分镜 hooks." +
-        hid +
-        " ？",
+      "将从口播中删除该 id 的整块 &lt;hook&gt;…&lt;/hook&gt;（**含沟内**），并从 hooks." +
+        escapeHtmlPlain(hid) +
+        " 移除配置。沟内为叠层提要，非须念出口的口播句子。",
       { title: "删除钩子", okText: "确认删除", danger: true }
     ))
   ) {
@@ -6563,7 +6795,492 @@ const HW_KNOWN_KEYS = new Set([
   "x",
   "y",
   "media_group",
+  "material_hint",
 ]);
+
+/** 与模版字段 material_hint 对应；渲染忽略；兼容旧键 _material_hint_ai。 */
+const MATERIAL_HINT_KEY = "material_hint";
+const MATERIAL_HINT_LEGACY_KEYS = ["_material_hint_ai"];
+
+function readMaterialHintFromObject(obj) {
+  if (!obj || typeof obj !== "object") return "";
+  const cur = obj[MATERIAL_HINT_KEY];
+  if (cur != null && String(cur).trim()) return String(cur).trim();
+  for (let i = 0; i < MATERIAL_HINT_LEGACY_KEYS.length; i++) {
+    const k = MATERIAL_HINT_LEGACY_KEYS[i];
+    if (obj[k] != null && String(obj[k]).trim()) return String(obj[k]).trim();
+  }
+  return "";
+}
+
+function applyMaterialHintToObject(o, rawText) {
+  if (!o || typeof o !== "object") return;
+  for (let i = 0; i < MATERIAL_HINT_LEGACY_KEYS.length; i++) {
+    delete o[MATERIAL_HINT_LEGACY_KEYS[i]];
+  }
+  const t = String(rawText || "").trim();
+  if (t) o[MATERIAL_HINT_KEY] = t;
+  else delete o[MATERIAL_HINT_KEY];
+}
+
+/** MiniMax hooks[] 回填时忽略的编排键（非管线落盘字段）。 */
+const HOOK_AI_RESPONSE_META_KEYS = new Set([
+  "wrap_phrase",
+  "insert_before_text",
+  "insert_after_text",
+  "occurrence",
+  "inner_overlay",
+  "suggested_hook_id",
+  "kind",
+]);
+
+/** 管线 + 钩子管理表单（纯文案钩）可用的标准键 — 取自合并配置与 AI 分项。含 overlay_segments：顺序叠层建议文案（string[]），与 material_hint 并列供后续分段动画。 */
+const HOOK_TEXT_PIPELINE_FIELD_KEYS = new Set([
+  "duration_sec",
+  "font_size",
+  "y",
+  "font",
+  "font_color",
+  "border_w",
+  "boxcolor",
+  "boxborderw",
+  "box",
+  "is_clear_before_hotwords",
+  "is_clear_before_hooks",
+  "hook_enter",
+  "hook_exit",
+  "hook_anim_duration_sec",
+  "hook_enter_duration_sec",
+  "hook_exit_duration_sec",
+  "hook_enter_preset",
+  "hook_exit_preset",
+  "enter_preset",
+  "exit_preset",
+  "sfx_enter",
+  "sfx_exit",
+  "sfx_enter_gain_db",
+  "sfx_exit_gain_db",
+  "sfx_enter_max_duration_sec",
+  "sfx_exit_max_duration_sec",
+  "hook_sfx_enter",
+  "hook_sfx_exit",
+  "hook_sfx_enter_gain_db",
+  "hook_sfx_exit_gain_db",
+  "hook_sfx_enter_max_duration_sec",
+  "hook_sfx_exit_max_duration_sec",
+  "is_mute_bgm",
+  "overlay_segments",
+  "overlay_stack_preset",
+]);
+
+/** 媒体钩标准键（与 hook 管理表单 / pipeline 对齐）。 */
+const HOOK_MEDIA_PIPELINE_FIELD_KEYS = new Set([
+  "video",
+  "image",
+  "path",
+  "duration_sec",
+  "media_fill_canvas",
+  "media_size",
+  "media_playback_speed",
+  "mute_video",
+  "low_volume",
+  "is_mixin_timeline",
+  "is_mute_bgm",
+  "is_clear_before_hotwords",
+  "is_clear_before_hooks",
+  "hook_enter",
+  "hook_exit",
+  "hook_anim_duration_sec",
+  "hook_enter_duration_sec",
+  "hook_exit_duration_sec",
+  "hook_enter_preset",
+  "hook_exit_preset",
+  "enter_preset",
+  "exit_preset",
+  "sfx_enter",
+  "sfx_exit",
+  "sfx_enter_gain_db",
+  "sfx_exit_gain_db",
+  "sfx_enter_max_duration_sec",
+  "sfx_exit_max_duration_sec",
+  "hook_sfx_enter",
+  "hook_sfx_exit",
+  "narration_pip",
+  "overlay_segments",
+  "overlay_stack_preset",
+]);
+
+/** MiniMax 回填：text 钩与 media 叠层字段互斥（对齐 pipeline_07 append_scene_hooks_to_visual_bundle）。 */
+const HOOK_AI_STRIP_MEDIA_KEYS_FROM_TEXT = new Set([
+  "video",
+  "image",
+  "path",
+  "img",
+  "media_fill_canvas",
+  "media_size",
+  "mute_video",
+  "media_playback_speed",
+  "low_volume",
+  "is_mixin_timeline",
+]);
+
+/** media 钩：沟内字面已写入正文 &lt;hook&gt;，不写 hooks.text，也不带纯 drawtext 排版键除非用户手改模版。 */
+const HOOK_AI_STRIP_TEXT_LAYOUT_KEYS_FROM_MEDIA = new Set([
+  "text",
+  "font",
+  "font_size",
+  "font_family",
+  "font_name",
+  "fontfile",
+  "font_color",
+  "y",
+  "border_w",
+  "boxcolor",
+  "boxborderw",
+  "box",
+]);
+
+function finalizeAiHookConfigByKind(kind, hookObj) {
+  if (!hookObj || typeof hookObj !== "object") return;
+  const media = String(kind || "text").toLowerCase() === "media";
+  if (!media) {
+    for (const k of HOOK_AI_STRIP_MEDIA_KEYS_FROM_TEXT) {
+      delete hookObj[k];
+    }
+    delete hookObj.text;
+    return;
+  }
+  for (const k of HOOK_AI_STRIP_TEXT_LAYOUT_KEYS_FROM_MEDIA) {
+    delete hookObj[k];
+  }
+}
+
+/**
+ * 纠正常见错位：audio/foo/audio/bar → audio/bar（管线按仓库根解析）。
+ */
+function normalizeAiRelativeAudioPathStr(s) {
+  const t = s != null ? String(s).trim() : "";
+  if (!t) return "";
+  let x = t.replace(/^\/+/g, "");
+  x = x.replace(/\baudio\/([\w.-]+\/)?audio\//g, "audio/");
+  return x;
+}
+
+function normalizeHookSfxBlockPaths(blk) {
+  if (!blk || typeof blk !== "object" || Array.isArray(blk)) return blk;
+  const o = { ...blk };
+  for (const nk of ["path", "sfx", "audio"]) {
+    if (o[nk] != null && typeof o[nk] === "string")
+      o[nk] = normalizeAiRelativeAudioPathStr(o[nk]);
+  }
+  return o;
+}
+
+function normalizeHookSfxNestedPaths(hs) {
+  if (!hs || typeof hs !== "object" || Array.isArray(hs)) return hs;
+  const o = {};
+  for (const side of ["enter", "exit"]) {
+    const b = hs[side];
+    if (!b) continue;
+    if (typeof b === "string")
+      o[side] = normalizeAiRelativeAudioPathStr(b);
+    else if (typeof b === "object" && !Array.isArray(b))
+      o[side] = normalizeHookSfxBlockPaths(b);
+  }
+  return o;
+}
+
+/** 拷贝合并后的纯文案钩子标量字段（新作 hook id 时已含 hooks_defaults + 本分镜 hooks 顶层标量）。 */
+function copyTextHookBaselineFromMerged(sceneIdx, hid) {
+  const m = getMergedHookCfg(sceneIdx, hid);
+  const o = {};
+  if (!m || typeof m !== "object") return o;
+  for (const k of HOOK_TEXT_PIPELINE_FIELD_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(m, k)) continue;
+    const v = m[k];
+    if (v === undefined) continue;
+    if (v === null) {
+      if (
+        k === "sfx_enter" ||
+        k === "sfx_exit" ||
+        k === "video" ||
+        k === "image"
+      )
+        continue;
+      o[k] = null;
+      continue;
+    }
+    const t = typeof v;
+    if (t === "string" || t === "number" || t === "boolean") {
+      o[k] =
+        k === "sfx_enter" || k === "sfx_exit" || String(k).includes("hook_sfx_")
+          ? normalizeAiRelativeAudioPathStr(v) ||
+            (k === "sfx_enter" || k === "sfx_exit" ? v : "")
+          : v;
+      continue;
+    }
+  }
+  if (Array.isArray(m.overlay_segments) && m.overlay_segments.length) {
+    const clean = m.overlay_segments
+      .map((x) => String(x != null ? x : "").trim())
+      .filter(Boolean);
+    if (clean.length) o.overlay_segments = clean;
+  }
+  if (m.hook_sfx != null && typeof m.hook_sfx === "object" && !Array.isArray(m.hook_sfx)) {
+    try {
+      o.hook_sfx = normalizeHookSfxNestedPaths(JSON.parse(JSON.stringify(m.hook_sfx)));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  const np = m.narration_pip;
+  if (np === true || (np && typeof np === "object" && !Array.isArray(np))) {
+    o.narration_pip =
+      typeof np === "object" ? { ...np } : true;
+  }
+  return o;
+}
+
+/** 媒体钩 baseline：同上，偏 video/image/sfx / 叠层共用键。 */
+function copyMediaHookBaselineFromMerged(sceneIdx, hid) {
+  const m = getMergedHookCfg(sceneIdx, hid);
+  const o = {};
+  if (!m || typeof m !== "object") return o;
+  for (const k of HOOK_MEDIA_PIPELINE_FIELD_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(m, k)) continue;
+    const v = m[k];
+    if (v === undefined) continue;
+    if (v === null) {
+      o[k] = null;
+      continue;
+    }
+    if (
+      k === "video" ||
+      k === "image" ||
+      k === "path" ||
+      (typeof v === "string" &&
+        (k === "sfx_enter" ||
+          k === "sfx_exit" ||
+          String(k).startsWith("hook_sfx")))
+    ) {
+      if (typeof v === "string")
+        o[k] =
+          k === "sfx_enter" || k === "sfx_exit"
+            ? normalizeAiRelativeAudioPathStr(v) || v
+            : v;
+      else o[k] = v;
+      continue;
+    }
+    if (typeof v === "number" || typeof v === "boolean") {
+      o[k] = v;
+      continue;
+    }
+    if (k === "media_size" && typeof v === "object" && !Array.isArray(v)) {
+      o.media_size = { ...v };
+      continue;
+    }
+  }
+  if (Array.isArray(m.overlay_segments) && m.overlay_segments.length) {
+    const clean = m.overlay_segments
+      .map((x) => String(x != null ? x : "").trim())
+      .filter(Boolean);
+    if (clean.length) o.overlay_segments = clean;
+  }
+  if (
+    typeof m.overlay_stack_preset === "string" &&
+    m.overlay_stack_preset.trim()
+  )
+    o.overlay_stack_preset = m.overlay_stack_preset.trim();
+  if (m.hook_sfx != null && typeof m.hook_sfx === "object" && !Array.isArray(m.hook_sfx)) {
+    try {
+      o.hook_sfx = normalizeHookSfxNestedPaths(JSON.parse(JSON.stringify(m.hook_sfx)));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  const np = m.narration_pip;
+  if (np === true || (np && typeof np === "object" && !Array.isArray(np))) {
+    o.narration_pip = typeof np === "object" ? { ...np } : true;
+  }
+  return o;
+}
+
+/** 仅从 AI hooks[] 分项提取管线标准键（含音效路径规整）。 */
+function pickPipelineHookFieldsFromAi(kind, item) {
+  const out = {};
+  if (!item || typeof item !== "object") return out;
+  const allow =
+    String(kind || "text").toLowerCase() === "media"
+      ? HOOK_MEDIA_PIPELINE_FIELD_KEYS
+      : HOOK_TEXT_PIPELINE_FIELD_KEYS;
+  for (const [kRaw, raw] of Object.entries(item)) {
+    if (HOOK_AI_RESPONSE_META_KEYS.has(kRaw)) continue;
+    if (MATERIAL_HINT_LEGACY_KEYS.includes(kRaw) || kRaw === MATERIAL_HINT_KEY)
+      continue;
+    if (kRaw === "hook_sfx") {
+      if (raw != null && typeof raw === "object" && !Array.isArray(raw)) {
+        out.hook_sfx = normalizeHookSfxNestedPaths(
+          JSON.parse(JSON.stringify(raw))
+        );
+      }
+      continue;
+    }
+    if (!allow.has(kRaw)) continue;
+    if (raw === undefined) continue;
+    if (
+      raw === null &&
+      !(
+        kRaw === "sfx_enter" ||
+        kRaw === "sfx_exit" ||
+        kRaw === "video" ||
+        kRaw === "image"
+      )
+    ) {
+      out[kRaw] = null;
+      continue;
+    }
+    if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+      if (kRaw === "media_size") {
+        const ms = {};
+        for (const [sk, sv] of Object.entries(raw)) {
+          let n = sv;
+          if (typeof sv === "string") {
+            const p = parseFloat(sv);
+            if (Number.isNaN(p)) continue;
+            n = p;
+          }
+          if (typeof n === "number" && !Number.isNaN(n)) ms[sk] = n;
+        }
+        if (Object.keys(ms).length > 0) out.media_size = ms;
+      } else if (kRaw === "narration_pip") out.narration_pip = { ...raw };
+      continue;
+    }
+    if (
+      typeof raw === "string" &&
+      (kRaw === "sfx_enter" ||
+        kRaw === "sfx_exit" ||
+        String(kRaw).includes("hook_sfx_"))
+    ) {
+      const n = normalizeAiRelativeAudioPathStr(raw);
+      if (n) out[kRaw] = n;
+      continue;
+    }
+    if (kRaw === "overlay_segments") {
+      if (Array.isArray(raw)) {
+        const clean = raw
+          .map((x) => String(x != null ? x : "").trim())
+          .filter(Boolean);
+        if (clean.length) out.overlay_segments = clean;
+      }
+      continue;
+    }
+    if (
+      typeof raw === "string" ||
+      typeof raw === "boolean" ||
+      typeof raw === "number"
+    ) {
+      const numKeys = new Set([
+        "duration_sec",
+        "font_size",
+        "border_w",
+        "boxborderw",
+        "hook_anim_duration_sec",
+        "hook_enter_duration_sec",
+        "hook_exit_duration_sec",
+        "sfx_enter_gain_db",
+        "sfx_exit_gain_db",
+        "sfx_enter_max_duration_sec",
+        "sfx_exit_max_duration_sec",
+        "low_volume",
+        "media_playback_speed",
+      ]);
+      if (numKeys.has(kRaw) && typeof raw === "string") {
+        const n = parseFloat(raw);
+        if (!Number.isNaN(n)) out[kRaw] = n;
+        continue;
+      }
+      if (numKeys.has(kRaw) && typeof raw === "number") out[kRaw] = raw;
+      else if (
+        typeof raw === "string" ||
+        typeof raw === "boolean" ||
+        typeof raw === "number"
+      )
+        out[kRaw] = raw;
+      continue;
+    }
+  }
+  return out;
+}
+
+/** 仅从 AI hotwords[] 分项提取模版标准键（不覆盖 phrase → text/subtitle_match）。 */
+function pickPipelineHotwordFieldsFromAi(item) {
+  const out = {};
+  if (!item || typeof item !== "object") return out;
+  for (const [kRaw, raw] of Object.entries(item)) {
+    if (
+      kRaw === "phrase" ||
+      kRaw === "occurrence" ||
+      kRaw === "kind" ||
+      kRaw === MATERIAL_HINT_KEY
+    )
+      continue;
+    if (!HW_KNOWN_KEYS.has(kRaw)) continue;
+    if (kRaw === "text" || kRaw === "subtitle_match") continue;
+    if (raw === undefined) continue;
+    if (kRaw === "sfx" && typeof raw === "string") {
+      const n = normalizeAiRelativeAudioPathStr(raw);
+      if (n) out.sfx = n;
+      continue;
+    }
+    if (
+      raw !== null &&
+      typeof raw === "object" &&
+      !Array.isArray(raw) &&
+      kRaw !== "media_group"
+    )
+      continue;
+    if (
+      typeof raw === "string" ||
+      typeof raw === "boolean" ||
+      typeof raw === "number" ||
+      Array.isArray(raw)
+    ) {
+      if (
+        (kRaw === "duration_sec" ||
+          kRaw === "offset_sec" ||
+          kRaw === "sfx_gain_db" ||
+          kRaw === "sfx_max_duration_sec" ||
+          kRaw === "media_playback_speed" ||
+          kRaw === "subtitle_match_occurrence" ||
+          kRaw === "t_in_sec" ||
+          kRaw === "t_out_sec" ||
+          kRaw === "subtitle_emphasis_scale" ||
+          kRaw === "emphasis_scale") &&
+        typeof raw === "number"
+      ) {
+        out[kRaw] = raw;
+        continue;
+      }
+      if (
+        typeof raw === "string" &&
+        (kRaw === "duration_sec" ||
+          kRaw === "offset_sec" ||
+          kRaw === "sfx_gain_db" ||
+          kRaw === "sfx_max_duration_sec" ||
+          kRaw === "media_playback_speed" ||
+          kRaw === "subtitle_match_occurrence" ||
+          kRaw === "t_in_sec" ||
+          kRaw === "t_out_sec")
+      ) {
+        const n = parseFloat(raw);
+        if (!Number.isNaN(n)) out[kRaw] = n;
+        continue;
+      }
+      out[kRaw] = raw;
+    }
+  }
+  return out;
+}
 
 /** 热词默认配置卡片：表单直接编辑的键；其余留在「其他字段 JSON」。 */
 const HW_HOTWORDS_DEFAULTS_MANAGED = new Set([
@@ -7819,7 +8536,7 @@ function validateHookMediaResourcePath(relInputId, getBaseFn) {
 }
 
 /**
- * 正文标记 &lt;hook id='…'&gt;…&lt;/hook&gt; 的钩内串：禁止破坏标签解析或管线模版的字符。
+ * 正文标记 &lt;hook id=&quot;…&quot;&gt;…&lt;/hook&gt; 的钩内串：禁止破坏标签解析或管线模版的字符。
  * 空串通过（图/视频时可不写说明）。
  */
 function validateHookInnerText(inner) {
@@ -7838,6 +8555,473 @@ function validateHookInnerText(inner) {
     errors.push("钩内文案不能包含零宽字符或非法占位符。");
   }
   return errors;
+}
+
+function findSubstringNthIndex(haystack, needle, occurrence) {
+  const h = haystack != null ? String(haystack) : "";
+  const ned = needle != null ? String(needle) : "";
+  const nth = occurrence != null ? parseInt(String(occurrence), 10) : 1;
+  if (!ned || nth < 1) return -1;
+  let from = 0;
+  let pos = -1;
+  for (let k = 0; k < nth; k++) {
+    pos = h.indexOf(ned, from);
+    if (pos < 0) return -1;
+    from = pos + ned.length;
+  }
+  return pos;
+}
+
+function sanitizeHookInnerAi(raw) {
+  let t = String(raw ?? "").trim();
+  if (/<\/hook/i.test(t)) t = "叠层";
+  t = t.replace(/[<>&\\]/g, "");
+  t = t.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
+  t = t.replace(/[\u200b-\u200f\ufeff\ufffc-\uffff]/g, "");
+  return t.slice(0, 120);
+}
+
+/** id 写入双引号属性时剔除非法 `"`，与 formatHookMarkupTag 一致。 */
+function escapeHookIdForDoubleQuotedAttr(id) {
+  return String(id ?? "").trim().replace(/"/g, "");
+}
+
+/**
+ * MiniMax：沟内仅为叠层**编导提要**（inner_overlay 或 overlay_segments 用「 · 」拼接）；material_hint 不进沟。
+ * 须念出口的口播定稿字面应始终在 &lt;hook&gt; 标签外，勿把口语原句整块只放在沟内。
+ */
+function mergeAiSuggestionsIntoHookInner(planItem, kind) {
+  const k = String(kind || "text").toLowerCase() === "media" ? "media" : "text";
+  const ovRaw =
+    planItem && planItem.inner_overlay != null
+      ? String(planItem.inner_overlay).trim()
+      : "";
+  const segArr =
+    planItem &&
+    Array.isArray(planItem.overlay_segments) &&
+    planItem.overlay_segments.length
+      ? planItem.overlay_segments
+          .map((x) => String(x != null ? x : "").trim())
+          .filter(Boolean)
+      : [];
+  const segJoined = segArr.length
+    ? sanitizeHookInnerAi(segArr.join(" · "))
+    : "";
+
+  const mhRaw =
+    planItem && planItem.material_hint != null
+      ? String(planItem.material_hint).trim()
+      : "";
+
+  let inner = "";
+  if (ovRaw) {
+    inner = sanitizeHookInnerAi(ovRaw);
+  } else if (segJoined) {
+    inner = segJoined;
+  } else if (k === "media" && mhRaw) {
+    inner = sanitizeHookInnerAi(mhRaw);
+  } else if (mhRaw && k !== "media") {
+    inner = "";
+  }
+
+  if (k === "text") {
+    if (!inner.trim()) inner = sanitizeHookInnerAi("本节要点");
+    const innerErr = validateHookInnerText(inner);
+    if (innerErr.length) inner = sanitizeHookInnerAi("要点");
+  } else {
+    if (!inner.trim() && mhRaw) inner = sanitizeHookInnerAi(mhRaw);
+    else if (!inner.trim() && ovRaw) inner = sanitizeHookInnerAi(ovRaw);
+    const innerErr = validateHookInnerText(inner);
+    if (innerErr.length) inner = "";
+  }
+  return inner;
+}
+
+/**
+ * 智能分析回填：沟内仅存关键信息时，一般以「 · 」切段写入 overlay_segments；若末段曾与 material_hint 相同（旧模版拼沟）则剔除末段。
+ */
+function deriveOverlaySegmentsForAiHook(inner, materialHint) {
+  const mh = materialHint != null ? String(materialHint).trim() : "";
+  const t = inner != null ? String(inner).trim() : "";
+  if (!t) return [];
+  const parts = t.split(/\s*·\s*/).map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return [];
+  if (parts.length === 1) {
+    if (mh && parts[0] === mh) return [];
+    return [parts[0]];
+  }
+  if (mh && parts[parts.length - 1] === mh) return parts.slice(0, -1);
+  return parts;
+}
+
+function normalizeHookOverlaySegmentsArray(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((x) => String(x != null ? x : "").trim())
+    .filter(Boolean);
+}
+
+/** 成片与 scripts/common/hook_markers.py 一致：&lt;hook id="…"&gt;…&lt;/hook&gt;（须闭合，禁止自闭合）。 */
+function formatHookMarkupTag(hid, innerText) {
+  const idEsc = escapeHookIdForDoubleQuotedAttr(hid);
+  const body = innerText != null ? String(innerText) : "";
+  return `<hook id="${idEsc}">${body}</hook>`;
+}
+
+function phraseOverlapsHookBlock(pos, phraseLen, ranges) {
+  const end = pos + phraseLen;
+  return ranges.some((r) => !(end <= r.start || pos >= r.end));
+}
+
+/** true：插入点在既有 &lt;hook&gt; 块内部（禁止插入，否则破坏标签）。 */
+function insertionSplitsExistingHook(pos, ranges) {
+  const p = typeof pos === "number" ? pos : -1;
+  if (p < 0 || !ranges || !ranges.length) return false;
+  return ranges.some((r) => p > r.start && p < r.end);
+}
+
+function substringOverlapsExistingHookRanges(start, length, ranges) {
+  const end = start + Math.max(0, length);
+  return ranges.some((r) => !(end <= r.start || start >= r.end));
+}
+
+/**
+ * MiniMax hooks[]：定位钩子在正文中的插入方式。
+ * 仅 insert_before_text / insert_after_text。禁止 wrap_phrase：会删减口播原文，智能分析只允许「标点式」挂靠。
+ */
+function computeAiHookPlacement(body, ranges, rawItem) {
+  const it = rawItem && typeof rawItem === "object" ? rawItem : {};
+  const occ = clampOccurrencePositive(it.occurrence, 1);
+  const before = String(it.insert_before_text != null ? it.insert_before_text : "").trim();
+  const after = String(it.insert_after_text != null ? it.insert_after_text : "").trim();
+  const wrap = String(it.wrap_phrase != null ? it.wrap_phrase : "").trim();
+  /* wrap_phrase 仅向后兼容读出，一律不采纳（computeAiHookPlacement 内驳回） */
+  const b = body != null ? String(body) : "";
+
+  if (before) {
+    const anchorPos = findSubstringNthIndex(b, before, occ);
+    if (anchorPos < 0) return null;
+    const ins = anchorPos;
+    if (insertionSplitsExistingHook(ins, ranges)) return null;
+    return {
+      mode: "before",
+      anchor: before,
+      occ,
+      consumeLen: 0,
+      sortPos: ins,
+    };
+  }
+  if (after) {
+    const anchorPos = findSubstringNthIndex(b, after, occ);
+    if (anchorPos < 0) return null;
+    const ins = anchorPos + after.length;
+    if (insertionSplitsExistingHook(ins, ranges)) return null;
+    return {
+      mode: "after",
+      anchor: after,
+      occ,
+      consumeLen: 0,
+      sortPos: ins,
+    };
+  }
+  if (wrap) {
+    return null;
+  }
+  return null;
+}
+
+function resolveAiHookInsertPos(mode, anchor, occ, body) {
+  const b = body != null ? String(body) : "";
+  if (!anchor) return -1;
+  if (mode === "after") {
+    const anchorPos = findSubstringNthIndex(b, anchor, occ);
+    return anchorPos < 0 ? -1 : anchorPos + anchor.length;
+  }
+  if (mode === "before") {
+    return findSubstringNthIndex(b, anchor, occ);
+  }
+  return -1;
+}
+
+function clampOccurrencePositive(n, fallback = 1) {
+  const x = parseInt(String(n ?? ""), 10);
+  if (!Number.isFinite(x) || x < 1) return fallback;
+  return x;
+}
+
+/**
+ * MiniMax：分析本分镜并写入钩子 markup + hotwords 占位（素材仅文字提示）。
+ */
+async function runMinimaxAiSuggestHooksHotwords(sceneIdx, triggerBtn) {
+  if (!cfg || !Array.isArray(cfg.scenes) || sceneIdx < 0 || sceneIdx >= cfg.scenes.length) {
+    return;
+  }
+  try {
+    collectCurrentSceneFromEditor();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  const sc = cfg.scenes[sceneIdx];
+  if (!sc || typeof sc !== "object") return;
+  let textCur = String(sc.text ?? "");
+
+  const hooksInText = collectHookIdsFromText(textCur);
+  const hoKeys =
+    sc.hooks && typeof sc.hooks === "object" ? Object.keys(sc.hooks) : [];
+  const existingHookIds = [...new Set([...hooksInText, ...hoKeys])];
+
+  ensureSceneHotwords(sc);
+  const hwPhrases = [];
+  for (let j = 0; j < sc.hotwords.length; j++) {
+    const phrase = hotwordDisplayPhrase(sc.hotwords[j]);
+    if (phrase) hwPhrases.push(phrase);
+  }
+
+  let prevTxt = "AI 钩子/热词";
+  if (triggerBtn) {
+    const texts = [...triggerBtn.childNodes].filter(
+      (n) => n.nodeType === Node.TEXT_NODE,
+    );
+    if (texts.length) {
+      const raw = String(texts[texts.length - 1].nodeValue || "").trim();
+      if (raw) prevTxt = raw;
+      texts[texts.length - 1].nodeValue = "分析中…";
+    }
+    triggerBtn.disabled = true;
+  }
+
+  let res;
+  try {
+    res = await api("/api/minimax/scene-suggest-hooks-hotwords", {
+      method: "POST",
+      body: JSON.stringify({
+        scene_index: sceneIdx,
+        current_scene_text: textCur,
+        existing_hook_ids: existingHookIds,
+        existing_hotword_phrases: hwPhrases,
+      }),
+    });
+  } catch (e) {
+    alert(String(e.message || e));
+    return;
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      const texts = [...triggerBtn.childNodes].filter(
+        (n) => n.nodeType === Node.TEXT_NODE,
+      );
+      if (texts.length) texts[texts.length - 1].nodeValue = prevTxt;
+    }
+  }
+
+  const parsed =
+    res && res.parsed && typeof res.parsed === "object" ? res.parsed : null;
+  if (!parsed) {
+    alert("MiniMax 返回结构异常（无 parsed）。");
+    return;
+  }
+
+  const summary = parsed.summary != null ? String(parsed.summary).trim() : "";
+  let hooksRaw = parsed.hooks;
+  if (!Array.isArray(hooksRaw)) hooksRaw = [];
+  let hwRaw = parsed.hotwords;
+  if (!Array.isArray(hwRaw)) hwRaw = [];
+
+  /** @type {{ mode: string, anchor: string, occ: number, consumeLen: number, sortPos: number, item: object }[]} */
+  const hookPlans = [];
+  const hookRangesProbe = collectHookBlockRanges(textCur);
+  let skippedWrapOnly = 0;
+  for (let k = 0; k < hooksRaw.length && k < 8; k++) {
+    const it = hooksRaw[k];
+    if (!it || typeof it !== "object") continue;
+    const before = String(it.insert_before_text != null ? it.insert_before_text : "").trim();
+    const after = String(it.insert_after_text != null ? it.insert_after_text : "").trim();
+    const wrapOnly =
+      !!(it.wrap_phrase != null && String(it.wrap_phrase).trim()) &&
+      !before &&
+      !after;
+    const slot = computeAiHookPlacement(textCur, hookRangesProbe, it);
+    if (!slot) {
+      if (wrapOnly) skippedWrapOnly++;
+      continue;
+    }
+    hookPlans.push({ ...slot, item: it });
+  }
+  hookPlans.sort((a, b) => b.sortPos - a.sortPos);
+
+  if (!sc.hooks || typeof sc.hooks !== "object") sc.hooks = {};
+
+  /** @type {string[]} */
+  const notes = [];
+  if (skippedWrapOnly > 0) {
+    notes.push(
+      "有 "
+        + skippedWrapOnly +
+        " 条建议只用了 wrap_phrase（删减口播字面），Web Studio 已忽略。**请仅用** insert_before_text / insert_after_text。",
+    );
+  }
+  let appliedHooks = 0;
+
+  let working = textCur;
+  for (const plan of hookPlans) {
+    const ranges = collectHookBlockRanges(working);
+    const posEff = resolveAiHookInsertPos(
+      plan.mode,
+      plan.anchor,
+      plan.occ,
+      working,
+    );
+    if (posEff < 0) {
+      notes.push(
+        "钩子跳过（位置失效）：「" +
+          String(plan.anchor).slice(0, 48) +
+          "」（" +
+          plan.mode +
+          "）",
+      );
+      continue;
+    }
+    const consumeLen = plan.consumeLen;
+    if (consumeLen > 0) {
+      notes.push(
+        "钩子跳过（保留口播字面）：不接 wrap_phrase，请改用 insert_before_text / insert_after_text。",
+      );
+      continue;
+    }
+    if (
+      consumeLen <= 0
+        ? insertionSplitsExistingHook(posEff, ranges)
+        : substringOverlapsExistingHookRanges(posEff, consumeLen, ranges)
+    ) {
+      notes.push(
+        "钩子跳过（与既有钩子重叠）：「" +
+          String(plan.anchor).slice(0, 48) +
+          "」",
+      );
+      continue;
+    }
+    const hid = nextHookIdForSceneText(working, sc);
+    const kind = String(plan.item.kind || "text").toLowerCase() === "media"
+      ? "media"
+      : "text";
+    const inner = mergeAiSuggestionsIntoHookInner(plan.item, kind);
+
+    const tag = formatHookMarkupTag(hid, inner);
+    working =
+      working.slice(0, posEff) +
+      tag +
+      working.slice(posEff + consumeLen);
+
+    const mh =
+      plan.item.material_hint != null
+        ? String(plan.item.material_hint).trim()
+        : "";
+
+    let hookObj;
+    if (kind === "text") {
+      hookObj = {
+        ...copyTextHookBaselineFromMerged(sceneIdx, hid),
+        ...pickPipelineHookFieldsFromAi("text", plan.item),
+      };
+    } else {
+      hookObj = {
+        ...copyMediaHookBaselineFromMerged(sceneIdx, hid),
+        ...pickPipelineHookFieldsFromAi("media", plan.item),
+      };
+      const vPath =
+        (hookObj.video != null && String(hookObj.video).trim()) ||
+        (hookObj.image != null && String(hookObj.image).trim()) ||
+        (hookObj.path != null && String(hookObj.path).trim());
+      if (!vPath) {
+        hookObj.video = null;
+        hookObj.image = null;
+        delete hookObj.path;
+        if (hookObj.media_fill_canvas !== true) {
+          hookObj.media_fill_canvas = false;
+        }
+        if (
+          !hookObj.media_size ||
+          typeof hookObj.media_size !== "object" ||
+          Array.isArray(hookObj.media_size)
+        ) {
+          hookObj.media_size = { scale: 100 };
+        }
+      }
+    }
+    applyMaterialHintToObject(hookObj, mh);
+    finalizeAiHookConfigByKind(kind, hookObj);
+    let segs = normalizeHookOverlaySegmentsArray(hookObj.overlay_segments);
+    if (!segs.length) {
+      segs = deriveOverlaySegmentsForAiHook(
+        inner,
+        readMaterialHintFromObject(hookObj),
+      );
+    }
+    if (segs.length) hookObj.overlay_segments = segs;
+    else delete hookObj.overlay_segments;
+    sc.hooks[hid] = hookObj;
+    appliedHooks += 1;
+  }
+
+  const remapped = remapSceneHooksToReadingOrderIds(working, sc.hooks);
+  working = remapped.text;
+  sc.hooks = remapped.hooks;
+
+  sc.text = working;
+  textCur = working;
+
+  /** 热词 */
+  let hwAdded = 0;
+  ensureSceneHotwords(sc);
+  for (let i = 0; i < hwRaw.length && i < 12; i++) {
+    const it = hwRaw[i];
+    if (!it || typeof it !== "object") continue;
+    const phrase = String(it.phrase != null ? it.phrase : "").trim();
+    const occ = clampOccurrencePositive(it.occurrence, 1);
+    if (!phrase) continue;
+    if (findSubstringNthIndex(textCur, phrase, occ) < 0)
+      continue;
+    if (findHotwordIndex(sc.hotwords, phrase) >= 0) continue;
+
+    const kind = String(it.kind || "text").toLowerCase() === "media"
+      ? "media"
+      : "text";
+    const mh =
+      it.material_hint != null ? String(it.material_hint).trim() : "";
+    const row = makeTemplateHotword(phrase);
+    Object.assign(row, pickPipelineHotwordFieldsFromAi(it));
+    applyMaterialHintToObject(row, mh);
+    if (kind === "media") {
+      let d =
+        row.duration_sec != null
+          ? parseFloat(String(row.duration_sec))
+          : NaN;
+      if (Number.isNaN(d) || d <= 0) {
+        row.duration_sec = 1.2;
+      }
+      row.timing_mode = row.timing_mode || "spoken_text";
+    }
+    sc.hotwords.push(row);
+    hwAdded += 1;
+  }
+
+  /** 否则会话内已写入 sc.text（含 hook 标记），persist 里的 collect 仍从口播 textarea 拉回旧正文。 */
+  syncSceneTextareaFromCfgText(sceneIdx);
+
+  try {
+    await persistTemplate({ silent: true });
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+
+  renderSingleSceneEditor();
+
+  let msg = summary ? summary + "\n\n" : "";
+  msg += "已写入：钩子 " + appliedHooks + " 处，热词新增 " + hwAdded + " 条。";
+  if (notes.length) msg += "\n\n提示：\n" + notes.slice(0, 6).join("\n");
+  alert(msg.trim());
 }
 
 function parseHotwordDlgExtraForValidation() {
@@ -8548,7 +9732,7 @@ function escapeHtmlPlain(s) {
 
 const SCENE_HW_HIT_MOD = 8;
 
-/** 口播正文中各 &lt;hook id='…'&gt;…&lt;/hook&gt; 整块区间（与 strip_hook_markers 同形）。 */
+/** 口播正文中各 &lt;hook id=&quot;…&quot;&gt;…&lt;/hook&gt; 整块区间（与 strip_hook_markers 同形）。 */
 function collectHookBlockRanges(body) {
   const b = body != null ? String(body) : "";
   if (!b) return [];
@@ -8848,6 +10032,10 @@ function showHotwordModal(sceneIdx, j, provisionalNew) {
   setHwKindUI(kind, merged);
   applyMaterialBaseStripToForm(merged);
   applySfxBaseStripToForm(merged);
+  const mhAi = $("hwDlgMaterialHintAi");
+  if (mhAi) {
+    mhAi.value = readMaterialHintFromObject(item);
+  }
   const ex = $("hwDlgJsonExtra");
   if (ex) {
     const eo = hotwordExtraFromItem(item);
@@ -8987,6 +10175,10 @@ async function saveHotwordDialog() {
   delete extraObj.media_group;
   delete extraObj.image;
   delete extraObj.video;
+  delete extraObj.material_hint;
+  for (let li = 0; li < MATERIAL_HINT_LEGACY_KEYS.length; li++) {
+    delete extraObj[MATERIAL_HINT_LEGACY_KEYS[li]];
+  }
   const sc = cfg.scenes[hwEditSceneIdx];
   if (!sc) return;
   if (!Array.isArray(sc.hotwords)) sc.hotwords = [];
@@ -9081,6 +10273,11 @@ async function saveHotwordDialog() {
     delete parsed.emphasis_boost_px;
     delete parsed.subtitle_emphasis_boost_px;
   }
+  const mhAiEl = $("hwDlgMaterialHintAi");
+  applyMaterialHintToObject(
+    parsed,
+    mhAiEl && mhAiEl.value != null ? mhAiEl.value : "",
+  );
   sc.hotwords[hwEditHotwordIdx] = finalizeHotwordObject(parsed, kind);
   try {
     await persistTemplate({ silent: true });
@@ -10069,6 +11266,17 @@ function buildSceneRow(sc, i) {
     UI_ICONS.cog,
     "管理 hooks 配置…"
   );
+  const btnAiSuggest = document.createElement("button");
+  btnAiSuggest.type = "button";
+  btnAiSuggest.className = "btn-mini btn-ai-suggest-hooks-hw";
+  btnAiSuggest.title =
+    "MiniMax：仅依据本镜口播正文建议钩子（hook_1 起顺序编号）与热词占位；素材路径稍后按提示自选";
+  setButtonIconContent(btnAiSuggest, UI_ICONS.aiSuggest, "AI 钩子/热词");
+  btnAiSuggest.addEventListener("click", () => {
+    runMinimaxAiSuggestHooksHotwords(i, btnAiSuggest).catch((e) =>
+      alert(e && e.message ? String(e.message) : String(e)),
+    );
+  });
   const headActions = document.createElement("div");
   headActions.className = "scene-head-actions";
   headActions.appendChild(bHw);
@@ -10076,6 +11284,7 @@ function buildSceneRow(sc, i) {
   headActions.appendChild(bClrHook);
   headActions.appendChild(btnHookIns);
   headActions.appendChild(btnHookMgr);
+  headActions.appendChild(btnAiSuggest);
   head.appendChild(headActions);
   const stack = document.createElement("div");
   stack.className = "scene-text-stack";

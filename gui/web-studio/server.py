@@ -1031,6 +1031,328 @@ class MinimaxVideoGenReq(BaseModel):
         return s if s else None
 
 
+def _minimax_text_model_default() -> str:
+    raw = os.environ.get("MINIMAX_TEXT_MODEL", "").strip()
+    if raw:
+        return raw
+    ev = (_read_minimax_env_value("MINIMAX_TEXT_MODEL") or "").strip()
+    return ev if ev else "MiniMax-M2.7"
+
+
+def _minimax_chat_message_content(resp: dict[str, Any]) -> str:
+    ch = resp.get("choices")
+    if isinstance(ch, list) and ch:
+        first = ch[0]
+        if isinstance(first, dict):
+            msg = first.get("message")
+            if isinstance(msg, dict):
+                c = msg.get("content")
+                if isinstance(c, str):
+                    return c
+            delta = first.get("delta")
+            if isinstance(delta, dict):
+                c2 = delta.get("content")
+                if isinstance(c2, str):
+                    return c2
+    return ""
+
+
+def _strip_llm_markdown_json_fence(raw: str) -> str:
+    """提取 ``` / ```json 围栏内正文；无围栏或未成对时用全文再找 {。"""
+    s = str(raw or "").strip()
+    fm = re.search(r"```(?:json)?\s*", s, re.IGNORECASE)
+    if fm:
+        body = s[fm.end() :].lstrip()
+        end = body.rfind("```")
+        if end >= 0:
+            body = body[:end]
+        stripped = body.strip()
+        if stripped:
+            return stripped
+    return s
+
+
+def _json_object_slice_respecting_strings(s: str, start: int) -> str | None:
+    """
+    从 s[start]=='{' 起截取与之匹配的闭括号段，忽略双引号字符串内的 { }。
+    朴素深度计数会把字符串里的花括号算进去，导致提前截断或「大括号不匹配」误判。
+    """
+    if start < 0 or start >= len(s) or s[start] != "{":
+        return None
+    depth = 0
+    i = start
+    in_string = False
+    quote_escape = False
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if in_string:
+            if quote_escape:
+                quote_escape = False
+            elif c == "\\":
+                quote_escape = True
+            elif c == '"':
+                in_string = False
+        else:
+            if c == '"':
+                in_string = True
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    return s[start : i + 1]
+        i += 1
+    return None
+
+
+def _parse_json_chunk_with_json5_fallback(chunk: str) -> dict[str, Any]:
+    chunk = str(chunk or "").strip()
+    if not chunk:
+        raise ValueError("JSON 片段为空")
+    try:
+        o = json.loads(chunk)
+    except json.JSONDecodeError as e_json:
+        try:
+            o = json5.loads(chunk)
+        except Exception as e_j5:
+            raise ValueError(
+                f"{e_json}（json5 亦失败：{e_j5}）"
+            ) from e_j5
+    if not isinstance(o, dict):
+        raise ValueError("根节点须为 JSON 对象")
+    return o
+
+
+def _repair_minimax_scene_suggest_json(chunk: str) -> str:
+    """
+    修复文本模型常见笔误，避免合法结构却无法 json.loads。
+    典型 1：数组元素之间写成 },\"{   → 应为 },{
+    典型 2：漏写开大括号 → },\"wrap_phrase\": 应为 {\"wrap_phrase\": （hooks）
+    典型 3：hotwords 项之间 },\"phrase\": → {\"phrase\":
+    """
+    s = str(chunk or "")
+    if not s:
+        return s
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(r'\}\s*,\s*"\s*\{', "},{", s)
+        s = re.sub(r"\]\s*,\s*\"\s*\[", "],[", s)
+        s = re.sub(r'\}\s*,\s*"wrap_phrase"\s*:', '},{"wrap_phrase":', s)
+        s = re.sub(r'\}\s*,\s*"phrase"\s*:', '},{"phrase":', s)
+    return s
+
+
+def _extract_json_object_from_llm(text: str) -> dict[str, Any]:
+    s = _strip_llm_markdown_json_fence(text)
+    if not s:
+        raise ValueError("模型返回内容为空")
+    # 须在按花括号截取**之前**修复，否则 `\"{\"` 会被当成字符串起点导致配对失败。
+    s = _repair_minimax_scene_suggest_json(s)
+
+    start = s.find("{")
+    if start < 0:
+        raise ValueError("未找到 JSON 对象起始 {")
+    chunk = _json_object_slice_respecting_strings(s, start)
+    if chunk is None:
+        raise ValueError("JSON 大括号未闭合或字符串内引号未转义导致无法配对")
+    chunk2 = _repair_minimax_scene_suggest_json(chunk)
+    last_exc: Exception | None = None
+    for candidate in (chunk2, chunk):
+        try:
+            return _parse_json_chunk_with_json5_fallback(candidate)
+        except Exception as ex:
+            last_exc = ex
+    if last_exc is not None:
+        raise last_exc
+    raise ValueError("JSON 解析失败")
+
+
+class MinimaxSceneSuggestReq(BaseModel):
+    scene_index: int = Field(ge=0, description="当前分镜下标（0-based）")
+    current_scene_text: str = Field(
+        default="",
+        max_length=400_000,
+        description="本分镜口播正文（编辑器内原文，可与钩子标记共存）",
+    )
+    existing_hook_ids: list[str] = Field(default_factory=list)
+    existing_hotword_phrases: list[str] = Field(default_factory=list)
+    model: str | None = Field(
+        default=None,
+        description="覆盖 MiniMax 文本模型；默认 MINIMAX_TEXT_MODEL 或 MiniMax-M2.7",
+    )
+
+
+@app.post("/api/minimax/scene-suggest-hooks-hotwords")
+@app.post("/api/minimax/scene-suggest-hooks-hotwords/")
+def minimax_scene_suggest_hooks_hotwords(
+    body: MinimaxSceneSuggestReq,
+) -> dict[str, Any]:
+    """
+    调用 MiniMax 文本 API，对本分镜建议在何处插入钩子标记与 hotwords[] 占位；
+    不扫描素材库，仅以 material_hint 文本描述剪辑搭配。
+    """
+    key = _require_minimax_api_key()
+    base = _minimax_api_base()
+    model = (
+        str(body.model).strip()
+        if body.model is not None and str(body.model).strip()
+        else _minimax_text_model_default()
+    )
+    cur = str(body.current_scene_text or "")
+    hook_ids_s = ", ".join(
+        str(x).strip()
+        for x in (body.existing_hook_ids or [])
+        if x is not None and str(x).strip()
+    ) or "(无)"
+    hw_s = ", ".join(
+        str(x).strip()
+        for x in (body.existing_hotword_phrases or [])
+        if x is not None and str(x).strip()
+    ) or "(无)"
+
+    system = (
+        "你是短视频口播编导助手，只依据「当前镜口播正文」建议在关键位置使用钩子与热词占位。"
+        "\n【钩子】在口播中插入整块叠层时段：可同时叠文字、静态图或视频；"
+        "图/视频可配置全屏铺满；全屏时还可叠主讲人小口播窗口（编辑器里 narration_pip 等）。"
+        "正文里字面量须与成片管线一致：<hook id=\"hook_N\">沟内叠层说明</hook>；id 属性用双引号，且须成对闭合标签，禁止写成自闭合 <hook …/>（否则无法解析）。"
+        "编号形态为 hook_1、hook_2…（非 hook_001 等其它写法），"
+        "你可在 JSON 里填 suggested_hook_id 作参考，是否与已有列表冲突由编辑器自动顺延为下一个空闲 hook_N。"
+        "inner_overlay 只写编导给叠层的**简短建议字面**（非口播正文定稿，勿把须念给观众听的口语原句整块塞进沟或与口播字面逐字雷同的长段）；"
+        "可被 TTS/去钩稿念出的正文必须始终在 <hook> 标签**外**，作为 current_scene_text 连续字面存在。"
+        "落点**仅允许** insert_before_text 或 insert_after_text：在锚点紧邻前/后插入 `<hook>`，**不得**从口播中删除或替换任何锚点字面；沟里只写叠层要说的短提要。"
+        "**禁止** wrap_phrase：该键会把与锚字面等长的正文从口播中删掉，Web Studio 智能分析将直接丢弃含 wrap_phrase 的建议；**禁止**为用钩而把整个口播小节唯一副本只放在沟内。"
+        "material_hint **专门**写素材准备、图表类型、版式、动效、字幕样式、色调等剪辑制作提示；可把原先会写在沟内的「图示/标题条/弹窗」类说明**全部用中文分号「；」并入本字段一条字符串**，不要拆开塞沟内。"
+        "overlay_segments：与 inner_overlay 同义的**关键信息**分段 string[]（顺序分镜叠层用）；**不要**把 material_hint 里的制作提示拆进 overlay_segments。"
+        "**硬性**：只要该钩所锚口播句群里能概括出多条独立要点（多数情况如此），`overlay_segments` **至少包含 2 条**短语，每条不同、来自或紧密概括正文，顺序与口播递进一致；仅在确实无可再拆、单字占位或极短口头禅式锚点时才可为 1 条。"
+        "若 `overlay_segments` 至少 2 条、`hooks.<id>` 未写可选 `text`、且该钩为非图视频的纯 drawtext 叠层（无解析到的 video/image/path 素材）：成片会将各段视作**递进集中叠画**（顺序入画、同框保留）；`overlay_stack_preset` 可选用："
+        "`stack_fade_center`（默认）、`stack_slide_lower_third`、`stack_pop_highlight`、`stack_paste_cards`、`stack_slide_banner_left`、`stack_minimal_corner`、`stack_kinetic_title`、`stack_soft_upper`；不写 `duration_sec` 时会按字数与预设略拉长叠层总长。"
+        "Web Studio 回填时**仅**将 inner_overlay（或 overlay_segments 用「 · 」拼成沟内）写入正文 <hook>…</hook>沟内，**不再**把 material_hint 拼进沟口播；material_hint **只**写入 hooks.<id>.material_hint。"
+        "若某条同时需要关键信息与制作提示，必填 inner_overlay（或 overlay_segments）之一，且 material_hint 写全制作侧说明。"
+        "【钩子落点二选一，键名与 current_scene_text 连续字面完全一致，均配 occurrence】"
+        "（1）insert_before_text — 在该字面**起始位置之前**插入 `<hook id=\"hook_N\">沟内</hook>`，**不误删**邻近口播字；"
+        "钩内可与口播字面不同，去钩稿仍为原正文。例：「大家好，我是杨六郎」欲在「杨六郎」前插入沟内「自我介绍视频」，用 insert_before_text:「杨六郎」, occurrence:1。"
+        "（2）insert_after_text — 在该字面**结束之后**紧贴插入钩子，同样不误删。"
+        "**不要**输出 wrap_phrase；若误写将被前端忽略且该条钩子不会落盘。"
+        "每条 hooks 对象**只填其一**（insert_before_text 优先于 insert_after_text）。不要嵌套钩子；钩内避免 < > & \\\\ 与字面量 </hook。"
+        "\n【热词】绑定口播中出现的字面子串（字幕时间轴对齐），主要在字幕侧做强调/花式展示；"
+        "也可配文图短视频叠层，但语义上以口播字幕加强为主。"
+        "phrase 必须与当前镜正文完全一致地出现。"
+        "\n你只输出单行根对象的合法 JSON，不要用 Markdown、不要复述规则。"
+        "\n硬性要求：所有字符串值内部禁止出现未转义的英文半角双引号 \" ，"
+        "需要引号时请用 「」或『』。"
+        "\n数组内相邻对象必须用英文逗号连接，写成 },{ ，严禁写成 },\"{ 或多出引号；"
+        "hooks 每项必须以 { 开头，禁止省略成 },\"insert_before_text\": 等；hotwords 项禁止省略成 },\"phrase\":。\n"
+        "结构（hooks / hotwords 可为 []；kind 仅为小写字符串 text 或 media）："
+        '\n{\n'
+        '  "summary": "一句中文简述你的剪辑意图",\n'
+        '  "hooks": [\n'
+        "    {\n"
+        '      "insert_before_text": "剩余价值再分配",\n'
+        '      "occurrence": 1,\n'
+        '      "inner_overlay": "概念卡提要",\n'
+        '      "kind": "text",\n'
+        '      "material_hint": "竖版人物小窗；标题条；本段叠层用大号字",\n'
+        '      "overlay_segments": ["再分配议题", "制度性机遇"]\n'
+        "    },\n"
+        "    {\n"
+        '      "insert_after_text": "杨六郎",\n'
+        '      "occurrence": 1,\n'
+        '      "inner_overlay": "自我介绍视频",\n'
+        '      "kind": "media",\n'
+        '      "material_hint": "竖版人物小窗；轻动效"\n'
+        "    }\n"
+        "  ],\n"
+        '  "hotwords": [\n'
+        "    {\n"
+        '      "phrase": "口播中要强调的原文字串",\n'
+        '      "occurrence": 1,\n'
+        '      "kind": "media",\n'
+        '      "material_hint": "与叠层匹配的素材取向说明",\n'
+        '      "duration_sec": 1.2\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "每条 hooks：insert_before_text / insert_after_text 中与正文匹配的锚字面 + occurrence（及热词 phrase）须与 current_scene_text 一致；勿使用 wrap_phrase。\n"
+        "【hooks.kind 与 scenes[].hooks.<id> 字段互斥——须遵守，禁止混写】"
+        "管线（pipeline_07_render_video / append_scene_hooks_to_visual_bundle）：若能解析到视频/图片路径则走媒体叠层；否则用 FFmpeg drawtext；"
+        "展示字默认取自正文 <hook> 沟内，仅在需覆盖沟内字面时才在 hooks.<id> 写可选 text。"
+        "kind=text：本钩为纯文案叠层；hooks.<id>**只应含** drawtext 窗口与样式、动效、音效、清场、material_hint 等（如 duration_sec font_size y font font_color border_w box hook_enter hook_exit sfx_*），"
+        "**禁止** video image path media_fill_canvas media_size mute_video media_playback_speed low_volume is_mixin_timeline。"
+        "不要用「空 media 占位」糊弄 text 钩。"
+        "kind=media：本钩为图/视频叠层；hooks.<id>**以** video 或 image（或 path）为核心，可写 media_size、media_fill_canvas、mute_video、low_volume、is_mixin_timeline 等；素材未选时可写 null，但**不要**再写 font_size、font、y、border_w、box、font_color、boxcolor、hooks.text——"
+        "制作类说明**只**写 material_hint；叙事关键信息写在 inner_overlay / overlay_segments 并进入正文 <hook>，与 material_hint 分离。"
+        "每一条 hooks[] 建议**必须**二择一：kind 为 text 或 media，且 JSON 内字段与之一致。"
+        "【可选】管线标准字段回填：每项 hooks / hotwords 除上述编排键外，可额外写与管线、Web Studio 钩子/热词表单一致的键名（含 overlay_segments 等）。"
+        "\n钩子 kind=text：duration_sec font_size y font font_color border_w boxcolor boxborderw box "
+        "is_clear_before_hotwords is_clear_before_hooks hook_enter hook_exit hook_anim_duration_sec "
+        "sfx_enter sfx_exit sfx_enter_gain_db sfx_exit_gain_db sfx_enter_max_duration_sec sfx_exit_max_duration_sec；"
+        "音效路径相对于仓库根的相对路径，如 audio/click/xxx.wav，禁止路径段中出现重复的 audio/*/audio/。"
+        "\n钩子 kind=media：video image media_fill_canvas media_size is_clear_before_hotwords low_volume mute_video "
+        "is_mixin_timeline hook_enter hook_exit sfx_enter sfx_exit（及上述 gain/max）等。\n"
+        "\n hotwords[] 仅使用与 hotwords_defaults / 模版一致的正名：如 timing_mode ink_color sfx sfx_gain_db "
+        "sfx_max_duration_sec media duration_sec offset_sec emphasis_scale ink_progress …；勿发明别名。\n"
+        "\n素材说明仅用 material_hint；不要写 path 占位以外的虚构文件路径除非你确有把握。\n"
+        "除约定的 JSON 键名外不要编造字段名。\n"
+        "若无需某类建议则用空数组。钩子最多 8 条，热词最多 12 条。"
+    )
+
+    user = (
+        f"当前分镜下标（从 0 计数）：{body.scene_index}\n"
+        f"本分镜已占用的钩子 id：{hook_ids_s}\n"
+        f"本分镜已有的热词条目（可避免重复短语）：{hw_s}\n\n"
+        "—— 当前分镜正文（钩子锚字面 insert_before_text / insert_after_text、热词 phrase 须严格从此匹配）：——\n"
+        f"{cur}\n"
+        "\n【附录·钩子 kind 与 hooks.<id> 字段（管线定义摘要，回填须一致）】\n"
+        "- 沟内 = 编导叠层提要（**非须念出口的口播正文**）；定稿字面在标签外；**overlay_segments** 与沟里同义提要，能拆则至少 2 条。\n"
+        "- kind=text → 仅 drawtext/动效/SFX/material_hint 等；禁止 video/image/media_size/…。\n"
+        "- kind=media → 以 video|image 为主；禁止 font_size/font/y/box/text 等纯 drawtext 键；沟内在正文 <hook>。\n"
+    )
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "temperature": 0.35,
+        "max_completion_tokens": 16384,
+    }
+
+    resp = _http_json(
+        "POST",
+        f"{base}/v1/text/chatcompletion_v2",
+        headers={"Authorization": f"Bearer {key}"},
+        body=payload,
+        timeout=180.0,
+    )
+    _minimax_raise_if_error(resp, "MiniMax 文生文")
+    raw_msg = _minimax_chat_message_content(resp).strip()
+    if not raw_msg:
+        raise HTTPException(
+            status_code=502,
+            detail="MiniMax 文本 API 返回空 content",
+        )
+
+    try:
+        parsed = _extract_json_object_from_llm(raw_msg)
+    except Exception as ex:
+        raise HTTPException(
+            status_code=502,
+            detail="无法解析模型 JSON："
+            + str(ex)
+            + " raw_prefix="
+            + raw_msg[:1200].replace("\n", " "),
+        ) from ex
+
+    return {
+        "model": model,
+        "parsed": parsed,
+        "raw_content_preview": raw_msg[:800],
+    }
+
+
 @app.post("/api/minimax/image-generate")
 @app.post("/api/minimax/image-generate/")
 def minimax_image_generate(body: MinimaxImageGenReq) -> dict[str, Any]:

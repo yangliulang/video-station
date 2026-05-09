@@ -79,7 +79,7 @@
 | `margin_v` | number | 主字幕垂直边距（底对齐相关）。 |
 | `side_margin` | number | 左右安全边距。 |
 | `italic` | boolean | 主字幕是否斜体。 |
-| `strip_punctuation` | boolean | 是否剥离标点以利于断行/显示。 |
+| `strip_punctuation` | boolean | **已废弃**；标点始终出现在烧录字幕中，该键读取后忽略。 |
 | `min_display_units` | number | 合并过短字幕行的阈值（减少「一字一行」）。 |
 | `bridge_font_name` | string | `bridge_after` 过渡段字幕字体（Bridge 样式）。 |
 | `bridge_font_size` | number | 过渡段字幕字号。 |

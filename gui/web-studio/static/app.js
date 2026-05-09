@@ -46,6 +46,36 @@ const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
 const CS_SOLO_SCENE_RENDER_TOGGLE_KEY = "configStudio.soloSceneRenderToggle";
 const CS_MINIMAX_VOICE_BY_TEMPLATE_KEY = "configStudio.minimaxVoiceIdByTemplate";
+/** MiniMax T2A：正文内括号语气词仅官方支持下列模型（与 pipeline 文档一致）。 */
+const MINIMAX_PROSODY_TAG_MODELS = new Set([
+  "speech-2.8-hd",
+  "speech-2.8-turbo",
+]);
+/** [插入串, 中文说明]，顺序与开放平台语气词列表一致。 */
+const MINIMAX_PROSODY_TAGS = [
+  ["(laughs)", "笑声"],
+  ["(chuckle)", "轻笑"],
+  ["(coughs)", "咳嗽"],
+  ["(clear-throat)", "清嗓子"],
+  ["(groans)", "呻吟"],
+  ["(breath)", "正常换气"],
+  ["(pant)", "喘气"],
+  ["(inhale)", "吸气"],
+  ["(exhale)", "呼气"],
+  ["(gasps)", "倒吸气"],
+  ["(sniffs)", "吸鼻子"],
+  ["(sighs)", "叹气"],
+  ["(snorts)", "喷鼻息"],
+  ["(burps)", "打嗝"],
+  ["(lip-smacking)", "咂嘴"],
+  ["(humming)", "哼唱"],
+  ["(hissing)", "嘶嘶声"],
+  ["(emm)", "嗯"],
+  ["(whistles)", "口哨"],
+  ["(sneezes)", "喷嚏"],
+  ["(crying)", "抽泣"],
+  ["(applause)", "鼓掌"],
+];
 const CS_THEME_MODE_KEY = "configStudio.themeMode";
 /** 素材/音效路径行：用户点「清除」后置位，保存时写入 JSON ``null``，渲染侧不再回落根级合并默认。 */
 const PATH_ROW_EXPLICIT_OFF = "data-explicit-path-off";
@@ -4311,6 +4341,155 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   if (Object.keys(pip).length > 0) defaults.narration_pip = pip;
 }
 
+const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
+  "NarrationPipSizeRatio",
+  "NarrationPipPosition",
+  "NarrationPipMarginPx",
+  "NarrationPipInnerScale",
+  "NarrationPipOffsetX",
+  "NarrationPipOffsetY",
+  "NarrationPipCircleFeatherPx",
+  "NarrationPipVideo",
+];
+
+function clearHookLevelNarrationPipDetailFields(prefix) {
+  for (const s of _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES) {
+    const el = $(`${prefix}${s}`);
+    if (!el) continue;
+    el.value = "";
+  }
+}
+
+function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
+  clearHookLevelNarrationPipDetailFields(prefix);
+  if (!np || typeof np !== "object" || Array.isArray(np)) return;
+  const sr = $(`${prefix}NarrationPipSizeRatio`);
+  const posEl = $(`${prefix}NarrationPipPosition`);
+  const mpx = $(`${prefix}NarrationPipMarginPx`);
+  const iscale = $(`${prefix}NarrationPipInnerScale`);
+  const ox = $(`${prefix}NarrationPipOffsetX`);
+  const oy = $(`${prefix}NarrationPipOffsetY`);
+  const feather = $(`${prefix}NarrationPipCircleFeatherPx`);
+  const vid = $(`${prefix}NarrationPipVideo`);
+  const sizeRaw =
+    np.size_ratio != null && !Number.isNaN(Number(np.size_ratio))
+      ? np.size_ratio
+      : np.diameter_ratio;
+  if (sr && sizeRaw != null && !Number.isNaN(Number(sizeRaw)))
+    sr.value = String(sizeRaw);
+  const posRaw =
+    np.position != null && String(np.position).trim() !== ""
+      ? np.position
+      : np.corner;
+  if (posEl && posRaw != null && String(posRaw).trim() !== "")
+    posEl.value = String(posRaw).trim().toLowerCase();
+  if (mpx && np.margin_px != null && !Number.isNaN(Number(np.margin_px)))
+    mpx.value = String(np.margin_px);
+  if (iscale && np.inner_scale != null && !Number.isNaN(Number(np.inner_scale)))
+    iscale.value = String(np.inner_scale);
+  if (ox && np.inner_offset_x != null && !Number.isNaN(Number(np.inner_offset_x)))
+    ox.value = String(np.inner_offset_x);
+  if (oy && np.inner_offset_y != null && !Number.isNaN(Number(np.inner_offset_y)))
+    oy.value = String(np.inner_offset_y);
+  if (
+    feather &&
+    np.circle_feather_px != null &&
+    String(np.circle_feather_px).trim() !== "" &&
+    !Number.isNaN(Number(np.circle_feather_px))
+  )
+    feather.value = String(np.circle_feather_px);
+  const vidRaw =
+    np.video != null && String(np.video).trim() !== ""
+      ? np.video
+      : np.path;
+  if (vid && vidRaw != null) vid.value = String(vidRaw);
+}
+
+function syncHookMgrNarrationPipOptsVisibility() {
+  const cb = $("hookMgrNarrationPip");
+  const wrap = $("hookMgrNarrationPipOpts");
+  if (!wrap) return;
+  const on = !!(cb && cb.checked);
+  wrap.hidden = !on;
+  wrap.setAttribute("aria-hidden", on ? "false" : "true");
+}
+
+function syncHookInsertNarrationPipOptsVisibility() {
+  const cb = $("hookInsertNarrationPip");
+  const wrap = $("hookInsertNarrationPipOpts");
+  if (!wrap) return;
+  const on = !!(cb && cb.checked);
+  wrap.hidden = !on;
+  wrap.setAttribute("aria-hidden", on ? "false" : "true");
+}
+
+/** @returns {undefined|true|Record<string, unknown>} */
+function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
+  const cb = $(checkboxId);
+  if (!cb || !cb.checked) return undefined;
+  const sr = (
+    $(`${prefix}NarrationPipSizeRatio`) &&
+    String($(`${prefix}NarrationPipSizeRatio`).value || "")
+  ).trim();
+  const posEl = $(`${prefix}NarrationPipPosition`);
+  const pos = posEl && posEl.value ? String(posEl.value).trim() : "";
+  const m = (
+    $(`${prefix}NarrationPipMarginPx`) &&
+    String($(`${prefix}NarrationPipMarginPx`).value || "")
+  ).trim();
+  const iscale = (
+    $(`${prefix}NarrationPipInnerScale`) &&
+    String($(`${prefix}NarrationPipInnerScale`).value || "")
+  ).trim();
+  const ox = (
+    $(`${prefix}NarrationPipOffsetX`) &&
+    String($(`${prefix}NarrationPipOffsetX`).value || "")
+  ).trim();
+  const oy = (
+    $(`${prefix}NarrationPipOffsetY`) &&
+    String($(`${prefix}NarrationPipOffsetY`).value || "")
+  ).trim();
+  const feather = (
+    $(`${prefix}NarrationPipCircleFeatherPx`) &&
+    String($(`${prefix}NarrationPipCircleFeatherPx`).value || "")
+  ).trim();
+  const vid = (
+    $(`${prefix}NarrationPipVideo`) &&
+    String($(`${prefix}NarrationPipVideo`).value || "")
+  ).trim();
+
+  const pip = {};
+  if (sr !== "") {
+    const n = parseFloat(sr);
+    if (!Number.isNaN(n)) pip.size_ratio = n;
+  }
+  if (pos) pip.position = pos;
+  if (m !== "") {
+    const n = parseInt(m, 10);
+    if (!Number.isNaN(n)) pip.margin_px = n;
+  }
+  if (iscale !== "") {
+    const n = parseFloat(iscale);
+    if (!Number.isNaN(n)) pip.inner_scale = n;
+  }
+  if (ox !== "") {
+    const n = parseInt(ox, 10);
+    if (!Number.isNaN(n)) pip.inner_offset_x = n;
+  }
+  if (oy !== "") {
+    const n = parseInt(oy, 10);
+    if (!Number.isNaN(n)) pip.inner_offset_y = n;
+  }
+  if (feather !== "") {
+    const n = parseFloat(feather);
+    if (!Number.isNaN(n)) pip.circle_feather_px = n;
+  }
+  if (vid) pip.video = vid;
+
+  if (Object.keys(pip).length === 0) return true;
+  return pip;
+}
+
 function fillHooksDefaultsFormFromCfg() {
   updateHooksDefaultsCardVisibility();
   updateHotwordsDefaultsCardVisibility();
@@ -5625,9 +5804,15 @@ function syncHookInsertKindUI() {
   }
   if (hintT) hintT.hidden = !isText;
   if (hintM) hintM.hidden = isText;
+  const insOvlFs = $("hookInsertFsOverlayStack");
+  if (insOvlFs) {
+    insOvlFs.hidden = !isText;
+    insOvlFs.setAttribute("aria-hidden", isText ? "false" : "true");
+  }
   refreshHookInsertPlaybackSpeedVisibility();
   refreshHookInsertMediaFillCanvasVisibility();
   refreshHookInsertMediaOverlayDurationVisibility();
+  syncHookInsertNarrationPipOptsVisibility();
 }
 
 /** 合并后的 hooks 配置推断管理窗「文案 / 素材」 */
@@ -5657,11 +5842,22 @@ function syncHookMgrKindUI() {
     bm.hidden = !showMedia;
     bm.setAttribute("aria-hidden", showMedia ? "false" : "true");
   }
+  const ovlFs = $("hookMgrFsOverlayStack");
+  if (ovlFs) {
+    ovlFs.hidden = !showText;
+    ovlFs.setAttribute("aria-hidden", showText ? "false" : "true");
+  }
+  const mhFs = $("hookMgrFsMaterialHint");
+  if (mhFs) {
+    mhFs.hidden = !showMedia;
+    mhFs.setAttribute("aria-hidden", showMedia ? "false" : "true");
+  }
   refreshHookMgrMediaVideoOnlyUI();
   refreshHookMgrMediaFillCanvasVisibility();
   refreshHookMgrMediaOverlayDurationVisibility();
   refreshHookMgrTimelineBgmFieldsetLegend();
   syncHookMgrMsModeUI();
+  syncHookMgrNarrationPipOptsVisibility();
 }
 
 /**
@@ -5853,9 +6049,11 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     sfxEnterRowId: "hookInsertSfxEnterPathRow",
     sfxExitRowId: "hookInsertSfxExitPathRow",
   });
-  if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
-    o.narration_pip = true;
-  }
+  const pipIns = collectHookLevelNarrationPipFromForm(
+    "hookInsertNarrationPip",
+    "hookInsert"
+  );
+  if (pipIns !== undefined) o.narration_pip = pipIns;
   applyHookInsertOverlaySegmentsAndPreset(o);
   return o;
 }
@@ -5911,7 +6109,18 @@ function openHookInsertDialog(ta, sceneIdx) {
         typeof np === "object" &&
         !Array.isArray(np) &&
         np.enabled !== false);
+    if (
+      pipIns.checked &&
+      np &&
+      typeof np === "object" &&
+      !Array.isArray(np)
+    ) {
+      applyHookLevelNarrationPipDetailsFromObject(np, "hookInsert");
+    } else {
+      clearHookLevelNarrationPipDetailFields("hookInsert");
+    }
   }
+  syncHookInsertNarrationPipOptsVisibility();
   syncHookInsertKindUI();
   applyHookInsertValidation(null);
   const dlg = $("hookInsertDlg");
@@ -6069,10 +6278,11 @@ async function commitHookInsert() {
         sfxEnterRowId: "hookInsertSfxEnterPathRow",
         sfxExitRowId: "hookInsertSfxExitPathRow",
       });
-      if ($("hookInsertNarrationPip") && $("hookInsertNarrationPip").checked) {
-        o.narration_pip = true;
-      }
-      applyHookInsertOverlaySegmentsAndPreset(o);
+      const pipInsM = collectHookLevelNarrationPipFromForm(
+        "hookInsertNarrationPip",
+        "hookInsert"
+      );
+      if (pipInsM !== undefined) o.narration_pip = pipInsM;
       sc.hooks[id] = o;
     }
   }
@@ -6133,6 +6343,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (bx) bx.checked = false;
     const np0 = $("hookMgrNarrationPip");
     if (np0) np0.checked = false;
+    clearHookLevelNarrationPipDetailFields("hookMgr");
+    syncHookMgrNarrationPipOptsVisibility();
     const hmMediaRow = $("hookMgrMediaPathRow");
     if (hmMediaRow) pathRowSetExplicitOff(hmMediaRow, false);
     setHookMotionSelectValue($("hookMgrHookEnter"), "none");
@@ -6338,6 +6550,19 @@ function fillHookMgrForm(sceneIdx, hid) {
         !Array.isArray(pip) &&
         pip.enabled !== false);
   }
+  if (npm && npm.checked) {
+    applyHookLevelNarrationPipDetailsFromObject(
+      m.narration_pip &&
+        typeof m.narration_pip === "object" &&
+        !Array.isArray(m.narration_pip)
+        ? m.narration_pip
+        : null,
+      "hookMgr"
+    );
+  } else {
+    clearHookLevelNarrationPipDetailFields("hookMgr");
+  }
+  syncHookMgrNarrationPipOptsVisibility();
 
   const pbs = $("hookMgr_media_playback_speed");
   if (pbs) {
@@ -6501,10 +6726,11 @@ async function commitHookMgrSave() {
       sfxEnterRowId: "hookMgrSfxEnterPathRow",
       sfxExitRowId: "hookMgrSfxExitPathRow",
     });
-    if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
-      o.narration_pip = true;
-    }
-    applyMaterialHintAiFromHookMgrForm(o);
+    const pipMgrT = collectHookLevelNarrationPipFromForm(
+      "hookMgrNarrationPip",
+      "hookMgr"
+    );
+    if (pipMgrT !== undefined) o.narration_pip = pipMgrT;
     const segTa = $("hookMgrOverlaySegments");
     if (segTa) {
       const lines = String(segTa.value || "")
@@ -6652,9 +6878,11 @@ async function commitHookMgrSave() {
       sfxEnterRowId: "hookMgrSfxEnterPathRow",
       sfxExitRowId: "hookMgrSfxExitPathRow",
     });
-    if ($("hookMgrNarrationPip") && $("hookMgrNarrationPip").checked) {
-      o.narration_pip = true;
-    }
+    const pipMgrM = collectHookLevelNarrationPipFromForm(
+      "hookMgrNarrationPip",
+      "hookMgr"
+    );
+    if (pipMgrM !== undefined) o.narration_pip = pipMgrM;
     applyMaterialHintAiFromHookMgrForm(o);
     const segTaM = $("hookMgrOverlaySegments");
     if (segTaM) {
@@ -11214,6 +11442,176 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   return det;
 }
 
+function getEffectiveMinimaxTtsModel() {
+  const mm =
+    cfg &&
+    cfg.minimax &&
+    typeof cfg.minimax === "object" &&
+    !Array.isArray(cfg.minimax)
+      ? cfg.minimax
+      : {};
+  const m = mm.model != null ? String(mm.model).trim() : "";
+  return m || "speech-2.8-hd";
+}
+
+function minimaxProsodyTagsEnabledForCfg() {
+  return MINIMAX_PROSODY_TAG_MODELS.has(getEffectiveMinimaxTtsModel());
+}
+
+/**
+ * 口播框上方：MiniMax 正文语气词标签插入（仅 speech-2.8-hd / speech-2.8-turbo）。
+ * @param {HTMLTextAreaElement} ta
+ */
+function buildSceneProsodyToolbar(ta) {
+  const wrap = document.createElement("div");
+  wrap.className = "scene-prosody-toolbar";
+  /** @type {{ start: number, end: number, ta: HTMLTextAreaElement } | null} */
+  let lastSavedSel = null;
+
+  /** 记入上次光标（失焦后进工具栏点时 activeElement 已非 textarea）。 */
+  const persistTaCaret = () => {
+    lastSavedSel = { start: ta.selectionStart, end: ta.selectionEnd, ta };
+  };
+
+  const syncCaretIfFocused = () => {
+    if (document.activeElement === ta) persistTaCaret();
+  };
+
+  const resolveInsertRange = () => {
+    if (document.activeElement === ta) {
+      return { start: ta.selectionStart, end: ta.selectionEnd };
+    }
+    if (lastSavedSel && lastSavedSel.ta === ta) {
+      return { start: lastSavedSel.start, end: lastSavedSel.end };
+    }
+    const end = ta.value.length;
+    return { start: end, end };
+  };
+
+  const modelLabel = () => getEffectiveMinimaxTtsModel();
+  const tagsOk = () => minimaxProsodyTagsEnabledForCfg();
+
+  const hint = document.createElement("p");
+  hint.className = "hint scene-prosody-hint";
+
+  const syncHint = () => {
+    if (tagsOk()) {
+      hint.textContent =
+        "在口播框内定位光标后展开，点击标签在光标处插入官方括号语气词（如 (sighs)）；与 minimax.env / 模版 TTS 一致。";
+    } else {
+      hint.textContent =
+        "语气词标签仅当模版根级 minimax.model 为 speech-2.8-hd 或 speech-2.8-turbo 时生效；当前为「" +
+        modelLabel() +
+        "」。";
+    }
+  };
+  syncHint();
+
+  const det = document.createElement("details");
+  det.className =
+    "scene-prosody-details hw-fs inf-group-details inf-group-fs";
+  const sum = document.createElement("summary");
+  sum.className = "scene-prosody-summary inf-group-summary";
+  sum.title =
+    "MiniMax 官方语气词：(laughs) 等；需模型 speech-2.8-hd 或 speech-2.8-turbo";
+  const caret = document.createElement("span");
+  caret.className = "inf-group-caret scene-prosody-caret";
+  caret.setAttribute("aria-hidden", "true");
+  const sumText = document.createElement("span");
+  sumText.className = "inf-group-summary-text scene-prosody-summary-text";
+  sumText.textContent = "插入语气词…";
+  sum.appendChild(caret);
+  sum.appendChild(sumText);
+
+  sum.addEventListener("mousedown", (ev) => {
+    if (!minimaxProsodyTagsEnabledForCfg()) ev.preventDefault();
+  });
+  sum.addEventListener(
+    "touchstart",
+    (ev) => {
+      if (!minimaxProsodyTagsEnabledForCfg()) ev.preventDefault();
+    },
+    { passive: false }
+  );
+
+  sum.addEventListener(
+    "click",
+    (ev) => {
+      if (!minimaxProsodyTagsEnabledForCfg()) {
+        ev.preventDefault();
+        det.open = false;
+      }
+    },
+    true
+  );
+
+  det.addEventListener("toggle", () => {
+    syncHint();
+    if (det.open && !minimaxProsodyTagsEnabledForCfg()) {
+      det.open = false;
+    }
+  });
+
+  const grid = document.createElement("div");
+  grid.className = "scene-prosody-tag-grid";
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", "MiniMax 语气词");
+
+  for (const [tag, zh] of MINIMAX_PROSODY_TAGS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-mini scene-prosody-tag-btn";
+    b.textContent = zh;
+    b.title = "插入 " + tag;
+    b.addEventListener("click", () => {
+      if (!minimaxProsodyTagsEnabledForCfg()) return;
+      const { start, end } = resolveInsertRange();
+      const v = ta.value;
+      ta.value = v.slice(0, start) + tag + v.slice(end);
+      const pos = start + tag.length;
+      ta.selectionStart = ta.selectionEnd = pos;
+      ta.focus();
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      lastSavedSel = { start: pos, end: pos, ta };
+      det.open = false;
+    });
+    grid.appendChild(b);
+  }
+
+  const body = document.createElement("div");
+  body.className = "scene-prosody-body inf-group-body";
+  body.appendChild(grid);
+
+  det.appendChild(sum);
+  det.appendChild(body);
+  wrap.appendChild(hint);
+  wrap.appendChild(det);
+
+  /** 在工具栏任一子控件收到 mousedown 前（捕获），口播框往往仍持焦，可读到真实 caret。 */
+  wrap.addEventListener(
+    "mousedown",
+    () => {
+      if (!tagsOk()) return;
+      syncCaretIfFocused();
+    },
+    true
+  );
+  ta.addEventListener("blur", persistTaCaret);
+  ta.addEventListener("click", syncCaretIfFocused);
+  ta.addEventListener("keyup", syncCaretIfFocused);
+  ta.addEventListener("select", syncCaretIfFocused);
+  ta.addEventListener("input", syncCaretIfFocused);
+
+  const applyDisabledLook = () => {
+    const ok = tagsOk();
+    det.toggleAttribute("data-prosody-locked", !ok);
+    sum.tabIndex = ok ? 0 : -1;
+  };
+  applyDisabledLook();
+
+  return wrap;
+}
+
 /**
  * 单分镜编辑区 DOM（无排序/删除，仅当前选中分镜）。
  */
@@ -11311,6 +11709,7 @@ function buildSceneRow(sc, i) {
   textWrap.className = "scene-text-wrap";
   const hwStrip = buildHotwordStrip(sc, ta, i, row);
   if (hwStrip) textWrap.appendChild(hwStrip);
+  textWrap.appendChild(buildSceneProsodyToolbar(ta));
   textWrap.appendChild(stack);
   ta.addEventListener("input", () => {
     replaceHotwordStripInTextWrap(textWrap, sc, ta, i, row);
@@ -12782,6 +13181,16 @@ function init() {
   document.querySelectorAll('input[name="hookMgrKind"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrKindUI());
   });
+  const hmPipCb = $("hookMgrNarrationPip");
+  if (hmPipCb) {
+    hmPipCb.addEventListener("change", () => syncHookMgrNarrationPipOptsVisibility());
+  }
+  const hiPipCb = $("hookInsertNarrationPip");
+  if (hiPipCb) {
+    hiPipCb.addEventListener("change", () =>
+      syncHookInsertNarrationPipOptsVisibility()
+    );
+  }
   document.querySelectorAll('input[name="hookMgrMsMode"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrMsModeUI());
   });

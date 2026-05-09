@@ -272,6 +272,11 @@ main.layout-studio {
   flex: 1;
   min-width: 0;
 }
+.tpl-scene-edit-sub.scene-bgm-mod > summary h2 .tpl-summary-step {
+  color: #79c0ff;
+  font-weight: 600;
+  margin-right: 0.12em;
+}
 .tpl-scene-edit-sub-inner {
   padding: 0.35rem 0.65rem 0.75rem;
   border-top: 1px solid #30363d;
@@ -940,14 +945,11 @@ p.hint.root-minimax-voice-hint {
 .root-minimax-voice-tts-row > .hw-fld {
   margin-bottom: 0;
 }
-.root-minimax-voice-tts-row .root-minimax-voice-fld {
-  flex: 1 1 0;
-  min-width: 9rem;
-}
+.root-minimax-voice-tts-row .root-minimax-voice-fld,
 .root-minimax-voice-tts-row .root-minimax-tts-fld {
-  flex: 0 1 7.5rem;
-  min-width: 6.25rem;
-  max-width: 11rem;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
 }
 .root-minimax-voice-tts-row .root-minimax-voice-fld select,
 .root-minimax-voice-tts-row .root-minimax-tts-fld input,
@@ -1436,6 +1438,56 @@ textarea.jsonblk:focus {
   flex-direction: column;
   gap: 0.5rem;
   margin-bottom: 0.45rem;
+}
+.scene-prosody-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+/* 与 inf / 素材区同款：整块圆角描边，顶栏为 summary，展开后底边与内容区分隔 */
+.scene-text-wrap .scene-prosody-toolbar .scene-prosody-details {
+  margin: 0;
+}
+.scene-prosody-details[data-prosody-locked] {
+  opacity: 0.62;
+}
+.scene-prosody-details[data-prosody-locked] .scene-prosody-summary {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.scene-prosody-summary-text {
+  color: #79c0ff;
+}
+.scene-prosody-caret {
+  border-top-color: #58a6ff;
+}
+.scene-prosody-body {
+  padding: 0.45rem 0.75rem 0.65rem;
+  margin: 0;
+  background: rgba(13, 17, 23, 0.42);
+  border-radius: 0 0 7px 7px;
+}
+.scene-prosody-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.scene-prosody-tag-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.scene-prosody-tag-btn {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+}
+.scene-row details.scene-prosody-details.hw-fs[open]:hover {
+  border-color: #484f58;
+  box-shadow: 0 0 0 1px rgba(56, 139, 253, 0.2);
+  background: rgba(22, 27, 34, 0.72);
 }
 .scene-hw-strip {
   display: flex;
@@ -3567,6 +3619,18 @@ button.btn-danger:hover {
   margin: 0 0 0.5rem !important;
   line-height: 1.45;
 }
+/* 口播小窗：勾选后展开的几何项 */
+.hook-mgr-narration-pip-opts {
+  margin-top: 0.55rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(48, 54, 61, 0.9);
+}
+.hook-mgr-narration-pip-opts .hw-fld-row {
+  margin-top: 0.35rem;
+}
+.hook-mgr-narration-pip-opts .hw-fld-row:first-child {
+  margin-top: 0;
+}
 /* 画幅 radio：首行标题独占一行，选项与热词「本条类型」同款横排 */
 .hook-mgr-ms-radios {
   margin: 0.35rem 0 0.15rem;
@@ -3962,6 +4026,13 @@ html[data-theme="light"] .tpl-scene-edit-sub-inner {
 html[data-theme="light"] .tpl-scene-edit-sub.scene-bgm-mod > summary::after {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2357606a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
+html[data-theme="light"]
+  .tpl-scene-edit-sub.scene-bgm-mod
+  > summary
+  h2
+  .tpl-summary-step {
+  color: #0550ae;
+}
 html[data-theme="light"] .tpl-scene-edit-footer {
   border-top-color: #d0d7de;
 }
@@ -4225,6 +4296,20 @@ html[data-theme="light"] .scene-hw-chip {
 html[data-theme="light"] .scene-hw-chip:hover {
   border-color: #0969da;
   color: #24292f;
+}
+html[data-theme="light"] .scene-prosody-summary-text {
+  color: #0550ae;
+}
+html[data-theme="light"] .scene-prosody-caret {
+  border-top-color: #0969da;
+}
+html[data-theme="light"] .scene-prosody-body {
+  background: #f6f8fa;
+}
+html[data-theme="light"] .scene-row details.scene-prosody-details.hw-fs[open]:hover {
+  border-color: #8c959f;
+  box-shadow: 0 0 0 1px rgba(9, 105, 218, 0.12);
+  background: rgba(246, 248, 250, 0.95);
 }
 html[data-theme="light"] .scene-head .btn-hw {
   color: #0550ae;

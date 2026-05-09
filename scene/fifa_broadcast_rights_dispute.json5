@@ -1,0 +1,204 @@
+{
+  "output_name": "2026-05-08/fifa_broadcast_rights_dispute/video.mp4",
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "minimax": {
+    "voice_id": "liaotian-style",
+    "model": "speech-2.8-hd",
+    "speed": 1.2,
+    "emotion": "angry",
+    "cache": {
+      "enabled": true,
+      "dir": "voice/_cache"
+    }
+  },
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 52,
+    "margin_v": 35,
+    "side_margin": 96,
+    "italic": false,
+    "min_display_units": 8,
+    "bridge_font_name": "PingFang SC",
+    "bridge_font_size": 36,
+    "bridge_margin_v": 40,
+    "bridge_italic": false,
+    "bridge_underline": true
+  },
+  "disclaimer": {
+    "enabled": true,
+    "text": "内容基于公开信息整理，仅代表个人观点，仅供学习交流。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1
+  },
+  "scene_transition": {
+    "crossfade_seconds": 0,
+    "inter_scene_gap_seconds": 0.12
+  },
+  "render": {
+    "workers": 2,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    },
+    "audio_tracks": {
+      "enabled": true,
+      "sidecar_format": "wav",
+      "sidecar_scope": "narration_only",
+      "mux_multi_track": false,
+      "export_sidecars": true
+    }
+  },
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  "bgm": {
+    "enabled": true,
+    "global": {
+      "gain_db": -5,
+      "boost_db": 0,
+      "loop": true,
+      "fade_in_sec": 0.6,
+      "fade_out_sec": 0.8
+    },
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.03,
+      "ratio": 8,
+      "attack_ms": 20,
+      "release_ms": 280,
+      "makeup": 1,
+      "knee": 2.828
+    },
+    "segment_crossfade_sec": 0
+  },
+  "background": {
+    "enabled": true,
+    "color": "#1a1a2e",
+    "media": "material/世界杯.mp4",
+    "media_playback_speed": 1
+  },
+  "hotwords_defaults": {
+    "timing_mode": "spoken_text",
+    "layout": "bottom_stack_center",
+    "font_size": 46,
+    "uniform_font_size": 46,
+    "paper_slip": true,
+    "paper_fill_alpha": 0.2,
+    "paper_rotation_deg_max": 11,
+    "enter_preset": "paste",
+    "enter_duration_sec": 0.26,
+    "duration_sec": 0.82,
+    "bottom_stack_margin_px": 80,
+    "stack_gap_px": 12,
+    "stack_vertical_transition_sec": 0.48,
+    "media_fill_canvas": true,
+    "randomize_visual": true,
+    "random_font_size_min": 40,
+    "random_font_size_max": 54,
+    "emphasis_scale": 1.2,
+    "ink_color": "#ffd700",
+    "ink_progress": "karaoke",
+    "sfx_gain_db": 1,
+    "sfx_max_duration_sec": 0.2
+  },
+  "scene_title_defaults": {
+    "speak_before_body": true,
+    "hold_assets_until_body": true,
+    "pause_after_title_sec": 0.22,
+    "pause_before_body_extra_sec": 0.28,
+    "typewriter": true,
+    "typewriter_anim_fraction": 0.46,
+    "typewriter_step_sec": 0.085,
+    "typewriter_center": true,
+    "start": 0,
+    "end": 10,
+    "font_size": 68,
+    "font_color": "white",
+    "border_w": 2,
+    "box": true,
+    "sfx_typewriter_boost_db": 30,
+    "sfx": "click/mixkit-typewriter-soft-click-1125.wav",
+    "sfx_start_sec": 0,
+    "sfx_gain_db": -3
+  },
+  "scenes": [
+    {
+      "text": "就在昨天，一条新闻在体育圈炸开了锅。国际足联宣布，2026年世界杯中国转播权谈判破裂，原因是他们开出了远远超出市场规律的天价。更离谱的是，他们还放话说，\"中国这么大的市场，这价格不算贵。\"这话听起来是不是特别耳熟？说白了，这就是赤裸裸的要挟。看准了你人多，球迷多，夏天没球看就浑身难受，就想趁机狠狠宰一刀。但中国这次没有惯着他们，直接选择不播。这让我想起一个问题，为什么国际足联总觉得中国人傻钱多？为什么他们敢对全球最大的单一市场开出歧视性价格？今天我想和你聊聊这背后的逻辑，以及为什么这次中国的强硬，可能是一个转折点。",
+      "bridge_after": {
+        "fade_in_sec": 0.3,
+        "fade_out_sec": 0.3,
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "pause_before_sec": 0.3
+      },
+      "gap_after_sec": 0.12
+    },
+    {
+      "text": "先说说这个\"天价\"到底有多离谱。据业内消息，国际足联这次给中国开出的转播费，比上一届卡塔尔世界杯涨了将近三倍，而且远高于美国，日本，欧洲等主要市场的价格。这是什么概念？同一场比赛，中国观众看要付的钱，可能是欧美观众的五到十倍。国际足联的算盘打得很响。中国有14亿人，足球迷少说也有几千万，再加上每逢世界杯那种全民狂欢的氛围，他们笃定中国人会为这份\"夏日激情\"买单。但他们忽略了一个关键事实，中国早就不是那个\"人傻钱多\"的市场了。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "text": "这次事件让我想起2018年的一件事。当时央视也曾因为版权费过高，短暂停播过部分世界杯赛事。结果国内互联网平台和新媒体纷纷崛起，观众的观看习惯发生了巨大变化。五年过去，短视频，自媒体，碎片化内容早已重塑了中国人的娱乐方式。现在的年轻人，宁愿在抖音上看三分钟集锦，也不愿意坐在电视机前看九十分钟的比赛。国际足联似乎活在另一个时代，还以为中国人会为了看一场凌晨三点的球赛，乖乖掏出天价会员费。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "但问题的核心不止于此。为什么国际足联敢如此明目张胆地\"价格歧视\"？答案藏在他们的财务结构里。国际足联本质上是一个垄断性组织，四年一次的世界杯是他们几乎唯一的摇钱树。2022年卡塔尔世界杯，他们收入超过75亿美元，其中转播权收入占了近六成。但现在问题来了，2026年世界杯扩军到48支球队，比赛场次从64场增加到104场，成本和风险都大幅上升。更麻烦的是，欧美传统市场的增长已经见顶。美国虽然接下2026年主办权，但足球在那边还是小众运动。于是他们把目光投向了中国。这个人口最多，增长潜力最大，而且对足球有着复杂情感的市场。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "说白了，国际足联正在把中国当成\"提款机\"。他们的逻辑是这样的。欧美市场已经饱和，发展中国家付不起钱，只有中国既有钱又有人，而且面子观念重，不太可能真的放弃世界杯转播。所以他们才敢开出这种侮辱性的价格，本质上是一种变相的\"球迷税\"。就赌你不敢不接。但他们这次打错了算盘。中国方面的态度很明确，要么给出公平的价格，要么就别来。这背后其实是一种底气的体现，我们不需要靠一场足球赛来证明自己是世界公民。",
+      "gap_after_sec": 0.16
+    },
+    {
+      "text": "说到这里，我想聊聊一个更深层的逻辑。为什么中国人对世界杯如此执着？真的只是热爱足球吗？我觉得不尽然。世界杯对中国的意义，从来都超越了体育本身。2002年韩日世界杯，中国队第一次也是唯一一次打进决赛圈。那是整个国家的集体记忆。后来这些年中国足球一路下滑，但世界杯依然是国人参与\"全球狂欢\"的一种方式。在这个意义上，国际足联的要挟不仅是商业行为，更是在利用一种文化情感来榨取超额利润。他们卖给你的不只是比赛画面，而是一种\"与世界同步\"的幻觉。",
+      "gap_after_sec": 0.2
+    },
+    {
+      "text": "但现在的问题是，当这个幻觉的价格高到不合理的时候，我们还要继续买单吗？我认为中国的强硬回应释放了一个重要信号。我们不再接受任何形式的\"中国溢价\"。无论是科技产品，奢侈品，还是体育赛事，外国公司总想在中国市场多收一笔\"智商税\"。这种时代正在结束。中国的消费者正在变得更加理性，而中国的谈判方也更有底气说不。这不仅仅是一场关于转播费的博弈，更是一场关于尊严和公平定价权的博弈。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "当然，也有人会说，不转播世界杯，损失的是中国球迷啊，吃亏的还是我们自己。这种说法有一定道理，但我认为过于悲观。首先，2026年是美加墨三国联合举办，时差对中国观众极不友好，很多比赛都是凌晨进行，观赛体验本来就大打折扣。其次，即使没有官方转播，信息的传播渠道太多了。海外流媒体，社交媒体实时更新，赛后集锦，真正想看的人总有办法。更重要的是，这次事件可能会倒逼国内体育产业加速改革。如果我们总是依赖买别人的内容，就永远处于产业链的最末端。只有下定决心发展自己的职业联赛，培养出真正属于中国的足球IP，我们才能从\"被收割者\"变成\"规则制定者\"。",
+      "gap_after_sec": 0.2
+    },
+    {
+      "text": "让我们把视野拉远一点。国际足联的这种贪婪，其实是整个国际体育组织生态的缩影。国际奥委会，国际田联，甚至是电竞领域的游戏厂商，他们都或多或少地把中国视为一块肥肉。原因也很简单，中国没有同级别的大型国际体育赛事IP，所以就只能在别人的游戏规则里被动买单。但这种情况不可能永远持续。随着中国经济的崛起和文化自信的增强，我们迟早要建立自己的全球体育话语权。也许有一天，当中国举办下一届世界杯，或者当中国足球真正站起来的时候，现在的这些委屈都会变成历史注脚。",
+      "gap_after_sec": 0.18
+    },
+    {
+      "text": "回到眼前的这场博弈。我认为中国做出了正确的选择。妥协只会助长对方的贪婪，而强硬才能换来尊重。国际足联如果还想从中国赚到钱，就必须学会尊重这个市场，给出公平合理的定价。至于我们这些普通球迷，也许会错过一届世界杯的直播，但换来的可能是更健康的产业生态和更长远的文化自尊。毕竟，真正的足球热爱，不应该被用来当作别人敛财的工具。这个夏天，就算没有世界杯的官方转播，我相信中国球迷也会找到属于自己的足球快乐。而对于国际足联来说，他们失去的不只是一笔转播费，而是一个正在觉醒的巨人对他们的最后一点容忍。所以你看，这个世界正在变化。过去那种谁掌握了渠道谁就能任意定价的时代，正在被打破。中国市场的觉醒，只是这个大趋势的一个缩影。当你学会说\"不\"的时候，你才真正拥有了谈判的筹码。这不仅仅是一场关于足球的博弈，更是一场关于规则重构的博弈。而这场博弈，才刚刚开始。让我们拭目以待，下期见。",
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "motion": "fade",
+        "pause_before_sec": 0.35,
+        "fade_in_sec": 0.6,
+        "fade_out_sec": 0.8
+      },
+      "gap_after_sec": 0.32
+    }
+  ]
+}

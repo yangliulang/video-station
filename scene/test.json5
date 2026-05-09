@@ -20,7 +20,6 @@
     "margin_v": 35,
     "side_margin": 96,
     "italic": false,
-    "strip_punctuation": true,
     "min_display_units": 8,
     "bridge_font_name": "PingFang SC",
     "bridge_font_size": 36,
@@ -91,7 +90,6 @@
   },
   "background": {
     "enabled": true,
-    "media": "material/1d319136-2144-48e5-8250-ff0e78184d52_bd8f3cd7-a183-40e1-bcea-bf903b3c69ee.mp4",
     "color": "#5c6638"
   },
   "hotwords_defaults": {
@@ -123,23 +121,8 @@
   "scenes": [
     {
       "gap_after_sec": 0.16,
-      "text": "十分钟带你全面了解石油霸权。<hook id='hook_1'>演示</hook>我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
-      "hooks": {
-        "hook_1": {
-          "media_fill_canvas": true,
-          "image": "material/flipbook/reference_assets/08_sandner_cover.png",
-          "is_clear_before_hotwords": true,
-          "duration_sec": 3,
-          "hook_enter": "pop_in",
-          "hook_exit": "paste",
-          "hook_anim_duration_sec": 0.5,
-          "sfx_enter": "audio/alert/mixkit-happy-bell-alert-601.wav",
-          "sfx_exit": null,
-          "sfx_enter_gain_db": 1,
-          "sfx_exit_gain_db": 1,
-          "narration_pip": true
-        }
-      },
+      "text": "十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
+      "hooks": {},
       "bridge_after": {
         "video": "brand/poster_video.mp4",
         "mix_video_gain_db": 1,
@@ -154,8 +137,8 @@
           "emphasis_scale": 1.2,
           "ink_color": "#FFE066",
           "ink_progress": "karaoke",
-          "sfx": "audio/click/mixkit-modern-click-box-check-1120.wav",
-          "sfx_gain_db": 1
+          "sfx_gain_db": 1,
+          "sfx": null
         },
         {
           "subtitle_match": "一整条自动化流程",
@@ -178,8 +161,7 @@
       ]
     },
     {
-      "text": "怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
-      "render_continue": true
+      "text": "怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。"
     }
   ],
   "hooks_defaults": {

@@ -35,7 +35,7 @@
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
   - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**多段递进叠画**：同一钩无显式可选 ``text``、无解析到的图/视频素材、``overlay_segments`` 至少 2 条且（可选）``overlay_stack_preset`` 指明集中叠画风格时，各段顺序入画、同框保留，见 ``scripts/render/hook_overlay_segments.py``；未写 ``duration_sec`` 时总长按字数/预设推断。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
-  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。对象内 ``enabled: true`` 时生效；可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（``top_left`` / ``top_right`` / ``bottom_left`` / ``bottom_right``，默认左上）、``margin_px``、``inner_scale``（>1 放大裁切以调整主播占比）、``inner_offset_x`` / ``inner_offset_y``（裁切平移，像素）、``circle_feather_px``（圆边**羽化**宽度，抗锯齿；默认按直径自动约 **2%** 且夹在 2～8px）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
+  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**圆形小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。对象内 ``enabled: true`` 时生效；内置默认几何见 ``DEFAULT_HOOK_NARRATION_PIP``（``margin_top_px`` **80**、``margin_left_px`` **40**、``inner_scale`` **1.5**、``inner_offset_x`` **20**、``inner_offset_y`` **-40**；可与根级 ``hooks_defaults.narration_pip`` 及单钩浅合并覆盖）。另可选 ``size_ratio``（直径/画布宽，默认 **0.2**）、``position``（默认左上）、``margin_px``（未单独写的右/下边距，默认 **16**）、``margin_right_px`` / ``margin_bottom_px``、``overlay_offset_x`` / ``overlay_offset_y``、``circle_feather_px`` 等。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -198,6 +198,14 @@ def ffprobe_bin() -> str:
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
+    if not cmd:
+        raise RuntimeError("empty command")
+    # ffmpeg 的进度写在 stderr；若 capture_output，长编码期间父进程与 Web Studio 管道都看不到任何输出
+    if Path(cmd[0]).name == "ffmpeg":
+        p = subprocess.run(cmd, cwd=cwd, stderr=sys.stdout, text=True)
+        if p.returncode != 0:
+            raise RuntimeError(f"命令失败 ({p.returncode}): {' '.join(cmd)}")
+        return
     p = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
     if p.returncode != 0:
         sys.stderr.write(p.stderr or p.stdout or "")
@@ -2356,27 +2364,28 @@ def _hook_overlay_max_width_px(cfg_h: dict, canvas_w: int) -> int:
     return max(48, int(canvas_w * frac))
 
 
+def _hook_canvas_cover_scale_filter(canvas_w: int, canvas_h: int) -> str:
+    """钩子/热词全幅 media：cover 铺满画布后居中裁切（与 ``_background_canvas_fit_filters`` cover 一致）。"""
+    tw = max(2, int(canvas_w))
+    th = max(2, int(canvas_h))
+    return (
+        f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
+        f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1"
+    )
+
+
 def _hook_overlay_media_scale_filters(
     cfg_h: dict[str, Any], canvas_w: int, canvas_h: int
 ) -> str:
     """钩子图/视频的 scale（及必要时 pad/crop）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
 
-    若 ``media_fill_canvas: true`` 且**未**写有效 ``media_size``：与热词全幅 media 一致，cover 铺满画布后居中 crop。
-    （根级 ``hooks_defaults`` 若打开铺满，而本条写了 ``media_size.scale`` 等，以画幅为准，避免 scale 被吞。）
-
+    若 ``media_fill_canvas: true``：始终 cover 铺满主画布（忽略 ``media_size``，避免误走 contain/小框）。
     否则优先级：① `media_size.width` + `media_size.height` 均有效 → 缩放到不超过该框并 pad 至该像素；② 否则若
     `media_size.scale` 有效 → 按视窗宽度比例（>1 视为百分比如 50=50% 宽；≤1 视为占屏宽比例）；③ 仅宽或仅高 →
-    单边约束；④ 否则 `overlay_width_fraction` / 默认 1/4 宽。
+    单边约束；④ 否则 `overlay_width_fraction` / 默认 1/4 宽（decrease，小框居中）。
     """
-    if _hook_media_fill_canvas(cfg_h) and not _hook_media_size_specifies_overlay_box(
-        cfg_h
-    ):
-        tw = max(2, int(canvas_w))
-        th = max(2, int(canvas_h))
-        return (
-            f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
-            f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1"
-        )
+    if _hook_media_fill_canvas(cfg_h):
+        return _hook_canvas_cover_scale_filter(canvas_w, canvas_h)
     ms = cfg_h.get("media_size")
     if isinstance(ms, dict):
 
@@ -2527,18 +2536,32 @@ def _merge_hotwords_stage_into_hook_bun(
         ]
 
 
+# 钩子口播小窗：未在 hooks_defaults / 单钩 narration_pip 中覆盖的键沿用此默认
+DEFAULT_HOOK_NARRATION_PIP: dict[str, Any] = {
+    "margin_top_px": 80,
+    "margin_left_px": 40,
+    "inner_scale": 1.5,
+    "inner_offset_x": 20,
+    "inner_offset_y": -40,
+}
+
+
 def _normalized_hook_narration_pip(
     cfg_h: dict[str, Any],
     pip_defaults: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """解析钩子上的口播小窗配置；未启用返回 None。
 
-    ``narration_pip: true`` 时与根级 ``hooks_defaults.narration_pip`` 对象（若有）浅合并后再解析。
+    先并入 ``DEFAULT_HOOK_NARRATION_PIP``，再与根级 ``hooks_defaults.narration_pip``、单钩对象浅合并。
+    ``narration_pip: true`` 时仅启用默认与根级默认，不写单键。
     对象内仅 ``enabled: false`` 为关闭；不写 ``enabled`` 则视为启用。
     """
-    base: dict[str, Any] = {}
+    base: dict[str, Any] = dict(DEFAULT_HOOK_NARRATION_PIP)
     if isinstance(pip_defaults, dict):
-        base = {k: v for k, v in pip_defaults.items() if k != "enabled"}
+        base = {
+            **base,
+            **{k: v for k, v in pip_defaults.items() if k != "enabled"},
+        }
     raw = cfg_h.get("narration_pip")
     block: dict[str, Any]
     if raw is True:
@@ -2557,12 +2580,39 @@ def _normalized_hook_narration_pip(
     ratio = float(block.get("size_ratio", block.get("diameter_ratio", 0.2)))
     ratio = max(0.06, min(0.55, ratio))
     pos = str(block.get("position", block.get("corner", "top_left"))).strip().lower()
-    margin = int(block.get("margin_px", 16))
-    margin = max(0, min(240, margin))
+    base_margin = int(block.get("margin_px", 16))
+    base_margin = max(0, min(240, base_margin))
+
+    def _margin_edge_px(edge_key: str) -> int | None:
+        if edge_key not in block or block[edge_key] is None:
+            return None
+        if isinstance(block[edge_key], str) and str(block[edge_key]).strip() == "":
+            return None
+        try:
+            return max(0, min(240, int(block[edge_key])))
+        except (TypeError, ValueError):
+            return None
+
+    mt = _margin_edge_px("margin_top_px")
+    mr = _margin_edge_px("margin_right_px")
+    mb = _margin_edge_px("margin_bottom_px")
+    ml = _margin_edge_px("margin_left_px")
+    if mt is None:
+        mt = base_margin
+    if mr is None:
+        mr = base_margin
+    if mb is None:
+        mb = base_margin
+    if ml is None:
+        ml = base_margin
     inner_scale = float(block.get("inner_scale", block.get("pip_inner_scale", 1.0)))
     inner_scale = max(0.5, min(3.0, inner_scale))
     iox = int(block.get("inner_offset_x", block.get("pip_offset_x", 0)))
     ioy = int(block.get("inner_offset_y", block.get("pip_offset_y", 0)))
+    oox = int(block.get("overlay_offset_x", block.get("pip_overlay_offset_x", 0)))
+    ooy = int(block.get("overlay_offset_y", block.get("pip_overlay_offset_y", 0)))
+    oox = max(-4096, min(4096, oox))
+    ooy = max(-4096, min(4096, ooy))
     vid_override = str(block.get("video", block.get("path", ""))).strip()
     circle_feather: float | None = None
     _raw_feather = block.get("circle_feather_px")
@@ -2574,10 +2624,15 @@ def _normalized_hook_narration_pip(
     return {
         "size_ratio": ratio,
         "position": pos,
-        "margin_px": margin,
+        "margin_top": mt,
+        "margin_right": mr,
+        "margin_bottom": mb,
+        "margin_left": ml,
         "inner_scale": inner_scale,
         "inner_offset_x": iox,
         "inner_offset_y": ioy,
+        "overlay_offset_x": oox,
+        "overlay_offset_y": ooy,
         "video_override": vid_override,
         "circle_feather_px": circle_feather,
     }
@@ -2640,16 +2695,44 @@ def _narration_pip_source_time_at_scene_t(
     )
 
 
-def _pip_corner_xy(pos: str, cw: int, ch: int, d: int, margin: int) -> tuple[int, int]:
-    m = max(0, int(margin))
+def _pip_corner_xy(
+    pos: str,
+    cw: int,
+    ch: int,
+    d: int,
+    margin_top: int,
+    margin_right: int,
+    margin_bottom: int,
+    margin_left: int,
+) -> tuple[int, int]:
+    mt = max(0, int(margin_top))
+    mr = max(0, int(margin_right))
+    mb = max(0, int(margin_bottom))
+    ml = max(0, int(margin_left))
     d = max(1, int(d))
     if pos in ("top_right", "upper_right", "right_top"):
-        return max(0, cw - d - m), m
+        return max(0, cw - d - mr), mt
     if pos in ("bottom_left", "lower_left", "left_bottom"):
-        return m, max(0, ch - d - m)
+        return ml, max(0, ch - d - mb)
     if pos in ("bottom_right", "lower_right", "right_bottom"):
-        return max(0, cw - d - m), max(0, ch - d - m)
-    return m, m
+        return max(0, cw - d - mr), max(0, ch - d - mb)
+    return ml, mt
+
+
+def _narration_pip_video_decode_normalize_vf(canvas_w: int, canvas_h: int, canvas_fps: int) -> str:
+    """口播小窗源视频在 ``trim`` 之前统一到固定分辨率与帧率。
+
+    拼接/长素材（如 ``longcat_stitched``）中途改宽高时，filter_complex 会触发
+    ``Reconfiguring filter graph``；与多条 ``trim`` 共用一路解码及 ``h264_videotoolbox``
+    组合时，可能在**尾帧**卡住（日志里 frame 不再增长、fps→0）。
+    """
+    w = max(32, int(canvas_w))
+    h = max(32, int(canvas_h))
+    cf = max(1, int(canvas_fps))
+    return (
+        f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+        f"crop={w}:{h}:(iw-{w})/2:(ih-{h})/2,setsar=1,fps={cf}:round=near,"
+    )
 
 
 def append_narration_pip_to_bundle(
@@ -2696,7 +2779,6 @@ def append_narration_pip_to_bundle(
         vf_line = None
         bundle["vf"] = None
     cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
-    next_in = 1 + len(vf_aux)
     extra: list[str] = []
     bg_eff: dict | None = (
         background_cfg if isinstance(background_cfg, dict) else None
@@ -2754,15 +2836,33 @@ def append_narration_pip_to_bundle(
             src_start = min(src_start, max(0.0, vdur - margin))
         ratio = float(pip["size_ratio"])
         d = max(32, int(round(float(width) * ratio)))
-        ox0, oy0 = _pip_corner_xy(pip["position"], int(width), int(height), d, pip["margin_px"])
+        ox0, oy0 = _pip_corner_xy(
+            pip["position"],
+            int(width),
+            int(height),
+            d,
+            pip["margin_top"],
+            pip["margin_right"],
+            pip["margin_bottom"],
+            pip["margin_left"],
+        )
+        ox0 += int(pip.get("overlay_offset_x", 0))
+        oy0 += int(pip.get("overlay_offset_y", 0))
         iscale = float(pip["inner_scale"])
         iox = int(pip["inner_offset_x"])
         ioy = int(pip["inner_offset_y"])
         scale_side = max(d, int(round(d * iscale)))
         enable = f"between(t\\,{st:.3f}\\,{en:.3f})"
-        vf_aux.append({"path": str(vp.resolve()), "mode": "stream_loop"})
-        vin = next_in
-        next_in += 1
+            # 每枚小窗单独一路 ``-stream_loop -i``。多路 trim 曾共用同解码器仍会触发 VT 重配卡死；
+            # 此外对长拼接素材关闭该路硬解（见 ``hwaccel_none``），避免中途改分辨率时尾帧挂死。
+        vf_aux.append(
+            {
+                "path": str(vp.resolve()),
+                "mode": "stream_loop",
+                "hwaccel_none": True,
+            }
+        )
+        vin = len(vf_aux)
         if use_bg_timeline:
             pre = ""
             mid_spd = ""
@@ -2795,8 +2895,9 @@ def append_narration_pip_to_bundle(
             f"255*min(1\\,max(0\\,{inv_ff}*((W*0.5+{fh})-hypot(X-W*0.5\\,Y-H*0.5))))"
         )
         # 须按「目标正方形」整体放大：仅 scale=w:…:h=-2 时宽屏素材高度会小于 d，crop=d:d 会报错
+        _pip_norm = _narration_pip_video_decode_normalize_vf(width, height, canvas_fps)
         chain = (
-            f"[{vin}:v]{pre}{trim_chain}"
+            f"[{vin}:v]{_pip_norm}{pre}{trim_chain}"
             f"scale={scale_side}:{scale_side}:force_original_aspect_ratio=increase,"
             f"crop={d}:{d}:(iw-{d})/2+{iox}:(ih-{d})/2+{ioy},"
             f"format=rgba,split[{lab_s}][{lab_m}];"
@@ -2927,7 +3028,10 @@ def append_scene_hooks_to_visual_bundle(
             )
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
             _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
-            _hk_ox, _hk_oy = hook_media_overlay_xy(st, en, win_dur, _hk_mot)
+            _hk_fill = _hook_media_fill_canvas(cfg_h)
+            _hk_ox, _hk_oy = hook_media_overlay_xy(
+                st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
+            )
             if _hk_stack_dy:
                 _hk_oy = hook_expr_add_py_offset(_hk_oy, _hk_stack_dy)
             # 叠层轨须对齐主时间轴：否则从 t=0 起播，到 enable 窗口 [st,en] 时已错帧/已过片，看起来像卡住不播
@@ -2955,7 +3059,10 @@ def append_scene_hooks_to_visual_bundle(
             vf_scale = _hook_overlay_media_scale_filters(cfg_h, width, height)
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
             _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
-            _hk_ox, _hk_oy = hook_media_overlay_xy(st, en, win_dur, _hk_mot)
+            _hk_fill = _hook_media_fill_canvas(cfg_h)
+            _hk_ox, _hk_oy = hook_media_overlay_xy(
+                st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
+            )
             if _hk_stack_dy:
                 _hk_oy = hook_expr_add_py_offset(_hk_oy, _hk_stack_dy)
             _ichain = f"[{iin}:v]{vf_scale},setpts=PTS+{st:.6f}/TB"
@@ -5037,8 +5144,10 @@ def edge_tts_synthesize_segmented_to_m4a(
 
 
 def _http_json_get(url: str) -> None:
+    import ssl
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
+        ctx = ssl.create_default_context()
+        with urllib.request.urlopen(url, timeout=30, context=ctx) as resp:
             body = resp.read().decode("utf-8", errors="ignore")
             if resp.status >= 400:
                 raise RuntimeError(body[:500] or f"HTTP {resp.status}")
@@ -5719,6 +5828,9 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
     if media_playback_speed <= 0:
         media_playback_speed = DEFAULT_MEDIA_PLAYBACK_SPEED
     media_playback_speed = max(0.05, min(20.0, media_playback_speed))
+    fit_mode = _normalize_background_fit_mode(str(raw.get("fit_mode", "cover")))
+    crop_ox = _parse_background_crop_offset(raw.get("crop_offset_x"), "crop_offset_x")
+    crop_oy = _parse_background_crop_offset(raw.get("crop_offset_y"), "crop_offset_y")
     return {
         "enabled": True,
         "color": str(raw.get("color", "#101010")).strip() or "#101010",
@@ -5728,6 +5840,9 @@ def parse_background_config(cfg: dict, root: Path) -> dict | None:
         "foreground_fit": str(raw.get("foreground_fit", "cover")).strip().lower() or "cover",
         "foreground_scale": float(raw.get("foreground_scale", 1.0)),
         "media_playback_speed": media_playback_speed,
+        "fit_mode": fit_mode,
+        "crop_offset_x": crop_ox,
+        "crop_offset_y": crop_oy,
     }
 
 
@@ -11727,6 +11842,62 @@ def _resolve_background_media_flags(background_cfg: dict) -> tuple[Path | None, 
     return p, is_video
 
 
+def _normalize_background_fit_mode(raw: str | None) -> str:
+    """根级 background.fit_mode：cover / contain / stretch。"""
+    m = str(raw or "cover").strip().lower() or "cover"
+    if m in ("contain", "letterbox", "fit", "inside"):
+        return "contain"
+    if m in ("stretch", "fill", "force_fill", "full"):
+        return "stretch"
+    return "cover"
+
+
+def _parse_background_crop_offset(raw: object, field: str) -> float:
+    if raw is None or raw is False:
+        return 0.0
+    if isinstance(raw, str) and not raw.strip():
+        return 0.0
+    try:
+        v = float(raw)
+    except (TypeError, ValueError) as e:
+        raise SystemExit(f"background.{field} 无效: {raw!r}") from e
+    if not math.isfinite(v):
+        raise SystemExit(f"background.{field} 须为有限数字，当前: {raw!r}")
+    return v
+
+
+def _background_canvas_fit_filters(
+    width: int,
+    height: int,
+    fps: int,
+    *,
+    fit_mode: str = "cover",
+    crop_offset_x: float = 0.0,
+    crop_offset_y: float = 0.0,
+) -> list[str]:
+    """将源画面适配到画布 WxH（cover / contain / stretch），再接 setsar + fps。"""
+    w, h = int(width), int(height)
+    fps_i = int(fps)
+    mode = _normalize_background_fit_mode(fit_mode)
+    ox = int(round(float(crop_offset_x)))
+    oy = int(round(float(crop_offset_y)))
+    tail = ["setsar=1", f"fps={fps_i}:round=near"]
+
+    if mode == "stretch":
+        return [f"scale={w}:{h}:flags=bilinear", *tail]
+    if mode == "contain":
+        return [
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease",
+            f"pad={w}:{h}:max(0\\,min(ow-iw\\,(ow-iw)/2+{ox})):max(0\\,min(oh-ih\\,(oh-ih)/2+{oy})):color=black",
+            *tail,
+        ]
+    return [
+        f"scale={w}:{h}:force_original_aspect_ratio=increase",
+        f"crop={w}:{h}:max(0\\,min(iw-{w}\\,(iw-{w})/2+{ox})):max(0\\,min(ih-{h}\\,(ih-{h})/2+{oy}))",
+        *tail,
+    ]
+
+
 def try_resolve_narration_pip_background_media_key(
     background_cfg: dict | None, root: Path
 ) -> str | None:
@@ -11757,12 +11928,16 @@ def _append_background_visual_input(
     filter_out_label: str,
     media_playback_speed: float = DEFAULT_MEDIA_PLAYBACK_SPEED,
     source_start_sec: float = 0.0,
+    fit_mode: str = "cover",
+    crop_offset_x: float = 0.0,
+    crop_offset_y: float = 0.0,
 ) -> None:
-    """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop + fps。
+    """在 cmd 上追加底图/底视频输入，并在 fc_parts 追加铺满画布的 scale/crop（或 pad）+ fps。
 
     仅视频底支持 media_playback_speed（setpts）；静图循环铺满时忽略倍速。
 
-    视频底：先 ``fps=源帧率:round=near`` 将解码流收成 CFR，再 ``setpts`` 变速，最后 ``scale/crop`` 后
+    视频底：先 ``fps=源帧率:round=near`` 将解码流收成 CFR，再 ``setpts`` 变速，最后按
+    ``fit_mode``（cover / contain / stretch）与相对居中的 ``crop_offset_*`` 适配画布后
     ``fps=画布:round=near``。避免「先变速再硬拉 fps」导致重复/丢帧不均匀而产生顿挫感（尤其慢放、VFR 素材）。
     """
     if not background_is_video:
@@ -11788,12 +11963,14 @@ def _append_background_visual_input(
         if abs(spd - 1.0) > 1e-9:
             parts.append(f"setpts=PTS/{spd}")
     parts.extend(
-        [
-            f"scale={width}:{height}:force_original_aspect_ratio=increase",
-            f"crop={width}:{height}",
-            "setsar=1",
-            f"fps={fps}:round=near",
-        ]
+        _background_canvas_fit_filters(
+            width,
+            height,
+            fps,
+            fit_mode=fit_mode,
+            crop_offset_x=crop_offset_x,
+            crop_offset_y=crop_offset_y,
+        )
     )
     fc_parts.append(f"[0:v]{','.join(parts)}[{filter_out_label}]")
 
@@ -12030,6 +12207,13 @@ def render_media_to_duration(
     cmd = [ffmpeg_bin(), "-y"]
     if bg_path is not None:
         bg_speed = float(background_cfg.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
+        bg_fit = str(background_cfg.get("fit_mode", "cover") or "cover")
+        bg_ox = _parse_background_crop_offset(
+            background_cfg.get("crop_offset_x"), "crop_offset_x"
+        )
+        bg_oy = _parse_background_crop_offset(
+            background_cfg.get("crop_offset_y"), "crop_offset_y"
+        )
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -12041,6 +12225,9 @@ def render_media_to_duration(
             scene_duration=duration,
             filter_out_label="bg",
             media_playback_speed=bg_speed,
+            fit_mode=bg_fit,
+            crop_offset_x=bg_ox,
+            crop_offset_y=bg_oy,
         )
     else:
         cmd.extend(
@@ -12178,6 +12365,10 @@ def extend_ffmpeg_cmd_vf_aux_inputs(cmd: list[str], vf_aux: list[dict]) -> None:
             continue
         mode = str(ex.get("mode", "loop1")).strip().lower()
         ps = str(p)
+        # 作用于**下一路** ``-i``：拼接长素材中途改分辨率时，VideoToolbox 硬解会触发
+        # ``Reconfiguring filter graph``，与输出端 ``h264_videotoolbox`` 组合易在尾帧卡住。
+        if bool(ex.get("hwaccel_none")):
+            cmd.extend(["-hwaccel", "none"])
         if mode == "stream_loop":
             cmd.extend(["-stream_loop", "-1", "-i", ps])
         else:
@@ -12216,10 +12407,9 @@ def apply_scene_visual_pass(
             str(src),
         ]
         extend_ffmpeg_cmd_vf_aux_inputs(cmd, bundle.get("vf_aux_inputs") or [])
+        # 输出时长须作为**输出文件**前的选项，避免与 `-stream_loop` 辅轨组合时部分版本无法收敛结束
         cmd.extend(
             [
-                "-t",
-                str(duration),
                 "-filter_complex",
                 str(fc),
                 "-map",
@@ -12233,6 +12423,8 @@ def apply_scene_visual_pass(
                 "14M",
                 "-pix_fmt",
                 "yuv420p",
+                "-t",
+                str(duration),
                 str(out),
             ]
         )
@@ -12248,8 +12440,6 @@ def apply_scene_visual_pass(
             "-y",
             "-i",
             str(src),
-            "-t",
-            str(duration),
             "-vf",
             vf_main,
             "-an",
@@ -12261,6 +12451,8 @@ def apply_scene_visual_pass(
             "14M",
             "-pix_fmt",
             "yuv420p",
+            "-t",
+            str(duration),
             str(out),
         ]
     )
@@ -12288,6 +12480,13 @@ def render_intro_hold_background(
     fc_parts: list[str] = []
     if bg_path is not None and bg_path.is_file():
         bg_speed = float(background_cfg.get("media_playback_speed", DEFAULT_MEDIA_PLAYBACK_SPEED))
+        bg_fit = str(background_cfg.get("fit_mode", "cover") or "cover")
+        bg_ox = _parse_background_crop_offset(
+            background_cfg.get("crop_offset_x"), "crop_offset_x"
+        )
+        bg_oy = _parse_background_crop_offset(
+            background_cfg.get("crop_offset_y"), "crop_offset_y"
+        )
         _append_background_visual_input(
             cmd,
             fc_parts,
@@ -12300,6 +12499,9 @@ def render_intro_hold_background(
             filter_out_label="outv",
             media_playback_speed=bg_speed,
             source_start_sec=source_start_sec,
+            fit_mode=bg_fit,
+            crop_offset_x=bg_ox,
+            crop_offset_y=bg_oy,
         )
     else:
         cmd.extend(
@@ -12437,6 +12639,11 @@ def render_scene_visual_plan(
             scene_idx,
             fade_seconds,
         )
+    print(
+        f"[pipeline_07] 场景 {scene_idx + 1}: 成片编码（钩子/热词/口播小窗）→ {out.name}，"
+        f"时长约 {float(duration):.1f}s",
+        flush=True,
+    )
     apply_scene_visual_pass(
         merged_seq,
         duration,
@@ -12448,6 +12655,10 @@ def render_scene_visual_plan(
         scene,
         work,
         canvas_fps=fps,
+    )
+    print(
+        f"[pipeline_07] 场景 {scene_idx + 1}: 已完成 {out.name}",
+        flush=True,
     )
 
 
@@ -12866,7 +13077,7 @@ def main() -> None:
                     k: v for k, v in _np.items() if k != "enabled"
                 }
             elif _np is True:
-                sc["_hooks_defaults_narration_pip"] = {}
+                sc["_hooks_defaults_narration_pip"] = dict(DEFAULT_HOOK_NARRATION_PIP)
             else:
                 sc.pop("_hooks_defaults_narration_pip", None)
         else:
@@ -13593,6 +13804,11 @@ def main() -> None:
         for future in as_completed(futures):
             future.result()
 
+    print(
+        f"[pipeline_07] 分镜画面编码已全部结束（{len(jobs_to_render)} 条），随后 bridge / 拼接 / 烧录字幕",
+        flush=True,
+    )
+
     if cache_on:
         for job in jobs_to_render:
             vk = str(job.get("video_cache_key", ""))
@@ -13723,6 +13939,10 @@ def main() -> None:
     merged_v = work / "_merged_video.mp4"
     merged_a = work / "_merged_audio.m4a"
     merged_narration_a = work / "_merged_narration.m4a"
+    print(
+        f"[pipeline_07] 拼接无字幕画面轨（{len(concat_video_parts)} 段）→ {merged_v.name} …",
+        flush=True,
+    )
     concat_videos(concat_video_parts, merged_v)
     concat_audios(concat_audio_parts, merged_a)
     if audio_tracks_enabled:
@@ -13776,6 +13996,7 @@ def main() -> None:
     other_a: Path | None = None
     if audio_tracks_enabled:
         other_a = work / "_merged_other.m4a"
+        print("[pipeline_07] 分轨：从口播混音中 derive other 轨（amix）…", flush=True)
         subtract_narration_from_mix(final_a, merged_narration_a, other_a)
         if audio_tracks_export_sidecars:
             ext = audio_tracks_sidecar_format
@@ -13799,6 +14020,7 @@ def main() -> None:
                 cleanup_non_narration_sidecars(out_path.parent, out_path.stem)
 
     muxed = work / "_mux.mp4"
+    print(f"[pipeline_07] 封装音视频 → {muxed.name}（视频轨复制）…", flush=True)
     if audio_tracks_enabled and audio_tracks_mux_multi and other_a is not None:
         run(
             [
@@ -13907,6 +14129,11 @@ def main() -> None:
 
     disc_cfg = parse_global_disclaimer_config(cfg)
     brand_cfg = parse_global_brand_config(cfg, root)
+    print(
+        "[pipeline_07] 烧录 ASS 字幕 + disclaimer + global_brand（整片再编码为 H.264，"
+        f"约 {duration:.1f}s，通常比分镜合成更久）…",
+        flush=True,
+    )
     run_global_burnin_encode(
         muxed,
         out_path,

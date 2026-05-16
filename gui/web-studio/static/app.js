@@ -77,6 +77,10 @@ const MINIMAX_PROSODY_TAGS = [
   ["(applause)", "鼓掌"],
 ];
 const CS_THEME_MODE_KEY = "configStudio.themeMode";
+/** LongCat 批量渲染：刷新后恢复轮询的 job_id（服务端进程重启后可失效，轮询到 404 会清除）。 */
+const CS_WS_LC_BATCH_JOB_ID_KEY = "configStudio.wsLcBatchJobId";
+/** WaveSpeed LongCat 参数持久化 key（参考图直链 / 生成参数） */
+const CS_WS_INF_STATE_KEY = "configStudio.wsInfState";
 /** 素材/音效路径行：用户点「清除」后置位，保存时写入 JSON ``null``，渲染侧不再回落根级合并默认。 */
 const PATH_ROW_EXPLICIT_OFF = "data-explicit-path-off";
 
@@ -475,7 +479,7 @@ const UI_ICONS = {
     '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/>',
   headingAudioLib:
     '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
-  headingWsInfiniteTalk:
+  headingWsLongcat:
     '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M8 21h8"/><path d="M12 17v4"/>',
 };
 const CS_CARD_COLLAPSE_STATE_PREFIX = "configStudio.cardCollapsed:";
@@ -510,7 +514,7 @@ function applyConfigStudioHeadingIcons() {
   prependCardHeadingIcon($("headingEditScene"), UI_ICONS.headingEditScene);
   prependCardHeadingIcon($("headingPreview"), UI_ICONS.headingPreview);
   prependCardHeadingIcon($("headingAudioLib"), UI_ICONS.headingAudioLib);
-  prependCardHeadingIcon($("headingWsInfiniteTalk"), UI_ICONS.headingWsInfiniteTalk);
+  prependCardHeadingIcon($("headingWsLongcat"), UI_ICONS.headingWsLongcat);
 }
 
 /** 主界面各卡片：标题栏右侧折叠/展开 */
@@ -865,6 +869,20 @@ function wireAudioLibraryBrowser() {
 }
 
 const WS_INF_MAX_AUDIO_SEC = 600;
+/** LongCat Avatar 单次建议上限（秒），与服务端及产品页一致 */
+const WS_LONGCAT_MAX_AUDIO_SEC = 120;
+const WS_MODEL_UUID_LONGCAT = "wavespeed-ai/longcat-avatar";
+/** 云接口仅 LongCat；变量保留以兼容零散引用 */
+let wsInfMode = "longcat";
+
+function wsInfIsLongcatMode() {
+  return true;
+}
+
+function wsInfGetMaxAudioSec() {
+  return wsInfIsLongcatMode() ? WS_LONGCAT_MAX_AUDIO_SEC : WS_INF_MAX_AUDIO_SEC;
+}
+
 const WS_INF_POLL_MS = 2800;
 const WS_INF_MAX_POLLS = 480;
 const WS_INF_CALC_DEBOUNCE_MS = 420;
@@ -873,8 +891,12 @@ const WS_INF_PRICE_MICRO_UNIT = 1_000_000;
 /** 人民币仅为估算展示（非实时汇价） */
 const WS_INF_USD_CNY_RATE = 7.2;
 
-/** 本地上传成功后 WaveSpeed 返回的直链（计价与提交共用） */
+/** 本地上传成功后 WaveSpeed 返回的直链（当前本地选择对应的最近一次成功） */
 const wsInfRemote = { audio: "", image: "", mask: "" };
+/** 各槽最近一次「上传成功」时的直链；勾选「使用云端直链」时计价 / 提交用 */
+const wsInfLastCloudUrl = { audio: "", image: "", mask: "" };
+/** 与 wsInfLastCloudUrl.audio 同时刻成功的音频时长（秒），供 LongCat 上限与文档口径 */
+let wsInfLastCloudAudioDurationSec = null;
 /** 音频时长（秒）：上传接口返回的 duration_sec，与 ffprobe 一致，用于估价对照说明 */
 let wsInfAudioDurationSec = null;
 /** 并发上传时递增世代，仅采纳与当前选择匹配的响应 */
@@ -932,6 +954,224 @@ function wsInfUploadSlotMarkDone(slot, done) {
   el.classList.toggle("ws-inf-upload-slot--done", !!done);
 }
 
+function wsInfUseSavedCloudChecked() {
+  const cb = $("wsInfUseSavedCloud");
+  return !!(cb && cb.checked);
+}
+
+function wsInfEchoSet(slot, url) {
+  const idMap = {
+    audio: "wsInfEchoAudio",
+    image: "wsInfEchoImage",
+    mask: "wsInfEchoMask",
+  };
+  const el = $(idMap[slot]);
+  if (!el) return;
+  const u = String(url || "").trim();
+  if (!u) {
+    el.textContent = "";
+    el.hidden = true;
+    el.removeAttribute("title");
+    return;
+  }
+  el.textContent = u;
+  el.title = u;
+  el.hidden = false;
+}
+
+function wsInfRefreshAllEchoes() {
+  if (wsInfUseSavedCloudChecked()) {
+    wsInfEchoSet("audio", wsInfLastCloudUrl.audio);
+    wsInfEchoSet("image", wsInfLastCloudUrl.image);
+    if (wsInfIsLongcatMode()) wsInfEchoSet("mask", "");
+    else wsInfEchoSet("mask", wsInfLastCloudUrl.mask);
+  } else {
+    wsInfEchoSet("audio", wsInfRemote.audio);
+    wsInfEchoSet("image", wsInfRemote.image);
+    wsInfEchoSet("mask", wsInfRemote.mask);
+  }
+}
+
+function wsInfSetPickersDisabled(disabled) {
+  const map = [
+    ["audio", "wsInfAudioFile"],
+    ["image", "wsInfImageFile"],
+    ["mask", "wsInfMaskFile"],
+  ];
+  map.forEach(([slot, fileId]) => {
+    const inp = $(fileId);
+    const btn = wsInfBrowseButton(slot);
+    if (inp) inp.disabled = !!disabled;
+    if (btn) btn.disabled = !!disabled;
+  });
+}
+
+function wsInfSyncUploadDoneFromState() {
+  if (wsInfUseSavedCloudChecked()) {
+    const a = !!String(wsInfLastCloudUrl.audio || "").trim();
+    const img = !!String(wsInfLastCloudUrl.image || "").trim();
+    wsInfUploadSlotMarkDone("audio", a);
+    wsInfUploadSlotMarkDone("image", img);
+    if (wsInfIsLongcatMode()) wsInfUploadSlotMarkDone("mask", false);
+    else
+      wsInfUploadSlotMarkDone(
+        "mask",
+        !!String(wsInfLastCloudUrl.mask || "").trim(),
+      );
+  } else {
+    const aF = $("wsInfAudioFile") && $("wsInfAudioFile").files
+      ? $("wsInfAudioFile").files[0]
+      : null;
+    const iF = $("wsInfImageFile") && $("wsInfImageFile").files
+      ? $("wsInfImageFile").files[0]
+      : null;
+    const mF = $("wsInfMaskFile") && $("wsInfMaskFile").files
+      ? $("wsInfMaskFile").files[0]
+      : null;
+    wsInfUploadSlotMarkDone("audio", !!(aF && wsInfRemote.audio));
+    wsInfUploadSlotMarkDone("image", !!(iF && wsInfRemote.image));
+    wsInfUploadSlotMarkDone("mask", !!(mF && wsInfRemote.mask));
+  }
+}
+
+function wsInfOnUseSavedCloudToggle() {
+  const cb = $("wsInfUseSavedCloud");
+  if (!cb) return;
+  if (cb.checked) {
+    const a = String(wsInfLastCloudUrl.audio || "").trim();
+    const img = String(wsInfLastCloudUrl.image || "").trim();
+    if (!a || !img) {
+      alert(
+        "尚无已缓存的口播音频与参考图直链，请先用本地文件各上传成功一次后再勾选。",
+      );
+      cb.checked = false;
+    }
+  }
+  wsInfSetPickersDisabled(!!cb.checked);
+  wsInfRefreshAllEchoes();
+  wsInfSyncUploadDoneFromState();
+  scheduleWsInfCalculate();
+  wsLcBatchRefreshUi();
+}
+
+/** 将当前 WaveSpeed LongCat 参数（参考图直链、生成参数）写入 localStorage */
+function wsInfPersistState() {
+  try {
+    const state = {
+      imageUrl: wsInfLastCloudUrl.image || "",
+      audioUrl: wsInfLastCloudUrl.audio || "",
+      audioDurationSec: wsInfLastCloudAudioDurationSec,
+      prompt: String(($("wsInfPrompt") && $("wsInfPrompt").value) || ""),
+      resolution: String(($("wsInfResolution") && $("wsInfResolution").value) || ""),
+      seed: String(($("wsInfSeed") && $("wsInfSeed").value) || ""),
+      preset: String(($("wsInfPreset") && $("wsInfPreset").value) || ""),
+    };
+    localStorage.setItem(CS_WS_INF_STATE_KEY, JSON.stringify(state));
+  } catch (_) {}
+}
+
+/** 从 localStorage 还原 WaveSpeed LongCat 参数，刷新后自动恢复参考图直链与生成参数 */
+function wsInfRestoreState() {
+  let state;
+  try {
+    const raw = localStorage.getItem(CS_WS_INF_STATE_KEY);
+    if (!raw) return;
+    state = JSON.parse(raw);
+  } catch (_) {
+    return;
+  }
+  if (!state || typeof state !== "object") return;
+
+  // 恢复生成参数
+  const promptEl = $("wsInfPrompt");
+  const resEl = $("wsInfResolution");
+  const seedEl = $("wsInfSeed");
+  const presetEl = $("wsInfPreset");
+  if (promptEl && state.prompt != null) promptEl.value = String(state.prompt);
+  if (resEl && state.resolution) resEl.value = String(state.resolution);
+  if (seedEl && state.seed != null) seedEl.value = String(state.seed);
+  if (presetEl && state.preset != null) presetEl.value = String(state.preset);
+
+  // 恢复参考图直链
+  const imgUrl = String(state.imageUrl || "").trim();
+  if (imgUrl) {
+    wsInfLastCloudUrl.image = imgUrl;
+    const nameEl = $("wsInfImageName");
+    if (nameEl) {
+      nameEl.textContent = "（已从缓存恢复）";
+      nameEl.title = imgUrl;
+    }
+    wsInfUploadSlotMarkDone("image", true);
+    wsInfEchoSet("image", imgUrl);
+  }
+
+  // 恢复音频直链（可选，URL 可能过期但还原后勾选云端直链时仍可使用）
+  const audioUrl = String(state.audioUrl || "").trim();
+  if (audioUrl) {
+    wsInfLastCloudUrl.audio = audioUrl;
+    const dur = typeof state.audioDurationSec === "number" ? state.audioDurationSec : null;
+    wsInfLastCloudAudioDurationSec = dur;
+    wsInfAudioDurationSec = dur;
+    const nameEl = $("wsInfAudioName");
+    if (nameEl) {
+      nameEl.textContent = "（已从缓存恢复）";
+      nameEl.title = audioUrl;
+    }
+    wsInfUploadSlotMarkDone("audio", true);
+    wsInfEchoSet("audio", audioUrl);
+  }
+
+  // 只要参考图直链已恢复，就自动勾选「使用已成功上传至 WaveSpeed 的直链」
+  // 批量渲染只需参考图，单次 InfiniteTalk 提交也会在此时读到已恢复的音频直链
+  if (imgUrl) {
+    const cb = $("wsInfUseSavedCloud");
+    if (cb) cb.checked = true;
+    wsInfSetPickersDisabled(true);
+  }
+
+  wsInfRefreshAllEchoes();
+  wsInfSyncUploadDoneFromState();
+  wsLcBatchRefreshUi();
+  scheduleWsInfCalculate();
+}
+
+/** 生成参数预设：选择后写入 #wsInfPrompt、#wsInfSeed，提交即用输入框当前值 */
+const WS_INF_PARAM_PRESETS = Object.freeze({
+  office_balanced_v3: {
+    prompt:
+      "A man in black shirt, mouth slightly open during speech with lips covering teeth completely; " +
+      "teeth not visible at all; natural conversational expression; " +
+      "attentive eyes with natural occasional blinking, calm consistent gaze; " +
+      "very subtle eyebrow and forehead micro-movements; " +
+      "gentle facial tone variation, relaxed but engaged look; " +
+      "photorealistic skin; modern office interior; soft natural daylight on face; " +
+      "organic slight head movement accompanying speech rhythm",
+    seed: 123,
+  },
+  office_gesture_v1: {
+    prompt:
+      "A man in black shirt, mouth slightly open during speech with lips covering teeth completely; " +
+      "teeth not visible at all; natural conversational expression; " +
+      "attentive eyes with natural occasional blinking, calm consistent gaze; " +
+      "very subtle eyebrow and forehead micro-movements; " +
+      "gentle facial tone variation, relaxed but engaged look; " +
+      "photorealistic skin; modern office interior; soft natural daylight on face; " +
+      "organic slight head movement accompanying speech rhythm; " +
+      "natural responsive hand gestures with fluid movement synchronized to speech emphasis, " +
+      "hands occasionally emphasizing key points with timely subtle motions",
+    seed: 123,
+  },
+});
+
+function wsInfApplyParamPreset(presetId) {
+  const p = WS_INF_PARAM_PRESETS[presetId];
+  const ta = $("wsInfPrompt");
+  const sd = $("wsInfSeed");
+  if (!p || !ta || !sd) return;
+  ta.value = p.prompt;
+  sd.value = String(p.seed);
+}
+
 function scheduleWsInfCalculate() {
   clearTimeout(wsInfCalcTimer);
   wsInfCalcTimer = setTimeout(() => void runWsInfCalculate(), WS_INF_CALC_DEBOUNCE_MS);
@@ -963,6 +1203,11 @@ const WS_INF_DOC_MIN_BILL_SEC = 5;
 const WS_INF_DOC_MAX_BILL_SEC = 600;
 const WS_INF_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.03, "720p": 0.06 });
 
+/** LongCat 公开定价口径（参见 wavespeed.ai 模型页），用于说明展示 */
+const WS_LONGCAT_DOC_MIN_BILL_SEC = 5;
+const WS_LONGCAT_DOC_MAX_BILL_SEC = 120;
+const WS_LONGCAT_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.04, "720p": 0.08 });
+
 function wsInfFormatDocBillingBreakdown(durationSec, resolution) {
   const res = resolution === "720p" ? "720p" : "480p";
   const rate = WS_INF_DOC_USD_PER_SEC[res];
@@ -986,10 +1231,35 @@ function wsInfFormatDocBillingBreakdown(durationSec, resolution) {
   );
 }
 
+function wsInfFormatDocBillingBreakdownLongcat(durationSec, resolution) {
+  const res = resolution === "720p" ? "720p" : "480p";
+  const rate = WS_LONGCAT_DOC_USD_PER_SEC[res];
+  if (
+    rate == null ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return "";
+  }
+  const billed = Math.min(
+    WS_LONGCAT_DOC_MAX_BILL_SEC,
+    Math.max(WS_LONGCAT_DOC_MIN_BILL_SEC, durationSec),
+  );
+  const approxUsd = billed * rate;
+  return (
+    `LongCat 文档口径（最短按 ${WS_LONGCAT_DOC_MIN_BILL_SEC}s、最长按 ${WS_LONGCAT_DOC_MAX_BILL_SEC}s 封顶）：` +
+    `上传校验时长约 ${durationSec.toFixed(2)} s · ${res} $${rate.toFixed(2)}/s → ` +
+    `计费时长 ${billed.toFixed(1)} s × $${rate.toFixed(2)} ≈ $${approxUsd.toFixed(2)}；` +
+    `与控制台估价选同一模型时应接近`
+  );
+}
+
 function wsInfSetPriceBreakdownEl(durationSec, resolution) {
   const el = $("wsInfPriceBreakdown");
   if (!el) return;
-  const line = wsInfFormatDocBillingBreakdown(durationSec, resolution);
+  const line = wsInfIsLongcatMode()
+    ? wsInfFormatDocBillingBreakdownLongcat(durationSec, resolution)
+    : wsInfFormatDocBillingBreakdown(durationSec, resolution);
   el.textContent = line || "";
 }
 
@@ -1089,7 +1359,9 @@ function formatWsInfCalcSummary(j) {
 function wsInfRefreshCalcSourceHint(hasMask) {
   const hintEl = $("wsInfCalcSourceHint");
   if (!hintEl) return;
-  let s = "音频 / 参考图：已由本站上传至 WaveSpeed，使用返回直链参与计价";
+  let s = wsInfUseSavedCloudChecked()
+    ? "使用已缓存的 WaveSpeed 直链（各槽最近一次上传成功）参与计价"
+    : "音频 / 参考图：已由本站上传至 WaveSpeed，使用返回直链参与计价";
   if (hasMask) s += "；mask 同上";
   s += "（下方为控制台计价接口返回）";
   hintEl.textContent = s;
@@ -1099,30 +1371,74 @@ async function runWsInfCalculate() {
   const priceEl = $("wsInfPriceMeta");
   const seq = ++wsInfCalcSeq;
 
+  const useSaved = wsInfUseSavedCloudChecked();
   const audioInp = $("wsInfAudioFile");
   const imageInp = $("wsInfImageFile");
   const audioFile = audioInp && audioInp.files ? audioInp.files[0] : null;
   const imageFile = imageInp && imageInp.files ? imageInp.files[0] : null;
 
-  const audioEff = audioFile ? wsInfRemote.audio : "";
-  const imageEff = imageFile ? wsInfRemote.image : "";
+  const audioEff = useSaved
+    ? String(wsInfLastCloudUrl.audio || "").trim()
+    : audioFile
+      ? wsInfRemote.audio
+      : "";
+  const imageEff = useSaved
+    ? String(wsInfLastCloudUrl.image || "").trim()
+    : imageFile
+      ? wsInfRemote.image
+      : "";
 
   const maskInp = $("wsInfMaskFile");
   const maskFile = maskInp && maskInp.files ? maskInp.files[0] : null;
-  const maskEff = maskFile ? wsInfRemote.mask : "";
+  const maskEff =
+    wsInfIsLongcatMode()
+      ? ""
+      : useSaved
+        ? String(wsInfLastCloudUrl.mask || "").trim()
+        : maskFile
+          ? wsInfRemote.mask
+          : "";
+
+  const durationForCalc = useSaved
+    ? wsInfLastCloudAudioDurationSec
+    : wsInfAudioDurationSec;
 
   if (!audioEff || !imageEff) {
     const hintEl = $("wsInfCalcSourceHint");
     if (hintEl) hintEl.textContent = "";
     wsInfSetPriceBreakdownEl(null, "480p");
     if (priceEl) {
-      priceEl.textContent =
-        "待选择口播音频与参考图，并在上传完成后自动估算（请先浏览文件并等待上传成功）";
+      priceEl.textContent = useSaved
+        ? "已勾选使用云端路径，但尚缺缓存的音频或参考图直链；请先上传成功后重试。"
+        : "待选择口播音频与参考图，并在上传完成后自动估算（请先浏览文件并等待上传成功）";
     }
     return;
   }
 
-  wsInfRefreshCalcSourceHint(!!maskEff);
+  const resEl = $("wsInfResolution");
+  const resolutionEarly = resEl ? String(resEl.value || "720p").trim() : "720p";
+
+  if (
+    wsInfIsLongcatMode() &&
+    durationForCalc != null &&
+    Number.isFinite(durationForCalc) &&
+    durationForCalc > WS_LONGCAT_MAX_AUDIO_SEC + 0.05
+  ) {
+    const hintEl = $("wsInfCalcSourceHint");
+    if (hintEl) {
+      hintEl.textContent =
+        "音频超过 LongCat 上限：请缩短至 ≤120 秒";
+    }
+    wsInfRefreshCalcSourceHint(false);
+    wsInfSetPriceBreakdownEl(durationForCalc, resolutionEarly);
+    if (priceEl) {
+      priceEl.textContent =
+        "无法在 LongCat 下请求估价：音频时长超过 120 秒";
+    }
+    return;
+  }
+
+  wsInfRefreshCalcSourceHint(!wsInfIsLongcatMode() && !!maskEff);
 
   const seedEl = $("wsInfSeed");
   const seedRaw = seedEl ? String(seedEl.value || "").trim() : "";
@@ -1131,10 +1447,10 @@ async function runWsInfCalculate() {
     const sn = Number(seedRaw);
     if (Number.isInteger(sn) && sn >= -1 && sn <= 2147483647) seedNum = sn;
   }
-  const resEl = $("wsInfResolution");
-  const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
 
-  wsInfSetPriceBreakdownEl(wsInfAudioDurationSec, resolution);
+  const resolution = resolutionEarly;
+
+  wsInfSetPriceBreakdownEl(durationForCalc, resolution);
 
   const inputs = {
     audio: audioEff,
@@ -1143,13 +1459,15 @@ async function runWsInfCalculate() {
     resolution: resolution === "720p" ? "720p" : "480p",
     seed: seedNum,
   };
-  if (maskEff) inputs.mask_image = maskEff;
+  if (!wsInfIsLongcatMode() && maskEff) inputs.mask_image = maskEff;
+
+  const modelUuid = WS_MODEL_UUID_LONGCAT;
 
   if (priceEl) priceEl.textContent = "计算中…";
   try {
     const j = await api("/api/wavespeed/calculate", {
       method: "POST",
-      body: JSON.stringify({ inputs }),
+      body: JSON.stringify({ inputs, model_uuid: modelUuid }),
     });
     if (seq !== wsInfCalcSeq) return;
     if (priceEl) priceEl.textContent = formatWsInfCalcSummary(j);
@@ -1164,12 +1482,30 @@ function wireWaveSpeedInfCalculateInputs() {
   ["wsInfPrompt", "wsInfResolution", "wsInfSeed"].forEach((id) => {
     const el = $(id);
     if (!el) return;
-    el.addEventListener("input", () => scheduleWsInfCalculate());
-    el.addEventListener("change", () => scheduleWsInfCalculate());
+    el.addEventListener("input", () => { scheduleWsInfCalculate(); wsInfPersistState(); });
+    el.addEventListener("change", () => { scheduleWsInfCalculate(); wsInfPersistState(); });
   });
 }
 
+function applyWsInfModeUi() {
+  wsInfRefreshAllEchoes();
+  wsInfSyncUploadDoneFromState();
+  wsInfSetPickersDisabled(wsInfUseSavedCloudChecked());
+  scheduleWsInfCalculate();
+  wsLcBatchRefreshUi();
+}
+
+function wireWaveSpeedInfModeTabs() {
+  /* InfiniteTalk 已移除，无模型切换 Tab。 */
+}
+
 async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
+  const cb = $("wsInfUseSavedCloud");
+  if (cb && cb.checked) {
+    cb.checked = false;
+    wsInfSetPickersDisabled(false);
+  }
+
   const f = inp.files && inp.files[0];
   if (!f) {
     wsInfUploadGen[slot] = (wsInfUploadGen[slot] || 0) + 1;
@@ -1180,7 +1516,9 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
     wsInfBrowseDoneClear(slot);
     wsInfBrowseBtnSetState(slot, "idle");
     wsInfUploadSlotMarkDone(slot, false);
+    wsInfEchoSet(slot, "");
     scheduleWsInfCalculate();
+    wsLcBatchRefreshUi();
     return;
   }
 
@@ -1195,11 +1533,15 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
       wsInfBrowseBtnSetState(slot, "idle");
       wsInfUploadSlotMarkDone(slot, false);
       scheduleWsInfCalculate();
+      wsLcBatchRefreshUi();
       return;
     }
-    if (dur > WS_INF_MAX_AUDIO_SEC + 0.25) {
+    const maxSec = wsInfGetMaxAudioSec();
+    if (dur > maxSec + 0.25) {
       alert(
-        `音频时长约 ${dur.toFixed(1)} 秒，超过允许的 ${WS_INF_MAX_AUDIO_SEC} 秒（10 分钟）`
+        wsInfIsLongcatMode()
+          ? `音频时长约 ${dur.toFixed(1)} 秒，超过 LongCat 允许的 ${maxSec} 秒`
+          : `音频时长约 ${dur.toFixed(1)} 秒，超过允许的 ${maxSec} 秒（10 分钟）`
       );
       inp.value = "";
       wsInfAudioDurationSec = null;
@@ -1208,6 +1550,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
       wsInfBrowseBtnSetState(slot, "idle");
       wsInfUploadSlotMarkDone(slot, false);
       scheduleWsInfCalculate();
+      wsLcBatchRefreshUi();
       return;
     }
   }
@@ -1217,6 +1560,7 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
   wsInfBrowseDoneClear(slot);
   wsInfBrowseBtnSetState(slot, "uploading");
   wsInfUploadSlotMarkDone(slot, false);
+  wsInfEchoSet(slot, "");
   if (slot === "audio") wsInfAudioDurationSec = null;
   nameEl.textContent = f.name + " · 上传中…";
   nameEl.title = f.name;
@@ -1227,17 +1571,22 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
     const j = await apiForm("/api/wavespeed/media/upload", fd);
     if (myGen !== wsInfUploadGen[slot]) return;
     wsInfRemote[slot] = String((j && j.url) || "").trim();
+    wsInfLastCloudUrl[slot] = wsInfRemote[slot];
     if (slot === "audio") {
       const d = j && j.duration_sec;
       wsInfAudioDurationSec =
         typeof d === "number" && Number.isFinite(d) && d > 0 ? d : null;
+      wsInfLastCloudAudioDurationSec = wsInfAudioDurationSec;
     }
     nameEl.textContent = f.name;
     nameEl.title = f.name;
     wsInfBrowseBtnSetState(slot, "done");
     wsInfBrowseBtnScheduleIdle(slot);
     wsInfUploadSlotMarkDone(slot, true);
+    wsInfRefreshAllEchoes();
+    wsInfPersistState();
     scheduleWsInfCalculate();
+    wsLcBatchRefreshUi();
   } catch (e) {
     if (myGen !== wsInfUploadGen[slot]) return;
     wsInfRemote[slot] = "";
@@ -1248,9 +1597,11 @@ async function wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel) {
     wsInfBrowseDoneClear(slot);
     wsInfBrowseBtnSetState(slot, "idle");
     wsInfUploadSlotMarkDone(slot, false);
+    wsInfEchoSet(slot, "");
     const msg = e && e.message ? e.message : String(e);
     alert(msg);
     scheduleWsInfCalculate();
+    wsLcBatchRefreshUi();
   }
 }
 
@@ -1270,6 +1621,21 @@ function wireWaveSpeedInfPickers() {
       void wsInfOnLocalFileChanged(slot, inp, nameEl, emptyLabel)
     );
   });
+
+  const useCloudCb = $("wsInfUseSavedCloud");
+  if (useCloudCb)
+    useCloudCb.addEventListener("change", () => wsInfOnUseSavedCloudToggle());
+
+  const preSel = $("wsInfPreset");
+  if (preSel) {
+    preSel.addEventListener("change", () => {
+      const id = String(preSel.value || "").trim();
+      if (!id) return;
+      wsInfApplyParamPreset(id);
+      scheduleWsInfCalculate();
+      wsInfPersistState();
+    });
+  }
 
   wireWaveSpeedInfCalculateInputs();
   scheduleWsInfCalculate();
@@ -1313,10 +1679,11 @@ function wsInfIsFailedStatus(st) {
   return s === "failed" || s === "error" || s === "canceled" || s === "cancelled";
 }
 
-async function pollWaveSpeedInfiniteTalkResult(predictionId) {
+async function pollWaveSpeedAvatarResult(predictionId) {
   const enc = encodeURIComponent(predictionId);
+  const pathBase = "/api/wavespeed/longcat/result/";
   for (let i = 0; i < WS_INF_MAX_POLLS; i++) {
-    const j = await api(`/api/wavespeed/infinitetalk/result/${enc}`);
+    const j = await api(pathBase + enc);
     const st = j.status;
     if (wsInfIsSuccessStatus(st)) return j;
     if (wsInfIsFailedStatus(st)) {
@@ -1336,48 +1703,117 @@ function setWsInfSubmitBusy(busy) {
   btn.disabled = !!busy;
 }
 
+/** WaveSpeed 状态行：普通纯文本（清除「渲染中」样式与转圈）。 */
+function setWsInfStatusPlain(text) {
+  const el = $("wsInfStatus");
+  if (!el) return;
+  el.classList.remove("ws-inf-status--rendering");
+  el.textContent = text == null ? "" : String(text);
+}
+
+/** 云端排队/轮询时：左侧转圈 + 文案。 */
+function setWsInfStatusRendering(text) {
+  const el = $("wsInfStatus");
+  if (!el) return;
+  el.classList.add("ws-inf-status--rendering");
+  el.replaceChildren();
+  const spin = document.createElement("span");
+  spin.className = "ws-inf-status-spinner";
+  spin.setAttribute("aria-hidden", "true");
+  const msg = document.createElement("span");
+  msg.className = "ws-inf-status-msg";
+  msg.textContent = text == null ? "" : String(text);
+  el.appendChild(spin);
+  el.appendChild(msg);
+}
+
 function wsInfIsHttpUrl(s) {
   const t = String(s || "").trim().toLowerCase();
   return t.startsWith("https://") || t.startsWith("http://");
 }
 
 async function submitWaveSpeedInfiniteTalkJob() {
-  const statusEl = $("wsInfStatus");
   const vid = $("wsInfResultVideo");
+  const useSaved = wsInfUseSavedCloudChecked();
   const audioInp = $("wsInfAudioFile");
   const imageInp = $("wsInfImageFile");
   const audioFile = audioInp && audioInp.files ? audioInp.files[0] : null;
   const imageFile = imageInp && imageInp.files ? imageInp.files[0] : null;
 
-  if (!audioFile) {
-    alert("请先选择口播音频文件");
-    return;
-  }
-  if (!imageFile) {
-    alert("请先选择参考图文件");
-    return;
-  }
-
-  const audioEff = String(wsInfRemote.audio || "").trim();
-  const imageEff = String(wsInfRemote.image || "").trim();
-  if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
-    alert("音频尚未上传成功或直链无效，请等待上传完成后再提交");
-    return;
-  }
-  if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
-    alert("参考图尚未上传成功或直链无效，请等待上传完成后再提交");
-    return;
-  }
-
-  const maskInp = $("wsInfMaskFile");
-  const maskFile = maskInp && maskInp.files ? maskInp.files[0] : null;
+  let audioEff = "";
+  let imageEff = "";
   let maskEff = "";
-  if (maskFile) {
-    maskEff = String(wsInfRemote.mask || "").trim();
-    if (!maskEff || !wsInfIsHttpUrl(maskEff)) {
-      alert("mask 尚未上传成功或直链无效，请等待上传完成后再提交，或清除 mask 文件");
+  let maskPickFileName = "";
+
+  if (useSaved) {
+    audioEff = String(wsInfLastCloudUrl.audio || "").trim();
+    imageEff = String(wsInfLastCloudUrl.image || "").trim();
+    if (!wsInfIsLongcatMode())
+      maskEff = String(wsInfLastCloudUrl.mask || "").trim();
+    if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
+      alert(
+        "已勾选使用云端路径，但音频直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。",
+      );
       return;
     }
+    if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
+      alert(
+        "已勾选使用云端路径，但参考图直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。",
+      );
+      return;
+    }
+    if (!wsInfIsLongcatMode() && maskEff && !wsInfIsHttpUrl(maskEff)) {
+      alert("已缓存的 mask 直链无效，请重新上传 mask 或清空后重试");
+      return;
+    }
+  } else {
+    if (!audioFile) {
+      alert("请先选择口播音频文件");
+      return;
+    }
+    if (!imageFile) {
+      alert("请先选择参考图文件");
+      return;
+    }
+    audioEff = String(wsInfRemote.audio || "").trim();
+    imageEff = String(wsInfRemote.image || "").trim();
+    if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
+      alert("音频尚未上传成功或直链无效，请等待上传完成后再提交");
+      return;
+    }
+    if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
+      alert("参考图尚未上传成功或直链无效，请等待上传完成后再提交");
+      return;
+    }
+
+    const maskInp = $("wsInfMaskFile");
+    const maskFilePick =
+      !wsInfIsLongcatMode() && maskInp && maskInp.files ? maskInp.files[0] : null;
+    if (maskFilePick) {
+      maskPickFileName = maskFilePick.name || "";
+      maskEff = String(wsInfRemote.mask || "").trim();
+      if (!maskEff || !wsInfIsHttpUrl(maskEff)) {
+        alert(
+          "mask 尚未上传成功或直链无效，请等待上传完成后再提交，或清除 mask 文件",
+        );
+        return;
+      }
+    }
+  }
+
+  const durCheck = useSaved
+    ? wsInfLastCloudAudioDurationSec
+    : wsInfAudioDurationSec;
+  if (
+    wsInfIsLongcatMode() &&
+    durCheck != null &&
+    Number.isFinite(durCheck) &&
+    durCheck > WS_LONGCAT_MAX_AUDIO_SEC + 0.05
+  ) {
+    alert(
+      `LongCat 音频须 ≤ ${WS_LONGCAT_MAX_AUDIO_SEC} 秒，当前校验时长约 ${durCheck.toFixed(1)} 秒`
+    );
+    return;
   }
 
   const seedEl = $("wsInfSeed");
@@ -1398,25 +1834,42 @@ async function submitWaveSpeedInfiniteTalkJob() {
 
   const promptStr = String(($("wsInfPrompt") && $("wsInfPrompt").value) || "").trim();
   const seedDisp = seedRaw === "" ? "-1（随机）" : seedRaw;
-  const maskLine = maskFile ? maskFile.name : "（未使用）";
+  const modelLabel = "LongCat Avatar";
+
+  const shortUrlLine = (u) => {
+    const s = String(u || "");
+    return s.length > 80 ? s.slice(0, 80) + "…" : s;
+  };
+  const audioLine = useSaved
+    ? "（已缓存 WaveSpeed 直链）" + shortUrlLine(audioEff)
+    : audioFile.name;
+  const imageLine = useSaved
+    ? "（已缓存 WaveSpeed 直链）" + shortUrlLine(imageEff)
+    : imageFile.name;
+
+  const maskLine = "—（LongCat 不提供 mask）";
+
   let promptPreview = promptStr || "（空）";
   if (promptPreview.length > 480) promptPreview = promptPreview.slice(0, 480) + "…";
 
-  const confirmMsg = [
-    "确认提交云端渲染？",
+  const confirmParts = [
+    `确认提交云端渲染（${modelLabel}）？`,
     "",
     "【素材】",
-    "音频：" + audioFile.name,
-    "参考图：" + imageFile.name,
+  ];
+  if (useSaved) confirmParts.push("（来源：勾选使用已缓存直链）");
+  confirmParts.push(
+    "音频：" + audioLine,
+    "参考图：" + imageLine,
     "Mask：" + maskLine,
     "",
     "【参数】",
     "分辨率：" + resolution,
     "Seed：" + seedDisp,
     "提示词：" + promptPreview,
-  ].join("\n");
+  );
 
-  if (!confirm(confirmMsg)) return;
+  if (!confirm(confirmParts.join("\n"))) return;
 
   const fd = new FormData();
   fd.append("audio_url", audioEff);
@@ -1427,23 +1880,25 @@ async function submitWaveSpeedInfiniteTalkJob() {
   fd.append("seed", seedRaw === "" ? "-1" : seedRaw);
 
   setWsInfSubmitBusy(true);
-  if (statusEl) {
-    statusEl.textContent =
-      "正在提交 InfiniteTalk（媒体已在选文件时上传为直链，此处不再重复上传）…";
-  }
+  setWsInfStatusPlain(
+    useSaved
+      ? `正在提交 ${modelLabel}（使用已缓存 WaveSpeed 直链，不再上传）…`
+      : `正在提交 ${modelLabel}（媒体已在选文件时上传为直链，此处不再重复上传）…`,
+  );
   if (vid) {
     vid.hidden = true;
     vid.removeAttribute("src");
     if (typeof vid.load === "function") vid.load();
   }
   try {
-    const sub = await apiForm("/api/wavespeed/infinitetalk/submit", fd);
+    const submitPath = "/api/wavespeed/longcat/submit";
+    const sub = await apiForm(submitPath, fd);
     const pid = sub.prediction_id;
     if (!pid) throw new Error("服务端未返回 prediction_id");
-    if (statusEl) {
-      statusEl.textContent = `任务已创建 ${pid}，云端排队/生成中（可按定价等待数秒～数分钟）…`;
-    }
-    const done = await pollWaveSpeedInfiniteTalkResult(String(pid));
+    setWsInfStatusRendering(
+      `任务已创建 ${pid}，云端排队/生成中（可按定价等待数秒～数分钟）…`
+    );
+    const done = await pollWaveSpeedAvatarResult(String(pid));
     const outs = done.outputs || [];
     const outUrl = outs.length ? outs[0] : "";
     if (!outUrl) throw new Error("任务已完成但未返回输出视频 URL");
@@ -1451,10 +1906,12 @@ async function submitWaveSpeedInfiniteTalkJob() {
       vid.hidden = false;
       vid.src = String(outUrl);
     }
-    if (statusEl) statusEl.textContent = "已完成：下方为 WaveSpeed 返回的成片链接预览（外链）";
+    setWsInfStatusPlain(
+      "已完成：下方为 WaveSpeed 返回的成片链接预览（外链）",
+    );
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
-    if (statusEl) statusEl.textContent = "失败：" + msg;
+    setWsInfStatusPlain("失败：" + msg);
     alert(msg);
   } finally {
     setWsInfSubmitBusy(false);
@@ -1465,6 +1922,302 @@ function wireWaveSpeedInfiniteTalkSubmit() {
   const btn = $("btnWsInfSubmit");
   if (!btn) return;
   btn.addEventListener("click", () => void submitWaveSpeedInfiniteTalkJob());
+}
+
+/** LongCat 批量：多 voice 片段 + 模版时间轴垫片（B） */
+let wsLcBatchJobId = "";
+let wsLcBatchPollTimer = null;
+
+function wsLcBatchPersistJobId(jid) {
+  const s = jid == null ? "" : String(jid).trim();
+  try {
+    if (s) localStorage.setItem(CS_WS_LC_BATCH_JOB_ID_KEY, s);
+    else localStorage.removeItem(CS_WS_LC_BATCH_JOB_ID_KEY);
+  } catch (_) {}
+}
+
+function wsLcBatchReadPersistedJobId() {
+  try {
+    return (localStorage.getItem(CS_WS_LC_BATCH_JOB_ID_KEY) || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+/** 刷新后恢复未结束的批量任务轮询（若后端已无该 job 则静默清除存储）。 */
+async function wsLcBatchRestoreJobIfAny() {
+  const saved = wsLcBatchReadPersistedJobId();
+  if (!saved) return;
+  wsLcBatchStopPoll();
+  wsLcBatchJobId = saved;
+  const st = await wsLcBatchPollOnce({ silentFail: true });
+  if (wsLcBatchJobId && (st === "running" || st === "queued")) {
+    wsLcBatchPollTimer = setInterval(
+      () => void wsLcBatchPollOnce(),
+      1300,
+    );
+  }
+}
+
+function wsLcBatchEffectiveImageUrl() {
+  if (wsInfUseSavedCloudChecked())
+    return String(wsInfLastCloudUrl.image || "").trim();
+  // 优先用本次会话上传的直链；若本次未上传（如刷新后从缓存恢复），回退到最近一次云端成功直链
+  const remote = String(wsInfRemote.image || "").trim();
+  return remote || String(wsInfLastCloudUrl.image || "").trim();
+}
+
+function wsLcBatchStopPoll() {
+  if (wsLcBatchPollTimer) {
+    clearInterval(wsLcBatchPollTimer);
+    wsLcBatchPollTimer = null;
+  }
+}
+
+function wsLcBatchSetJobLine(text, loading) {
+  const el = $("wsLcBatchJobLine");
+  const spin = $("wsLcBatchJobSpinner");
+  const tx = $("wsLcBatchJobText");
+  const t = text == null ? "" : String(text);
+  if (tx) tx.textContent = t;
+  else if (el) el.textContent = t;
+  const on = !!loading;
+  if (spin) spin.hidden = !on;
+  if (el) el.setAttribute("aria-busy", on ? "true" : "false");
+}
+
+function wsLcBatchRefreshUi() {
+  const det = $("wsLcBatchDetails");
+  const lc = wsInfIsLongcatMode();
+  if (det) det.classList.toggle("ws-lc-batch--inactive", !lc);
+  const imgOk = /^https?:\/\//i.test(wsLcBatchEffectiveImageUrl());
+  const tplOk = !!(currentPath && String(currentPath).trim());
+  wsLcBatchEnsureDefaultOutDirRel();
+  const start = $("btnWsLcBatchStart");
+  if (start) start.disabled = !lc || !imgOk || !tplOk;
+  const stitch = $("btnWsLcBatchStitch");
+  if (stitch) {
+    const dirInp = $("wsLcBatchOutDir");
+    const dirV = dirInp && dirInp.value ? String(dirInp.value).trim() : "";
+    stitch.disabled = !tplOk || !dirV;
+  }
+}
+
+/** 与后端 build_voice_segments_plan 一致：stem = 模版文件名（无后缀），默认批量目录。 */
+function wsLcBatchEnsureDefaultOutDirRel() {
+  const od = $("wsLcBatchOutDir");
+  if (!od || String(od.value || "").trim()) return;
+  const p = String(currentPath || "").trim();
+  if (!p) return;
+  const base = p.split("/").pop() || "";
+  const stem = base.replace(/\.(json5|json)$/i, "") || base;
+  if (!stem) return;
+  od.value = "material/longcat_batch/" + stem;
+}
+
+async function wsLcBatchFetchPlan() {
+  if (!currentPath) {
+    alert("请先加载模版");
+    return;
+  }
+  const pre = $("wsLcBatchPlanPre");
+  try {
+    const q = encodeURIComponent(currentPath);
+    const plan = await api(
+      "/api/wavespeed/longcat/batch/plan?template_path=" + q,
+    );
+    if (pre) {
+      pre.hidden = false;
+      pre.textContent = JSON.stringify(plan, null, 2);
+    }
+    const od = $("wsLcBatchOutDir");
+    if (od && plan && plan.stem && !String(od.value || "").trim())
+      od.value = "material/longcat_batch/" + plan.stem;
+    if (plan.errors && plan.errors.length)
+      alert("计划含错误：\n" + plan.errors.join("\n"));
+    wsLcBatchRefreshUi();
+  } catch (e) {
+    if (pre) {
+      pre.hidden = false;
+      pre.textContent = String(e.message || e);
+    }
+    alert(e.message || e);
+  }
+}
+
+async function wsLcBatchPollOnce(opts = {}) {
+  const silentFail = !!opts.silentFail;
+  if (!wsLcBatchJobId) return null;
+  try {
+    const q = encodeURIComponent(wsLcBatchJobId);
+    const st = await api("/api/wavespeed/longcat/batch/status?job_id=" + q);
+    const stat = String(st.status || "");
+    const done = Number(st.segments_done || 0);
+    const total = Number(st.segments_total || 0);
+    const cur = st.current ? String(st.current) : "";
+    if (stat === "running" || stat === "queued") {
+      wsLcBatchSetJobLine(
+        "进行中 " + done + "/" + total + (cur ? " · 当前 " + cur : ""),
+        true,
+      );
+      return stat === "queued" ? "queued" : "running";
+    }
+    if (stat === "done") {
+      wsLcBatchStopPoll();
+      wsLcBatchPersistJobId("");
+      wsLcBatchJobId = "";
+      const out = st.out_dir_rel ? String(st.out_dir_rel) : "";
+      wsLcBatchSetJobLine(
+        "已完成 · 输出 " + (out || "（见 manifest.json）"),
+        false,
+      );
+      const od = $("wsLcBatchOutDir");
+      if (od && out && !String(od.value || "").trim()) od.value = out;
+      wsLcBatchRefreshUi();
+      return "done";
+    }
+    if (stat === "failed") {
+      wsLcBatchStopPoll();
+      wsLcBatchPersistJobId("");
+      wsLcBatchJobId = "";
+      const err = st.error ? String(st.error) : "失败";
+      wsLcBatchSetJobLine("失败：" + err, false);
+      if (!silentFail) alert(err);
+      return "failed";
+    }
+    return null;
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (/未知\s*job|未知\s*job_id/i.test(msg)) {
+      wsLcBatchStopPoll();
+      wsLcBatchPersistJobId("");
+      wsLcBatchJobId = "";
+      wsLcBatchSetJobLine("", false);
+      return "gone";
+    }
+    wsLcBatchSetJobLine("状态轮询失败：" + msg, false);
+    return "error";
+  }
+}
+
+async function wsLcBatchStart() {
+  const img = wsLcBatchEffectiveImageUrl();
+  if (!/^https?:\/\//i.test(img)) {
+    alert("请先在上方上传参考图，或使用云端直链");
+    return;
+  }
+  if (!currentPath) {
+    alert("请先加载模版");
+    return;
+  }
+  const resEl = $("wsInfResolution");
+  const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
+  const ta = $("wsInfPrompt");
+  const prompt = ta ? String(ta.value || "") : "";
+  const sd = $("wsInfSeed");
+  const seedRaw = sd && sd.value !== "" ? String(sd.value).trim() : "-1";
+  let seedNum = -1;
+  if (seedRaw !== "") {
+    const sn = Number(seedRaw);
+    if (Number.isInteger(sn) && sn >= -1 && sn <= 2147483647) seedNum = sn;
+  }
+  const odInp = $("wsLcBatchOutDir");
+  const outExtra = odInp && odInp.value ? String(odInp.value).trim() : "";
+  if (
+    !confirm(
+      [
+        "确认开始 LongCat 批量渲染？",
+        "模版：" + currentPath,
+        "参考图直链：" + img.slice(0, 72) + (img.length > 72 ? "…" : ""),
+        "分辨率：" + resolution,
+        "将按 voice 片段依次提交（耗时较长）",
+      ].join("\n"),
+    )
+  )
+    return;
+
+  wsLcBatchStopPoll();
+  wsLcBatchJobId = "";
+  wsLcBatchPersistJobId("");
+  try {
+    const body = {
+      template_path: currentPath,
+      image_url: img,
+      resolution,
+      prompt,
+      seed: seedNum,
+    };
+    if (outExtra) body.out_dir_rel = outExtra;
+    const j = await api("/api/wavespeed/longcat/batch/start", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    wsLcBatchJobId = j.job_id ? String(j.job_id) : "";
+    if (!wsLcBatchJobId) throw new Error("未返回 job_id");
+    wsLcBatchPersistJobId(wsLcBatchJobId);
+    wsLcBatchSetJobLine("已启动…", true);
+    wsLcBatchPollTimer = setInterval(() => void wsLcBatchPollOnce(), 1300);
+    void wsLcBatchPollOnce();
+  } catch (e) {
+    alert(e.message || e);
+    wsLcBatchSetJobLine("", false);
+    wsLcBatchPersistJobId("");
+  }
+}
+
+async function wsLcBatchStitch() {
+  if (!currentPath) {
+    alert("请先加载模版");
+    return;
+  }
+  const odInp = $("wsLcBatchOutDir");
+  const dirRel = odInp ? String(odInp.value || "").trim() : "";
+  if (!dirRel) {
+    alert("请填写输出目录");
+    return;
+  }
+  if (
+    !confirm(
+      "将目录内各段 mp4 与垫片拼接为 longcat_stitched.mp4？\n" + dirRel,
+    )
+  )
+    return;
+    try {
+      wsLcBatchSetJobLine("拼接中…", true);
+      const j = await api("/api/wavespeed/longcat/batch/stitch", {
+        method: "POST",
+        body: JSON.stringify({
+          template_path: currentPath,
+          dir_rel: dirRel,
+        }),
+      });
+    wsLcBatchSetJobLine(
+      "拼接完成：" +
+        (j.stitched_rel || "") +
+        (j.duration_sec != null
+          ? " · 时长 " + Number(j.duration_sec).toFixed(2) + "s"
+          : ""),
+      false,
+    );
+    alert("已写入：\n" + (j.stitched_rel || ""));
+  } catch (e) {
+    wsLcBatchSetJobLine("拼接失败：" + (e.message || e), false);
+    alert(e.message || e);
+  }
+}
+
+function wireWaveSpeedLongcatBatch() {
+  const bp = $("btnWsLcBatchPlan");
+  if (bp) bp.addEventListener("click", () => void wsLcBatchFetchPlan());
+  const bs = $("btnWsLcBatchStart");
+  if (bs) bs.addEventListener("click", () => void wsLcBatchStart());
+  const bx = $("btnWsLcBatchStitch");
+  if (bx) bx.addEventListener("click", () => void wsLcBatchStitch());
+  const od = $("wsLcBatchOutDir");
+  if (od) {
+    od.addEventListener("input", () => wsLcBatchRefreshUi());
+    od.addEventListener("change", () => wsLcBatchRefreshUi());
+  }
 }
 
 function uiDetailsStorageKey(detailsId) {
@@ -1528,7 +2281,6 @@ function wireStaticDetailsOpenPersistence() {
     "hookMgrMediaModPath",
     "hookMgrMediaModTiming",
     "hookMgrMediaModSize",
-    "infInfiniteTalkAdvDetails",
     "hwDlgExtra",
   ];
   ids.forEach((id) => {
@@ -1571,27 +2323,12 @@ function applyConfigStudioButtonIcons() {
   );
   setButtonIconContent($("wsInfAudioBrowse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("wsInfImageBrowse"), UI_ICONS.folder, "浏览…");
-  setButtonIconContent($("wsInfMaskBrowse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("btnWsInfSubmit"), UI_ICONS.cloudRender, "提交云端渲染");
   setButtonIconContent(
     $("btnStripContinueRenderFull"),
     UI_ICONS.layers,
     "全镜拼接成片"
   );
-  setButtonIconContent($("infAudioBrowse"), UI_ICONS.folder, "浏览…");
-  setButtonIconContent($("infFaceBrowse"), UI_ICONS.folder, "浏览…");
-  setButtonIconContent($("btnInfiniteTalkUploadOnly"), UI_ICONS.upload, "上传到 ECS");
-  setButtonIconContent($("btnInfiniteTalkDeleteUpload"), UI_ICONS.trash, "删除已上传素材");
-  setButtonIconContent($("btnInfiniteTalkRun"), UI_ICONS.play, "开始渲染（InfiniteTalk）");
-  setButtonIconContent($("btnInfiniteTalkDownload"), UI_ICONS.load, "下载 InfiniteTalk 成片");
-  const ecsToggle = $("btnInfiniteTalkEcsToggle");
-  if (ecsToggle) {
-    const isConnected = !!infEcsConnected;
-    setButtonIconContent(ecsToggle, isConnected ? UI_ICONS.x : UI_ICONS.cog, isConnected ? "退出 ECS" : "登录 ECS");
-    ecsToggle.classList.toggle("btn-danger", isConnected);
-  }
-  setButtonIconContent($("btnInfiniteTalkEcsPowerRefresh"), UI_ICONS.refresh, "刷新状态");
-  setButtonIconContent($("btnInfiniteTalkEcsPowerToggle"), UI_ICONS.play, "ECS 开机");
   setButtonIconContent($("hwf_media_browse"), UI_ICONS.folder, "浏览…");
   setButtonIconContent($("hwf_material_base_browse"), UI_ICONS.folder, "目录…");
   setButtonIconContent($("hwGroupAdd"), UI_ICONS.plusCircle, "+ 添加素材格");
@@ -1687,11 +2424,11 @@ function updateRenderSceneHint() {
     ? `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜试跑（模版中已有 render_continue），渲染前会按当前镜同步。`
     : `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜模式（模版无 render_continue），换镜不改变成片范围。`;
   if (btn) {
-    setButtonIconContent(
-      btn,
-      UI_ICONS.play,
-      `渲染第${n}镜（全流程）`
-    );
+    const toggleOn = isSoloSceneRenderEnabled();
+    const btnLabel = toggleOn
+      ? `渲染第${n}镜`
+      : "渲染全部分镜（全流程）";
+    setButtonIconContent(btn, UI_ICONS.play, btnLabel);
     btn.title = solo
       ? "先静默保存并同步 render_continue（仅当前镜参与管线），再跑全流程；第 " +
         n +
@@ -1817,10 +2554,13 @@ function syncBackgroundColorOnlyRowState() {
   const base = $("backgroundMediaBase");
   const med = $("backgroundMedia");
   const spd = $("backgroundMediaPlaybackSpeed");
+  const fitM = $("backgroundFitMode");
+  const ox = $("backgroundCropOffsetX");
+  const oy = $("backgroundCropOffsetY");
   const bb = $("btnBackgroundMediaBaseBrowse");
   const bm = $("btnBrowseBackgroundMedia");
   const dis = !!(cb && cb.checked);
-  [base, med, spd].forEach((el) => {
+  [base, med, spd, fitM, ox, oy].forEach((el) => {
     if (el) el.disabled = dis;
   });
   [bb, bm].forEach((b) => {
@@ -1888,6 +2628,39 @@ function fillBackgroundFormFromCfg() {
       }
     }
   }
+  const fitM = $("backgroundFitMode");
+  const oxEl = $("backgroundCropOffsetX");
+  const oyEl = $("backgroundCropOffsetY");
+  if (fitM) {
+    let m =
+      bg.fit_mode != null && String(bg.fit_mode).trim() !== ""
+        ? String(bg.fit_mode).trim().toLowerCase()
+        : "cover";
+    if (m === "letterbox" || m === "fit" || m === "inside") m = "contain";
+    if (m === "fill" || m === "force_fill" || m === "full") m = "stretch";
+    if (m !== "contain" && m !== "stretch") m = "cover";
+    fitM.value = m;
+  }
+  if (oxEl) {
+    const v = bg.crop_offset_x;
+    if (v != null && String(v).trim() !== "") {
+      const n = parseFloat(v);
+      oxEl.value =
+        !Number.isNaN(n) && Number.isFinite(n) ? String(n) : "";
+    } else {
+      oxEl.value = "";
+    }
+  }
+  if (oyEl) {
+    const v = bg.crop_offset_y;
+    if (v != null && String(v).trim() !== "") {
+      const n = parseFloat(v);
+      oyEl.value =
+        !Number.isNaN(n) && Number.isFinite(n) ? String(n) : "";
+    } else {
+      oyEl.value = "";
+    }
+  }
   const bgMediaRow = $("backgroundMediaPathRow");
   if (bgMediaRow) {
     pathRowSetExplicitOff(
@@ -1920,6 +2693,9 @@ function collectBackgroundIntoCfg() {
     delete bg.image_path;
     delete bg.media_playback_speed;
     delete bg.playback_speed;
+    delete bg.fit_mode;
+    delete bg.crop_offset_x;
+    delete bg.crop_offset_y;
   } else {
     const bgRow = $("backgroundMediaPathRow");
     if (bgRow && pathRowIsExplicitOff(bgRow)) {
@@ -1928,6 +2704,9 @@ function collectBackgroundIntoCfg() {
       delete bg.image_path;
       delete bg.media_playback_speed;
       delete bg.playback_speed;
+      delete bg.fit_mode;
+      delete bg.crop_offset_x;
+      delete bg.crop_offset_y;
     } else {
     const rel = media && media.value != null ? String(media.value).trim() : "";
     const joined = materialJoin(getBackgroundMediaBaseFromUi(), rel);
@@ -1948,12 +2727,37 @@ function collectBackgroundIntoCfg() {
         delete bg.media_playback_speed;
         delete bg.playback_speed;
       }
+      const fitM = $("backgroundFitMode");
+      const oxEl = $("backgroundCropOffsetX");
+      const oyEl = $("backgroundCropOffsetY");
+      let mode =
+        fitM && fitM.value != null ? String(fitM.value).trim() : "cover";
+      if (mode !== "contain" && mode !== "stretch") mode = "cover";
+      if (mode !== "cover") bg.fit_mode = mode;
+      else delete bg.fit_mode;
+      const oxRaw =
+        oxEl && oxEl.value != null && String(oxEl.value).trim() !== ""
+          ? parseFloat(String(oxEl.value).trim())
+          : 0;
+      const oyRaw =
+        oyEl && oyEl.value != null && String(oyEl.value).trim() !== ""
+          ? parseFloat(String(oyEl.value).trim())
+          : 0;
+      const oxn = Number.isFinite(oxRaw) ? oxRaw : 0;
+      const oyn = Number.isFinite(oyRaw) ? oyRaw : 0;
+      if (oxn !== 0) bg.crop_offset_x = oxn;
+      else delete bg.crop_offset_x;
+      if (oyn !== 0) bg.crop_offset_y = oyn;
+      else delete bg.crop_offset_y;
     } else {
       delete bg.media;
       delete bg.image;
       delete bg.image_path;
       delete bg.media_playback_speed;
       delete bg.playback_speed;
+      delete bg.fit_mode;
+      delete bg.crop_offset_x;
+      delete bg.crop_offset_y;
     }
     }
   }
@@ -2333,36 +3137,7 @@ function syncInfiniteTalkDownloadUi() {
 }
 
 function syncInfiniteTalkRunEnabled() {
-  const row = $("renderStatusRow");
-  const busy = !!(row && row.classList.contains("is-busy"));
-  const runBtn = $("btnInfiniteTalkRun");
-  if (runBtn) {
-    const activated = infInfiniteTalkFlowActivated();
-    runBtn.disabled = !!busy || !activated;
-    runBtn.classList.toggle("inf-act--inactive", !busy && !activated);
-    runBtn.classList.remove("inf-run--blocked");
-    runBtn.removeAttribute("title");
-  }
-  const uploadBtn = $("btnInfiniteTalkUploadOnly");
-  if (uploadBtn) {
-    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
-    const powerReady = st === "Running";
-    uploadBtn.disabled = busy || infUploadBusy || infDeleteBusy || !infEcsConnected || !powerReady;
-  }
-  const deleteBtn = $("btnInfiniteTalkDeleteUpload");
-  if (deleteBtn) {
-    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
-    const powerReady = st === "Running";
-    deleteBtn.disabled = busy || infUploadBusy || infDeleteBusy || !infEcsConnected || !powerReady;
-  }
-  const useRemoteBtn = $("btnInfUseRemoteUpload");
-  if (useRemoteBtn) {
-    const st = _normalizeEcsPowerStatusText(infEcsPowerStatus);
-    const powerReady = st === "Running";
-    const typedUploadId = String($("infRemoteUploadId")?.value || "").trim();
-    useRemoteBtn.disabled = busy || !infEcsConnected || !powerReady || !typedUploadId;
-  }
-  syncInfiniteTalkDownloadUi();
+  /* ECS InfiniteTalk 面板已自界面移除；保留空函数以兼容既有调用。 */
 }
 
 /**
@@ -2409,7 +3184,7 @@ function syncRenderCancelVisibility() {
 }
 
 function setRenderUiBusy(busy) {
-  const ids = ["btnRenderTemplate", "btnStripContinueRenderFull", "btnInfiniteTalkRun"];
+  const ids = ["btnRenderTemplate", "btnStripContinueRenderFull"];
   for (const id of ids) {
     const b = $(id);
     if (b) b.disabled = !!busy;
@@ -3941,8 +4716,11 @@ function formatFastApiDetail(detail) {
 
 async function api(path, opt = {}) {
   const r = await fetchWithRetry(path, {
-    headers: { "Content-Type": "application/json", ...opt.headers },
     ...opt,
+    headers: {
+      "Content-Type": "application/json",
+      ...(opt.headers && typeof opt.headers === "object" ? opt.headers : {}),
+    },
   });
   if (!r.ok) {
     const t = await r.text();
@@ -3956,6 +4734,11 @@ async function api(path, opt = {}) {
           else if (typeof o.message === "string" && o.message.trim()) msg = o.message.trim();
         }
       } catch (_) {}
+    }
+    if (r.status === 405 && String(path || "").startsWith("/api/")) {
+      msg =
+        (msg || r.statusText || "Method Not Allowed").trim() +
+        "\n\n提示：请重启 Web Studio 后端进程（python3 gui/web-studio/server.py）。未加载新路由时，POST /api/… 可能被静态资源处理并返回 405。";
     }
     throw new Error(msg || r.statusText);
   }
@@ -4263,6 +5046,8 @@ function clearHooksDefaultsNarrationPipFields() {
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
   const m = $("hooksDefaultsNarrationPipMarginPx");
+  const mtop = $("hooksDefaultsNarrationPipMarginTopPx");
+  const mleft = $("hooksDefaultsNarrationPipMarginLeftPx");
   const iscale = $("hooksDefaultsNarrationPipInnerScale");
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
@@ -4270,6 +5055,8 @@ function clearHooksDefaultsNarrationPipFields() {
   if (sr) sr.value = "";
   if (pos) pos.value = "";
   if (m) m.value = "";
+  if (mtop) mtop.value = "";
+  if (mleft) mleft.value = "";
   if (iscale) iscale.value = "";
   if (ox) ox.value = "";
   if (oy) oy.value = "";
@@ -4285,6 +5072,8 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
   const m = $("hooksDefaultsNarrationPipMarginPx");
+  const mtop = $("hooksDefaultsNarrationPipMarginTopPx");
+  const mleft = $("hooksDefaultsNarrationPipMarginLeftPx");
   const iscale = $("hooksDefaultsNarrationPipInnerScale");
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
@@ -4295,6 +5084,10 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
     pos.value = String(np.position).trim().toLowerCase();
   if (m && np.margin_px != null && !Number.isNaN(Number(np.margin_px)))
     m.value = String(np.margin_px);
+  if (mtop && np.margin_top_px != null && !Number.isNaN(Number(np.margin_top_px)))
+    mtop.value = String(np.margin_top_px);
+  if (mleft && np.margin_left_px != null && !Number.isNaN(Number(np.margin_left_px)))
+    mleft.value = String(np.margin_left_px);
   if (iscale && np.inner_scale != null && !Number.isNaN(Number(np.inner_scale)))
     iscale.value = String(np.inner_scale);
   if (ox && np.inner_offset_x != null && !Number.isNaN(Number(np.inner_offset_x)))
@@ -4309,6 +5102,8 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   const posEl = $("hooksDefaultsNarrationPipPosition");
   const pos = posEl && posEl.value ? String(posEl.value).trim() : "";
   const m = ($("hooksDefaultsNarrationPipMarginPx") && String($("hooksDefaultsNarrationPipMarginPx").value || "")).trim();
+  const mtop = ($("hooksDefaultsNarrationPipMarginTopPx") && String($("hooksDefaultsNarrationPipMarginTopPx").value || "")).trim();
+  const mleft = ($("hooksDefaultsNarrationPipMarginLeftPx") && String($("hooksDefaultsNarrationPipMarginLeftPx").value || "")).trim();
   const iscale = ($("hooksDefaultsNarrationPipInnerScale") && String($("hooksDefaultsNarrationPipInnerScale").value || "")).trim();
   const ox = ($("hooksDefaultsNarrationPipOffsetX") && String($("hooksDefaultsNarrationPipOffsetX").value || "")).trim();
   const oy = ($("hooksDefaultsNarrationPipOffsetY") && String($("hooksDefaultsNarrationPipOffsetY").value || "")).trim();
@@ -4323,6 +5118,14 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   if (m !== "") {
     const n = parseInt(m, 10);
     if (!Number.isNaN(n)) pip.margin_px = n;
+  }
+  if (mtop !== "") {
+    const n = parseInt(mtop, 10);
+    if (!Number.isNaN(n)) pip.margin_top_px = n;
+  }
+  if (mleft !== "") {
+    const n = parseInt(mleft, 10);
+    if (!Number.isNaN(n)) pip.margin_left_px = n;
   }
   if (iscale !== "") {
     const n = parseFloat(iscale);
@@ -4345,6 +5148,8 @@ const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
   "NarrationPipSizeRatio",
   "NarrationPipPosition",
   "NarrationPipMarginPx",
+  "NarrationPipMarginTopPx",
+  "NarrationPipMarginLeftPx",
   "NarrationPipInnerScale",
   "NarrationPipOffsetX",
   "NarrationPipOffsetY",
@@ -4366,6 +5171,8 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
   const sr = $(`${prefix}NarrationPipSizeRatio`);
   const posEl = $(`${prefix}NarrationPipPosition`);
   const mpx = $(`${prefix}NarrationPipMarginPx`);
+  const mtop = $(`${prefix}NarrationPipMarginTopPx`);
+  const mleft = $(`${prefix}NarrationPipMarginLeftPx`);
   const iscale = $(`${prefix}NarrationPipInnerScale`);
   const ox = $(`${prefix}NarrationPipOffsetX`);
   const oy = $(`${prefix}NarrationPipOffsetY`);
@@ -4385,6 +5192,10 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
     posEl.value = String(posRaw).trim().toLowerCase();
   if (mpx && np.margin_px != null && !Number.isNaN(Number(np.margin_px)))
     mpx.value = String(np.margin_px);
+  if (mtop && np.margin_top_px != null && !Number.isNaN(Number(np.margin_top_px)))
+    mtop.value = String(np.margin_top_px);
+  if (mleft && np.margin_left_px != null && !Number.isNaN(Number(np.margin_left_px)))
+    mleft.value = String(np.margin_left_px);
   if (iscale && np.inner_scale != null && !Number.isNaN(Number(np.inner_scale)))
     iscale.value = String(np.inner_scale);
   if (ox && np.inner_offset_x != null && !Number.isNaN(Number(np.inner_offset_x)))
@@ -4437,6 +5248,14 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     $(`${prefix}NarrationPipMarginPx`) &&
     String($(`${prefix}NarrationPipMarginPx`).value || "")
   ).trim();
+  const mtop = (
+    $(`${prefix}NarrationPipMarginTopPx`) &&
+    String($(`${prefix}NarrationPipMarginTopPx`).value || "")
+  ).trim();
+  const mleft = (
+    $(`${prefix}NarrationPipMarginLeftPx`) &&
+    String($(`${prefix}NarrationPipMarginLeftPx`).value || "")
+  ).trim();
   const iscale = (
     $(`${prefix}NarrationPipInnerScale`) &&
     String($(`${prefix}NarrationPipInnerScale`).value || "")
@@ -4467,6 +5286,14 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
   if (m !== "") {
     const n = parseInt(m, 10);
     if (!Number.isNaN(n)) pip.margin_px = n;
+  }
+  if (mtop !== "") {
+    const n = parseInt(mtop, 10);
+    if (!Number.isNaN(n)) pip.margin_top_px = n;
+  }
+  if (mleft !== "") {
+    const n = parseInt(mleft, 10);
+    if (!Number.isNaN(n)) pip.margin_left_px = n;
   }
   if (iscale !== "") {
     const n = parseFloat(iscale);
@@ -10716,7 +11543,7 @@ function minimaxKeywordStemFromPrompt(prompt, maxChars = 10) {
   return cleaned || "asset";
 }
 
-function buildSceneMinimaxGenPanel(sc, sceneIdx) {
+function buildSceneWavespeedGptImage2EditPanel(sc, sceneIdx) {
   const MMV_INVALID = "scene-minimax-fld--invalid";
   const det = document.createElement("details");
   det.className = "scene-minimax-gen";
@@ -10724,16 +11551,17 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     det,
     currentPath,
     sceneIdx,
-    "minimax_aigen",
+    "wavespeed_gptimg2_edit",
     false
   );
   const sum = document.createElement("summary");
-  sum.textContent = "AI 配图 / 配视频（MiniMax 文生图 · 图生图 · 文生视频）";
+  sum.textContent =
+    "WaveSpeed GPT Image 2 编辑（参考图 + 指令，与口播共用 WaveSpeed Key）";
   det.appendChild(sum);
   const hint = document.createElement("p");
   hint.className = "hint scene-minimax-gen-hint";
   hint.innerHTML =
-    "保存文件名：<strong>在文生图 / 图生图 / 文生视频各自的 prompt 前最多 10 个字/字符范围内随机取一段</strong>（每次可能不同；特殊符号会规整为下划线）。成片保存到 <code>material/&lt;模版名&gt;/scene_<em>n</em>/</code>。图生图须<strong>本地上传参考图</strong>，请求带 <code>subject_reference</code>。API Key 从 <code>account/minimax.env</code> 的 <code>MINIMAX_API_KEY</code> 读取。视频生成较慢，请耐心等待。";
+    "对应 <a href=\"https://wavespeed.ai/zh-CN/models/openai/gpt-image-2/edit\" target=\"_blank\" rel=\"noopener\">OpenAI GPT Image 2 Edit</a>：上传<strong>一张或多张</strong>参考图，用自然语言描述如何修改；本站先将图上传至 WaveSpeed 换直链再提交。成片保存到 <code>material/&lt;模版名&gt;/scene_<em>n</em>/</code>。保存名：可填下方关键词，否则从 prompt 前最多 10 字随机截取。<code>WAVESPEED_API_KEY</code> 与右侧「WaveSpeed 声音合成视频口播」相同（<code>account/wavespeed.env</code>）。";
   det.appendChild(hint);
   const hintErr = document.createElement("span");
   hintErr.className = "scene-minimax-gen-hint-err";
@@ -10753,54 +11581,21 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     return s;
   };
 
-  const fsImg = document.createElement("fieldset");
-  fsImg.className = "hw-fs scene-minimax-fs scene-minimax-fs--image";
-  const legImg = document.createElement("legend");
-  legImg.textContent = "文生图 / 图生图";
-  fsImg.appendChild(legImg);
+  const fs = document.createElement("fieldset");
+  fs.className = "hw-fs scene-minimax-fs";
+  const leg = document.createElement("legend");
+  leg.textContent = "GPT Image 2 编辑";
+  fs.appendChild(leg);
 
-  const rowModel = document.createElement("div");
-  rowModel.className = "scene-minimax-ctrl-row";
-  const labM = document.createElement("label");
-  labM.className = "scene-minimax-fld";
-  labM.innerHTML = "<span class=\"hw-lbl\">model</span>";
-  const selImgModel = mkSelect("mmx-img-model", [
-    ["image-01", "image-01"],
-    ["image-01-live", "image-01-live"],
-  ]);
-  labM.appendChild(selImgModel);
-  rowModel.appendChild(labM);
-  fsImg.appendChild(rowModel);
-
-  const labPrompt = document.createElement("label");
-  labPrompt.className = "scene-minimax-fld scene-minimax-fld--block";
-  labPrompt.innerHTML = "<span class=\"hw-lbl\">prompt（≤1500 字）</span>";
-  const taImg = document.createElement("textarea");
-  taImg.className = "mmx-img-prompt scene-minimax-prompt";
-  taImg.rows = 3;
-  taImg.placeholder = "画面描述…";
-  labPrompt.appendChild(taImg);
-  fsImg.appendChild(labPrompt);
-
-  const pI2iHint = document.createElement("p");
-  pI2iHint.className = "hint scene-minimax-i2i-hint";
-  pI2iHint.innerHTML =
-    "<strong>图生图（可选）</strong>：上传参考图后，请求将附带 <code>subject_reference</code>（<code>type: character</code>，本地文件转为 Data URL）。要求 JPG/PNG，&lt;10MB；单人正面参考效果更佳。";
-  fsImg.appendChild(pI2iHint);
-
-  const labI2i = document.createElement("div");
-  labI2i.className =
+  const labFiles = document.createElement("div");
+  labFiles.className =
     "scene-minimax-fld scene-minimax-fld--block scene-minimax-i2i-wrap";
-  const stackI2i = document.createElement("div");
-  stackI2i.className = "scene-minimax-i2i-stack";
-
   const rowFile = document.createElement("div");
   rowFile.className = "row inf-upload-row scene-minimax-i2i-line";
   const labRefFile = document.createElement("label");
   labRefFile.className =
     "grow inf-upload-field scene-minimax-fld scene-minimax-fld--block scene-minimax-i2i-fld";
-  labRefFile.innerHTML =
-    "<span class=\"hw-lbl\">参考图文件（可选）</span>";
+  labRefFile.innerHTML = "<span class=\"hw-lbl\">参考图（必选，可多选）</span>";
   const refPick = document.createElement("div");
   refPick.className = "inf-upload-picker";
   const refBrowse = document.createElement("button");
@@ -10812,55 +11607,28 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   refName.textContent = "未选择任何文件";
   const refFileInput = document.createElement("input");
   refFileInput.type = "file";
-  refFileInput.className = "hw-media-file-input";
+  refFileInput.multiple = true;
+  refFileInput.className = "hw-media-file-input ws-gptimg2-refs";
   refFileInput.accept =
-    "image/jpeg,image/png,.jpg,.jpeg,.png,image/jpg";
+    "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp";
   refFileInput.tabIndex = -1;
   const refClear = document.createElement("button");
   refClear.type = "button";
   refClear.className = "btn-mini btn-path-row-clear";
   refClear.textContent = "清除";
   refClear.title = "清空已选参考图";
-  const refPreview = document.createElement("img");
-  refPreview.className = "scene-minimax-i2i-preview";
-  refPreview.alt = "";
-  refPreview.hidden = true;
-  const revokePreviewObject = () => {
-    const prev = refPreview.dataset.objectUrl;
-    if (prev) {
-      try {
-        URL.revokeObjectURL(prev);
-      } catch (_) {
-        /* ignore */
-      }
-      delete refPreview.dataset.objectUrl;
-    }
-  };
   refBrowse.addEventListener("click", () => refFileInput.click());
   refFileInput.addEventListener("change", () => {
-    revokePreviewObject();
-    const f = refFileInput.files && refFileInput.files[0];
-    refName.textContent = f ? f.name : "未选择任何文件";
-    labI2i.classList.remove(MMV_INVALID);
-    labI2i.removeAttribute("title");
-    if (f && /^image\/(jpeg|png|jpg)$/i.test(f.type)) {
-      const u = URL.createObjectURL(f);
-      refPreview.dataset.objectUrl = u;
-      refPreview.src = u;
-      refPreview.hidden = false;
-    } else {
-      refPreview.hidden = true;
-      refPreview.removeAttribute("src");
-    }
+    const n = refFileInput.files ? refFileInput.files.length : 0;
+    refName.textContent = n ? `已选 ${n} 个文件` : "未选择任何文件";
+    labFiles.classList.remove(MMV_INVALID);
+    labFiles.removeAttribute("title");
   });
   refClear.addEventListener("click", () => {
     refFileInput.value = "";
     refName.textContent = "未选择任何文件";
-    revokePreviewObject();
-    refPreview.hidden = true;
-    refPreview.removeAttribute("src");
-    labI2i.classList.remove(MMV_INVALID);
-    labI2i.removeAttribute("title");
+    labFiles.classList.remove(MMV_INVALID);
+    labFiles.removeAttribute("title");
   });
   refPick.appendChild(refBrowse);
   refPick.appendChild(refName);
@@ -10868,156 +11636,107 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   refPick.appendChild(refClear);
   labRefFile.appendChild(refPick);
   rowFile.appendChild(labRefFile);
-  stackI2i.appendChild(rowFile);
-  labI2i.appendChild(stackI2i);
-  labI2i.appendChild(refPreview);
-  fsImg.appendChild(labI2i);
+  labFiles.appendChild(rowFile);
+  fs.appendChild(labFiles);
 
-  const rowAsp1 = document.createElement("div");
-  rowAsp1.className =
-    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params3";
-  const labAsp = document.createElement("label");
-  labAsp.className = "scene-minimax-fld";
-  labAsp.innerHTML = "<span class=\"hw-lbl\">aspect_ratio</span>";
-  const selAsp = mkSelect("mmx-img-aspect", [
-    ["", "（默认 1:1）"],
+  const labPrompt = document.createElement("label");
+  labPrompt.className = "scene-minimax-fld scene-minimax-fld--block";
+  labPrompt.innerHTML =
+    "<span class=\"hw-lbl\">prompt · 编辑指令</span>";
+  const taPrompt = document.createElement("textarea");
+  taPrompt.className = "scene-minimax-prompt ws-gptimg2-prompt";
+  taPrompt.rows = 4;
+  taPrompt.placeholder =
+    "用自然语言说明要如何修改参考图（背景、光影、风格、构图等）…";
+  labPrompt.appendChild(taPrompt);
+  fs.appendChild(labPrompt);
+
+  const labKw = document.createElement("label");
+  labKw.className = "scene-minimax-fld scene-minimax-fld--block";
+  labKw.innerHTML =
+    "<span class=\"hw-lbl\">保存文件名关键词（可选）</span>";
+  const inpKw = document.createElement("input");
+  inpKw.type = "text";
+  inpKw.className = "ws-gptimg2-keyword";
+  inpKw.spellcheck = false;
+  inpKw.autocomplete = "off";
+  inpKw.placeholder = "留空则从 prompt 随机截取";
+  labKw.appendChild(inpKw);
+  fs.appendChild(labKw);
+
+  const row1 = document.createElement("div");
+  row1.className = "scene-minimax-ctrl-row scene-minimax-ctrl-row--wrap";
+  const labAr = document.createElement("label");
+  labAr.className = "scene-minimax-fld";
+  labAr.innerHTML = "<span class=\"hw-lbl\">aspect_ratio</span>";
+  const selAr = mkSelect("ws-gptimg2-aspect", [
+    ["", "（默认，随参考图）"],
     ["1:1", "1:1"],
     ["16:9", "16:9"],
+    ["9:16", "9:16"],
     ["4:3", "4:3"],
+    ["3:4", "3:4"],
     ["3:2", "3:2"],
     ["2:3", "2:3"],
-    ["3:4", "3:4"],
-    ["9:16", "9:16"],
-    ["21:9", "21:9（仅 image-01）"],
+    ["21:9", "21:9"],
   ]);
-  labAsp.appendChild(selAsp);
-  rowAsp1.appendChild(labAsp);
+  labAr.appendChild(selAr);
+  row1.appendChild(labAr);
 
-  const labWh = document.createElement("label");
-  labWh.className = "scene-minimax-fld scene-minimax-fld--wh";
-  labWh.innerHTML =
-    "<span class=\"hw-lbl\" title=\"需同时填，且为 8 的倍数；与 aspect_ratio 同时设时以后者为准\">宽×高（image-01）</span>";
-  const whInner = document.createElement("div");
-  whInner.className = "scene-minimax-wh";
-  const wInp = document.createElement("input");
-  wInp.type = "number";
-  wInp.className = "mmx-img-width";
-  wInp.min = "512";
-  wInp.max = "2048";
-  wInp.step = "8";
-  wInp.placeholder = "宽";
-  const hInp = document.createElement("input");
-  hInp.type = "number";
-  hInp.className = "mmx-img-height";
-  hInp.min = "512";
-  hInp.max = "2048";
-  hInp.step = "8";
-  hInp.placeholder = "高";
-  whInner.appendChild(wInp);
-  whInner.appendChild(document.createTextNode("×"));
-  whInner.appendChild(hInp);
-  labWh.appendChild(whInner);
-  rowAsp1.appendChild(labWh);
-
-  const labRf = document.createElement("label");
-  labRf.className = "scene-minimax-fld";
-  labRf.innerHTML = "<span class=\"hw-lbl\">response_format</span>";
-  const selRf = mkSelect("mmx-img-response", [
-    ["url", "url"],
-    ["base64", "base64"],
+  const labRes = document.createElement("label");
+  labRes.className = "scene-minimax-fld";
+  labRes.innerHTML = "<span class=\"hw-lbl\">resolution</span>";
+  const selRes = mkSelect("ws-gptimg2-resolution", [
+    ["1k", "1k"],
+    ["2k", "2k"],
+    ["4k", "4k"],
   ]);
-  labRf.appendChild(selRf);
-  rowAsp1.appendChild(labRf);
-  fsImg.appendChild(rowAsp1);
+  labRes.appendChild(selRes);
+  row1.appendChild(labRes);
 
-  const rowAsp2 = document.createElement("div");
-  rowAsp2.className =
-    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params2";
-  const labN = document.createElement("label");
-  labN.className = "scene-minimax-fld";
-  labN.innerHTML = "<span class=\"hw-lbl\">n（1–9）</span>";
-  const nInp = document.createElement("input");
-  nInp.type = "number";
-  nInp.className = "mmx-img-n";
-  nInp.min = "1";
-  nInp.max = "9";
-  nInp.value = "1";
-  labN.appendChild(nInp);
-  rowAsp2.appendChild(labN);
+  const labQual = document.createElement("label");
+  labQual.className = "scene-minimax-fld";
+  labQual.innerHTML = "<span class=\"hw-lbl\">quality</span>";
+  const selQual = mkSelect("ws-gptimg2-quality", [
+    ["low", "low"],
+    ["medium", "medium"],
+    ["high", "high"],
+  ]);
+  selQual.value = "medium";
+  labQual.appendChild(selQual);
+  row1.appendChild(labQual);
 
-  const labSeed = document.createElement("label");
-  labSeed.className = "scene-minimax-fld";
-  labSeed.innerHTML = "<span class=\"hw-lbl\">seed（可选）</span>";
-  const seedInp = document.createElement("input");
-  seedInp.type = "text";
-  seedInp.className = "mmx-img-seed";
-  seedInp.placeholder = "留空则随机";
-  labSeed.appendChild(seedInp);
-  rowAsp2.appendChild(labSeed);
-  fsImg.appendChild(rowAsp2);
+  const labOf = document.createElement("label");
+  labOf.className = "scene-minimax-fld";
+  labOf.innerHTML = "<span class=\"hw-lbl\">output_format</span>";
+  const selOf = mkSelect("ws-gptimg2-output-format", [
+    ["png", "png"],
+    ["jpeg", "jpeg"],
+    ["webp", "webp"],
+  ]);
+  labOf.appendChild(selOf);
+  row1.appendChild(labOf);
+  fs.appendChild(row1);
 
   const rowChk = document.createElement("div");
   rowChk.className = "scene-minimax-chk-row";
-  const chkPO = document.createElement("label");
-  chkPO.className = "hw-fld hw-inline";
-  chkPO.innerHTML =
-    "<input type=\"checkbox\" class=\"mmx-img-prompt-opt\" /> prompt_optimizer";
-  const chkWm = document.createElement("label");
-  chkWm.className = "hw-fld hw-inline";
-  chkWm.innerHTML =
-    "<input type=\"checkbox\" class=\"mmx-img-water\" /> aigc_watermark";
-  rowChk.appendChild(chkPO);
-  rowChk.appendChild(chkWm);
-  fsImg.appendChild(rowChk);
+  const chkSync = document.createElement("label");
+  chkSync.className = "hw-fld hw-inline";
+  chkSync.innerHTML =
+    "<input type=\"checkbox\" class=\"ws-gptimg2-sync\" checked /> enable_sync_mode";
+  rowChk.appendChild(chkSync);
+  fs.appendChild(rowChk);
 
-  const rowSt = document.createElement("div");
-  rowSt.className = "scene-minimax-ctrl-row scene-minimax-style-row";
-  rowSt.innerHTML =
-    "<span class=\"hw-lbl\">画风 style（仅 image-01-live）</span>";
-  const labSty = document.createElement("label");
-  labSty.className = "scene-minimax-fld";
-  labSty.innerHTML = "<span class=\"hw-lbl-sub\">style_type</span>";
-  const styInp = document.createElement("input");
-  styInp.type = "text";
-  styInp.className = "mmx-img-style-type";
-  styInp.spellcheck = false;
-  styInp.placeholder = "自定义画风，留空不指定（示例见下拉里）";
-  const styListId = `mmx-img-style-type-hint-${sceneIdx}`;
-  styInp.setAttribute("list", styListId);
-  const styDatalist = document.createElement("datalist");
-  styDatalist.id = styListId;
-  for (const t of ["漫画", "元气", "中世纪", "水彩"]) {
-    const o = document.createElement("option");
-    o.value = t;
-    styDatalist.appendChild(o);
-  }
-  labSty.appendChild(styInp);
-  labSty.appendChild(styDatalist);
-  rowSt.appendChild(labSty);
-  const labSw = document.createElement("label");
-  labSw.className = "scene-minimax-fld";
-  labSw.innerHTML = "<span class=\"hw-lbl-sub\">style_weight（0–1]</span>";
-  const swInp = document.createElement("input");
-  swInp.type = "number";
-  swInp.className = "mmx-img-style-weight";
-  swInp.step = "0.05";
-  swInp.min = "0.01";
-  swInp.max = "1";
-  swInp.placeholder = "默认 0.8";
-  labSw.appendChild(swInp);
-  rowSt.appendChild(labSw);
-  fsImg.appendChild(rowSt);
-
-  const btnImg = document.createElement("button");
-  btnImg.type = "button";
-  btnImg.className = "btn-mini mmx-btn-image btn-minimax-gen";
-  btnImg.textContent = "生成并保存图片";
-  fsImg.appendChild(btnImg);
-  const statusImg = document.createElement("pre");
-  statusImg.className = "mmx-status-img scene-minimax-status";
-  statusImg.textContent = "";
-  statusImg.hidden = true;
-  fsImg.appendChild(statusImg);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-mini btn-ws-gptimg2-edit btn-minimax-gen";
+  btn.textContent = "生成并保存图片";
+  fs.appendChild(btn);
+  const status = document.createElement("pre");
+  status.className = "mmx-status-img scene-minimax-status";
+  status.textContent = "";
+  status.hidden = true;
+  fs.appendChild(status);
   const mmxPreviewHost = document.createElement("div");
   mmxPreviewHost.className = "mmx-img-gen-preview-host";
   mmxPreviewHost.hidden = true;
@@ -11028,112 +11747,8 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
   mmxThumbRow.className = "mmx-img-gen-thumb-row";
   mmxPreviewHost.appendChild(mmxPreviewHint);
   mmxPreviewHost.appendChild(mmxThumbRow);
-  fsImg.appendChild(mmxPreviewHost);
-  det.appendChild(fsImg);
-
-  const fsVid = document.createElement("fieldset");
-  fsVid.className = "hw-fs scene-minimax-fs scene-minimax-fs--video";
-  const legVid = document.createElement("legend");
-  legVid.textContent = "文生视频";
-  fsVid.appendChild(legVid);
-
-  const rowVm = document.createElement("div");
-  rowVm.className = "scene-minimax-ctrl-row";
-  const labVm = document.createElement("label");
-  labVm.className = "scene-minimax-fld scene-minimax-fld--grow";
-  labVm.innerHTML = "<span class=\"hw-lbl\">model</span>";
-  const selVidModel = mkSelect("mmx-vid-model", [
-    ["MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3"],
-    ["MiniMax-Hailuo-02", "MiniMax-Hailuo-02"],
-    ["T2V-01-Director", "T2V-01-Director"],
-    ["T2V-01", "T2V-01"],
-  ]);
-  labVm.appendChild(selVidModel);
-  rowVm.appendChild(labVm);
-  fsVid.appendChild(rowVm);
-
-  const labVp = document.createElement("label");
-  labVp.className = "scene-minimax-fld scene-minimax-fld--block";
-  labVp.innerHTML = "<span class=\"hw-lbl\">prompt（≤2000 字，支持 [运镜] 指令）</span>";
-  const taVid = document.createElement("textarea");
-  taVid.className = "mmx-vid-prompt scene-minimax-prompt";
-  taVid.rows = 3;
-  taVid.placeholder = "视频描述…";
-  labVp.appendChild(taVid);
-  fsVid.appendChild(labVp);
-
-  const rowV1 = document.createElement("div");
-  rowV1.className =
-    "scene-minimax-ctrl-row scene-minimax-ctrl-row--params2";
-  const labDur = document.createElement("label");
-  labDur.className = "scene-minimax-fld";
-  labDur.innerHTML = "<span class=\"hw-lbl\">duration（秒）</span>";
-  const durInp = document.createElement("input");
-  durInp.type = "number";
-  durInp.className = "mmx-vid-duration";
-  durInp.min = "1";
-  durInp.max = "60";
-  durInp.value = "6";
-  labDur.appendChild(durInp);
-  rowV1.appendChild(labDur);
-  const labRes = document.createElement("label");
-  labRes.className = "scene-minimax-fld";
-  labRes.innerHTML = "<span class=\"hw-lbl\">resolution</span>";
-  const selRes = mkSelect("mmx-vid-resolution", [
-    ["768P", "768P"],
-    ["1080P", "1080P"],
-    ["720P", "720P"],
-  ]);
-  labRes.appendChild(selRes);
-  rowV1.appendChild(labRes);
-  fsVid.appendChild(rowV1);
-
-  const rowVcb = document.createElement("div");
-  rowVcb.className =
-    "scene-minimax-ctrl-row scene-minimax-ctrl-row--full";
-  const labCb = document.createElement("label");
-  labCb.className = "scene-minimax-fld scene-minimax-fld--block";
-  labCb.innerHTML =
-    "<span class=\"hw-lbl\">callback_url（可选）</span>";
-  const cbInp = document.createElement("input");
-  cbInp.type = "text";
-  cbInp.className = "mmx-vid-callback";
-  cbInp.placeholder = "留空";
-  cbInp.spellcheck = false;
-  labCb.appendChild(cbInp);
-  rowVcb.appendChild(labCb);
-  fsVid.appendChild(rowVcb);
-
-  const rowVchk = document.createElement("div");
-  rowVchk.className = "scene-minimax-chk-row";
-  const chkVpo = document.createElement("label");
-  chkVpo.className = "hw-fld hw-inline";
-  chkVpo.innerHTML =
-    "<input type=\"checkbox\" class=\"mmx-vid-prompt-opt\" checked /> prompt_optimizer";
-  const chkVfast = document.createElement("label");
-  chkVfast.className = "hw-fld hw-inline";
-  chkVfast.innerHTML =
-    "<input type=\"checkbox\" class=\"mmx-vid-fast\" /> fast_pretreatment（2.3 / 02）";
-  const chkVwm = document.createElement("label");
-  chkVwm.className = "hw-fld hw-inline";
-  chkVwm.innerHTML =
-    "<input type=\"checkbox\" class=\"mmx-vid-water\" /> aigc_watermark";
-  rowVchk.appendChild(chkVpo);
-  rowVchk.appendChild(chkVfast);
-  rowVchk.appendChild(chkVwm);
-  fsVid.appendChild(rowVchk);
-
-  const btnVid = document.createElement("button");
-  btnVid.type = "button";
-  btnVid.className = "btn-mini mmx-btn-video btn-minimax-gen";
-  btnVid.textContent = "生成并保存视频（异步轮询，可能数分钟）";
-  fsVid.appendChild(btnVid);
-  const statusVid = document.createElement("pre");
-  statusVid.className = "mmx-status-vid scene-minimax-status";
-  statusVid.textContent = "";
-  statusVid.hidden = true;
-  fsVid.appendChild(statusVid);
-  det.appendChild(fsVid);
+  fs.appendChild(mmxPreviewHost);
+  det.appendChild(fs);
 
   const setMmxPre = (pre, msg) => {
     const s = msg == null ? "" : String(msg);
@@ -11141,18 +11756,17 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     pre.hidden = !s.trim();
   };
   const setBusy = (on) => {
-    btnImg.disabled = on;
-    btnVid.disabled = on;
+    btn.disabled = !!on;
   };
 
-  const clearMmxFieldErrors = () => {
+  const clearFieldErrors = () => {
     det.querySelectorAll(`.${MMV_INVALID}`).forEach((el) => {
       el.classList.remove(MMV_INVALID);
     });
     hint.classList.remove("scene-minimax-gen-hint--invalid");
     hintErr.hidden = true;
     hintErr.textContent = "";
-    [labPrompt, labVp, labM, labVm, labI2i].forEach((el) => {
+    [labPrompt, labFiles].forEach((el) => {
       if (el) el.removeAttribute("title");
     });
   };
@@ -11217,25 +11831,13 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
     mmxPreviewHost.hidden = mmxThumbRow.childElementCount === 0;
   };
 
-  taImg.addEventListener("input", () => {
+  taPrompt.addEventListener("input", () => {
     labPrompt.classList.remove(MMV_INVALID);
     labPrompt.removeAttribute("title");
   });
-  selImgModel.addEventListener("change", () => {
-    labM.classList.remove(MMV_INVALID);
-    labM.removeAttribute("title");
-  });
-  taVid.addEventListener("input", () => {
-    labVp.classList.remove(MMV_INVALID);
-    labVp.removeAttribute("title");
-  });
-  selVidModel.addEventListener("change", () => {
-    labVm.classList.remove(MMV_INVALID);
-    labVm.removeAttribute("title");
-  });
 
-  btnImg.addEventListener("click", async () => {
-    clearMmxFieldErrors();
+  btn.addEventListener("click", async () => {
+    clearFieldErrors();
     const tp = String(currentPath || "").trim();
     if (!tp) {
       markHintInvalid("请先在侧栏加载模版后再生成。");
@@ -11245,194 +11847,62 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
       markHintInvalid("分镜索引异常，请刷新页面后重试。");
       return;
     }
-    const prompt = (taImg.value || "").trim();
+    const files = refFileInput.files;
+    if (!files || files.length === 0) {
+      markFieldInvalid(labFiles, {
+        title: "请至少选择一张参考图",
+        focusEl: refBrowse,
+      });
+      return;
+    }
+    const prompt = (taPrompt.value || "").trim();
     if (!prompt) {
       markFieldInvalid(labPrompt, {
-        title: "请填写画面描述",
-        focusEl: taImg,
+        title: "请填写编辑指令 prompt",
+        focusEl: taPrompt,
       });
       return;
     }
-    if (prompt.length > 1500) {
-      markFieldInvalid(labPrompt, {
-        title: `当前 ${prompt.length} 字，上限 1500`,
-        focusEl: taImg,
-      });
-      return;
-    }
-    const imgModel = String(selImgModel.value || "").trim();
-    if (!imgModel) {
-      markFieldInvalid(labM, { title: "请选择 model", focusEl: selImgModel });
-      return;
-    }
-    const body = {
-      template_path: tp,
-      scene_index: sceneIdx,
-      keyword: minimaxKeywordStemFromPrompt(prompt),
-      model: imgModel,
-      prompt,
-      response_format: selRf.value,
-      n: Math.max(1, Math.min(9, parseInt(nInp.value, 10) || 1)),
-      prompt_optimizer: !!chkPO.querySelector("input").checked,
-      aigc_watermark: !!chkWm.querySelector("input").checked,
-    };
-    const ar = (selAsp.value || "").trim();
-    if (ar) body.aspect_ratio = ar;
-    const w = parseInt(wInp.value, 10);
-    const h = parseInt(hInp.value, 10);
-    if (!Number.isNaN(w) && !Number.isNaN(h) && w > 0 && h > 0) {
-      body.width = w;
-      body.height = h;
-    }
-    const sd = (seedInp.value || "").trim();
-    if (sd !== "") {
-      const s = parseInt(sd, 10);
-      if (!Number.isNaN(s)) body.seed = s;
-    }
-    const st = (styInp.value || "").trim();
-    if (st) {
-      body.style_type = st;
-      const sw = parseFloat(swInp.value);
-      if (!Number.isNaN(sw)) body.style_weight = sw;
-    }
-    let subjRef = "";
-    const refFile = refFileInput.files && refFileInput.files[0];
-    if (refFile) {
-      if (refFile.size > 10 * 1024 * 1024) {
-        markFieldInvalid(labI2i, {
-          title: "参考图须小于 10MB（平台要求）",
-          focusEl: refBrowse,
-        });
-        return;
-      }
-      if (!/^image\/(jpeg|png|jpg)$/i.test(refFile.type)) {
-        markFieldInvalid(labI2i, {
-          title: "参考图仅支持 JPG / PNG",
-          focusEl: refBrowse,
-        });
-        return;
-      }
-      try {
-        subjRef = await readFileAsDataUrl(refFile);
-      } catch (_) {
-        markFieldInvalid(labI2i, {
-          title: "读取参考图失败",
-          focusEl: refBrowse,
-        });
-        return;
-      }
-    }
-    if (subjRef) {
-      body.subject_reference_image_file = subjRef;
-    }
-    const isI2i = Boolean(subjRef);
+    const kw = (inpKw.value || "").trim();
     if (
       !(await showSiteConfirm(
-        isI2i
-          ? "确定调用 MiniMax 图生图并写入当前模版的 material 目录吗？将按平台规则计费。"
-          : "确定调用 MiniMax 文生图并写入当前模版的 material 目录吗？将按平台规则计费。",
-        { title: isI2i ? "确认图生图" : "确认文生图" }
+        "确定调用 WaveSpeed GPT Image 2 Edit 并写入当前模版的 material 目录吗？将按平台规则计费。",
+        { title: "确认编辑图片" }
       ))
     ) {
       return;
     }
     setBusy(true);
     clearMmxImgPreviews();
-    setMmxPre(statusImg, isI2i ? "图生图请求中…" : "文生图请求中…");
+    setMmxPre(status, "请求中…");
     try {
-      const r = await api("/api/minimax/image-generate", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      const fd = new FormData();
+      fd.append("template_path", tp);
+      fd.append("scene_index", String(sceneIdx));
+      fd.append("prompt", prompt);
+      if (kw) fd.append("keyword", kw);
+      const ar = (selAr.value || "").trim();
+      if (ar) fd.append("aspect_ratio", ar);
+      fd.append("resolution", selRes.value || "1k");
+      fd.append("quality", selQual.value || "medium");
+      fd.append("output_format", selOf.value || "png");
+      fd.append(
+        "enable_sync_mode",
+        chkSync.querySelector("input").checked ? "true" : "false"
+      );
+      for (let i = 0; i < files.length; i += 1) {
+        fd.append("images", files[i]);
+      }
+      const r = await apiForm("/api/wavespeed/gpt-image-2/edit", fd);
       setMmxPre(
-        statusImg,
+        status,
         `已写入目录：${r.dir}\n` + (r.saved || []).join("\n")
       );
       setMmxImgPreviews(r.saved);
-      clearMmxFieldErrors();
+      clearFieldErrors();
     } catch (e) {
-      setMmxPre(statusImg, "");
+      setMmxPre(status, "");
       clearMmxImgPreviews();
-      alert(e.message || e);
-    } finally {
-      setBusy(false);
-    }
-  });
-
-  btnVid.addEventListener("click", async () => {
-    clearMmxFieldErrors();
-    const tp = String(currentPath || "").trim();
-    if (!tp) {
-      markHintInvalid("请先在侧栏加载模版后再生成。");
-      return;
-    }
-    if (!Number.isFinite(sceneIdx) || sceneIdx < 0) {
-      markHintInvalid("分镜索引异常，请刷新页面后重试。");
-      return;
-    }
-    const prompt = (taVid.value || "").trim();
-    if (!prompt) {
-      markFieldInvalid(labVp, {
-        title: "请填写视频描述",
-        focusEl: taVid,
-      });
-      return;
-    }
-    if (prompt.length > 2000) {
-      markFieldInvalid(labVp, {
-        title: `当前 ${prompt.length} 字，上限 2000`,
-        focusEl: taVid,
-      });
-      return;
-    }
-    const rawDur = parseInt(durInp.value, 10);
-    const duration =
-      Number.isFinite(rawDur) && rawDur >= 1 ? Math.min(60, rawDur) : 6;
-    const model = String(selVidModel.value || "").trim();
-    if (!model) {
-      markFieldInvalid(labVm, { title: "请选择 model", focusEl: selVidModel });
-      return;
-    }
-    const body = {
-      template_path: tp,
-      scene_index: sceneIdx,
-      keyword: minimaxKeywordStemFromPrompt(prompt),
-      model,
-      prompt,
-      duration,
-      prompt_optimizer: !!chkVpo.querySelector("input").checked,
-      fast_pretreatment: !!chkVfast.querySelector("input").checked,
-      aigc_watermark: !!chkVwm.querySelector("input").checked,
-    };
-    const resStr = (selRes.value || "").trim();
-    if (resStr) body.resolution = resStr;
-    const cb = (cbInp.value || "").trim();
-    if (cb) body.callback_url = cb;
-    if (
-      !(await showSiteConfirm(
-        "确定调用 MiniMax 文生视频并写入当前模版的 material 目录吗？将按平台规则计费，且任务可能耗时数分钟。",
-        { title: "确认文生视频" }
-      ))
-    ) {
-      return;
-    }
-    setBusy(true);
-    setMmxPre(
-      statusVid,
-      "文生视频：已提交，正在轮询任务（请勿关闭页面）…"
-    );
-    try {
-      const r = await api("/api/minimax/video-generate", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      setMmxPre(
-        statusVid,
-        `已写入目录：${r.dir}\n` + (r.saved || []).join("\n")
-      );
-      clearMmxFieldErrors();
-    } catch (e) {
-      setMmxPre(statusVid, "");
       alert(e.message || e);
     } finally {
       setBusy(false);
@@ -11441,6 +11911,7 @@ function buildSceneMinimaxGenPanel(sc, sceneIdx) {
 
   return det;
 }
+
 
 function getEffectiveMinimaxTtsModel() {
   const mm =
@@ -12397,7 +12868,7 @@ function buildSceneRow(sc, i) {
   wireOpenDetailsLinks(det);
   row.appendChild(head);
   row.appendChild(textWrap);
-  row.appendChild(buildSceneMinimaxGenPanel(sc, i));
+  row.appendChild(buildSceneWavespeedGptImage2EditPanel(sc, i));
   row.appendChild(row3);
   row.appendChild(detBgm);
   row.appendChild(det);
@@ -12693,6 +13164,7 @@ async function loadTemplate() {
   rememberTemplatePath(currentPath);
   rememberSceneIdx(currentPath, selectedSceneIdx);
   updateTemplateStrippedTextStats();
+  wsLcBatchRefreshUi();
 }
 
 /**
@@ -12767,13 +13239,17 @@ function init() {
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
   wireAudioLibraryBrowser();
+  wireWaveSpeedInfModeTabs();
   wireWaveSpeedInfPickers();
+  wsInfRestoreState();
   wireWaveSpeedInfiniteTalkSubmit();
+  wireWaveSpeedLongcatBatch();
   wireStaticDetailsOpenPersistence();
   wireOpenDetailsLinks();
   wirePathRowClearAndExplicitOff();
   installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
+  void wsLcBatchRestoreJobIfAny();
   const voiceSel = $("cfgMinimaxVoiceSelect");
   if (voiceSel) {
     voiceSel.addEventListener("change", () => {
@@ -12917,9 +13393,15 @@ function init() {
         const b = $("backgroundMediaBase");
         const m = $("backgroundMedia");
         const s = $("backgroundMediaPlaybackSpeed");
+        const fitM = $("backgroundFitMode");
+        const ox = $("backgroundCropOffsetX");
+        const oy = $("backgroundCropOffsetY");
         if (b) b.value = "";
         if (m) m.value = "";
         if (s) s.value = "";
+        if (fitM) fitM.value = "cover";
+        if (ox) ox.value = "";
+        if (oy) oy.value = "";
       }
       syncBackgroundColorOnlyRowState();
     });
@@ -13058,80 +13540,6 @@ function init() {
       requestCancelRender().catch((e) => alert(e.message || e))
     );
   }
-  const btnInfRun = $("btnInfiniteTalkRun");
-  if (btnInfRun) {
-    btnInfRun.addEventListener("click", () =>
-      runInfiniteTalkRenderJob().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfProcCheck = $("btnInfiniteTalkProcCheck");
-  if (btnInfProcCheck) {
-    btnInfProcCheck.addEventListener("click", () =>
-      checkInfiniteTalkRemoteProcesses().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfApplyPreset = $("btnInfApplyPreset");
-  if (btnInfApplyPreset) {
-    btnInfApplyPreset.addEventListener("click", () =>
-      applyInfiniteTalkPresetByName($("infPresetSelect")?.value || "").catch((e) =>
-        alert(e.message || e)
-      )
-    );
-  }
-  const btnInfUploadOnly = $("btnInfiniteTalkUploadOnly");
-  if (btnInfUploadOnly) {
-    btnInfUploadOnly.addEventListener("click", () =>
-      uploadInfiniteTalkAssetsOnly().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfDeleteUpload = $("btnInfiniteTalkDeleteUpload");
-  if (btnInfDeleteUpload) {
-    btnInfDeleteUpload.addEventListener("click", () =>
-      deleteInfiniteTalkUploadedAssets().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfUseRemoteUpload = $("btnInfUseRemoteUpload");
-  if (btnInfUseRemoteUpload) {
-    btnInfUseRemoteUpload.addEventListener("click", () => {
-      const inp = $("infRemoteUploadId");
-      const picked = String((inp && inp.value) || "");
-      useInfiniteTalkRemoteUploadId(picked);
-    });
-  }
-  const inpInfRemoteUploadId = $("infRemoteUploadId");
-  if (inpInfRemoteUploadId) {
-    inpInfRemoteUploadId.addEventListener("input", () => syncInfiniteTalkRunEnabled());
-  }
-  const btnInfDownload = $("btnInfiniteTalkDownload");
-  if (btnInfDownload) {
-    btnInfDownload.addEventListener("click", () =>
-      downloadInfiniteTalkResult().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfEcsToggle = $("btnInfiniteTalkEcsToggle");
-  if (btnInfEcsToggle) {
-    btnInfEcsToggle.addEventListener("click", () =>
-      toggleInfiniteTalkEcsConnection().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfEcsPowerRefresh = $("btnInfiniteTalkEcsPowerRefresh");
-  if (btnInfEcsPowerRefresh) {
-    btnInfEcsPowerRefresh.addEventListener("click", () =>
-      refreshInfiniteTalkEcsPowerState().catch((e) => alert(e.message || e))
-    );
-  }
-  const btnInfEcsPowerToggle = $("btnInfiniteTalkEcsPowerToggle");
-  if (btnInfEcsPowerToggle) {
-    btnInfEcsPowerToggle.addEventListener("click", () =>
-      toggleInfiniteTalkEcsPower().catch((e) => alert(e.message || e))
-    );
-  }
-  syncInfiniteTalkRunEnabled();
-  void refreshInfiniteTalkPresets();
-  void refreshInfiniteTalkEcsState();
-  void refreshInfiniteTalkEcsPowerState();
-  syncInfiniteTalkEcsPowerToggle();
-  wireInfiniteTalkPickers();
   installWorkspaceBrowseDialog();
   wireMaterialBasePickButtons();
   wireHotwordMediaFilePicker();

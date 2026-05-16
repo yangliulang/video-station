@@ -400,11 +400,13 @@ def _slide_delta_overlay(
     do: float,
     enter_kind: str,
     exit_kind: str,
+    *,
+    fill_canvas: bool = False,
 ) -> tuple[str, str]:
     """返回 overlay 的 x、y 表达式（含基础居中 + 位移）；``enter_kind``/``exit_kind`` 可为 ``slide_up_wide`` 等。"""
     en0 = en - do
-    bx = "(W-w)/2"
-    by = "(H-h)/2"
+    bx = "0" if fill_canvas else "(W-w)/2"
+    by = "0" if fill_canvas else "(H-h)/2"
     dx = "0"
     dy = "0"
     be_in, m_in = _slide_kind_parse(enter_kind)
@@ -466,12 +468,16 @@ def hook_media_overlay_xy(
     en: float,
     win_dur: float,
     plan: HookMotionPlan,
+    *,
+    fill_canvas: bool = False,
 ) -> tuple[str, str]:
     di, do = clamp_motion_durations(win_dur, plan.d_in, plan.d_out)
     ex = plan.enter
     xo = plan.exit_p
     if _slide_kind_active(ex) or _slide_kind_active(xo):
-        return _slide_delta_overlay(st, en, di, do, ex, xo)
+        return _slide_delta_overlay(st, en, di, do, ex, xo, fill_canvas=fill_canvas)
+    if fill_canvas:
+        return "0", "0"
     return "(W-w)/2", "(H-h)/2"
 
 

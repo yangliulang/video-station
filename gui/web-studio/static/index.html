@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=130" />
+  <link rel="stylesheet" href="/styles.css?v=137" />
 </head>
 <body>
   <header class="top">
@@ -287,7 +287,7 @@
         <details class="scene-bgm-mod hooks-defaults-sub" id="hooksDefaultsDetPip">
           <summary id="hooksDefaultsSumPip">口播小窗默认 <code>narration_pip</code></summary>
           <fieldset class="hw-fs scene-bgm-fs" aria-labelledby="hooksDefaultsSumPip">
-          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（如 <code>size_ratio</code> 0.2、左上）。仅影响有勾选的钩子时段。</p>
+          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（<code>margin_top_px</code> 80、<code>margin_left_px</code> 40、<code>inner_scale</code> 1.5、<code>inner_offset_x</code> 20、<code>inner_offset_y</code> -40 等）。仅影响有勾选的钩子时段。</p>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">直径/画布宽 <code>size_ratio</code></span>
@@ -306,7 +306,7 @@
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">边距 px <code>margin_px</code></span>
+              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
               <input type="number" id="hooksDefaultsNarrationPipMarginPx" step="1" min="0" max="240" placeholder="16" />
             </label>
             <label class="hw-fld hw-fld--half">
@@ -314,6 +314,17 @@
               <input type="number" id="hooksDefaultsNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="1" />
             </label>
           </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
+              <input type="number" id="hooksDefaultsNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
+              <input type="number" id="hooksDefaultsNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
+            </label>
+          </div>
+          <p class="hint hw-lbl-sub hw-lbl-sub--mb">「上/左」单侧边距：仅覆盖该侧，其余边仍用 <code>margin_px</code>（未写 <code>margin_px</code> 时成片默认 16）。角位非左上时，管线按 <code>position</code> 取对应侧的 <code>margin_*_px</code>（如右上为 top + right）。</p>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">裁切偏移 X <code>inner_offset_x</code></span>
@@ -463,6 +474,24 @@
               <input type="number" id="backgroundMediaPlaybackSpeed" step="any" min="0" max="20" placeholder="0.3" title="0 表示默认倍速 1.0（与管线一致）" />
             </label>
           </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--third">
+              <span class="hw-lbl">背景适配 <code>fit_mode</code></span>
+              <select id="backgroundFitMode">
+                <option value="cover">cover（裁切铺满）</option>
+                <option value="contain">contain（留边）</option>
+                <option value="stretch">stretch（拉伸）</option>
+              </select>
+            </label>
+            <label class="hw-fld hw-fld--third">
+              <span class="hw-lbl">偏移 X px <code>crop_offset_x</code><span class="inf-help" title="相对画布居中：cover 时平移裁切窗口；contain 时平移画面在留边中的位置；stretch 时不生效。">?</span></span>
+              <input type="number" id="backgroundCropOffsetX" step="any" placeholder="0" />
+            </label>
+            <label class="hw-fld hw-fld--third">
+              <span class="hw-lbl">偏移 Y px <code>crop_offset_y</code></span>
+              <input type="number" id="backgroundCropOffsetY" step="any" placeholder="0" />
+            </label>
+          </div>
         </fieldset>
 
         <div class="scene-editor-actions">
@@ -529,7 +558,7 @@
     <aside class="layout-studio__preview">
       <section class="card card--collapsed wavespeed-inf-card" id="wavespeedInfCard">
         <div class="card__head">
-          <h2 id="headingWsInfiniteTalk">WaveSpeed InfiniteTalk 口播</h2>
+          <h2 id="headingWsLongcat">WaveSpeed · LongCat 对口型</h2>
           <button
             type="button"
             class="card-collapse-btn"
@@ -539,11 +568,11 @@
           ></button>
         </div>
         <div class="card__body" id="cardBodyWsInfiniteTalk">
-          <p class="hint ws-inf-intro-hint">
-            InfiniteTalk 的 <code>audio</code>/<code>image</code> 须为<strong>可访问直链</strong>；本地文件选中后即经 <code>media/upload/binary</code> 上传换链，估价与提交共用该链（提交不再传二进制）。API Key 由服务端读取 <code>account/wavespeed.env</code> 中的 <code>WAVESPEED_API_KEY</code>。音频最长 <strong>10 分钟</strong>。
+          <p id="wsInfIntroLc" class="hint ws-inf-intro-hint">
+            LongCat Avatar（<a href="https://wavespeed.ai/zh-CN/models/wavespeed-ai/longcat-avatar" target="_blank" rel="noopener">说明</a>）：单张参考图 + 口播音频生成对口型视频。本地文件选中后经 <code>media/upload/binary</code> 上传为直链，估价与提交共用。API Key 见 <code>account/wavespeed.env</code> 中 <code>WAVESPEED_API_KEY</code>。分镜区「WaveSpeed GPT Image 2 编辑」亦使用该 Key。单次音频建议 <strong>≤120 秒</strong>。
           </p>
           <fieldset class="hw-fs inf-fs">
-            <legend>素材（必选：音频与参考图）</legend>
+            <legend>素材（必选：口播音频与参考图）</legend>
             <div class="ws-inf-upload-stack">
               <div class="row inf-upload-row ws-inf-upload-line">
                 <label class="grow inf-upload-field ws-inf-upload-slot" data-ws-inf-slot="audio">口播音频
@@ -552,6 +581,7 @@
                     <span id="wsInfAudioName" class="hint inf-upload-name">未选择任何文件</span>
                     <input type="file" id="wsInfAudioFile" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm" tabindex="-1" />
                   </div>
+                  <div id="wsInfEchoAudio" class="ws-inf-url-echo hint" hidden></div>
                 </label>
               </div>
               <div class="row inf-upload-row ws-inf-upload-line">
@@ -561,25 +591,34 @@
                     <span id="wsInfImageName" class="hint inf-upload-name">未选择任何文件</span>
                     <input type="file" id="wsInfImageFile" class="hw-media-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,.tif,.tiff" tabindex="-1" />
                   </div>
+                  <div id="wsInfEchoImage" class="ws-inf-url-echo hint" hidden></div>
                 </label>
               </div>
-              <div class="row inf-upload-row ws-inf-upload-line">
-                <label class="grow inf-upload-field ws-inf-upload-slot" data-ws-inf-slot="mask">mask（可选）
-                  <div class="inf-upload-picker">
-                    <button type="button" class="btn-mini" id="wsInfMaskBrowse">浏览…</button>
-                    <span id="wsInfMaskName" class="hint inf-upload-name">未选择</span>
-                    <input type="file" id="wsInfMaskFile" class="hw-media-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff" tabindex="-1" />
-                  </div>
-                </label>
-              </div>
+            </div>
+            <div class="row ws-inf-use-cloud-row">
+              <label class="ws-inf-use-cloud-label">
+                <input type="checkbox" id="wsInfUseSavedCloud" />
+                <span>使用已成功上传至 WaveSpeed 的直链提交（无需再选本地文件）。若重新选择本地文件上传，将自动取消此项并清空成功态直至上传完成。</span>
+              </label>
             </div>
           </fieldset>
           <fieldset class="hw-fs inf-fs">
             <legend>生成参数</legend>
-            <div class="row inf-two-col-row">
-              <label class="grow"><span class="inf-label-title">提示词 prompt（可选）</span>
-                <input type="text" id="wsInfPrompt" value="A person speaking to camera; mouth not wide open; natural head movement; professional camera presence;" placeholder="英文描述为佳，勿过长" autocomplete="off" spellcheck="false" />
+            <div class="row ws-inf-preset-row">
+              <label class="grow"><span class="inf-label-title">预设</span>
+                <select id="wsInfPreset">
+                  <option value="" selected>自定义（使用下方输入框）</option>
+                  <option value="office_balanced_v3">首轮保留预设（办公室·自然光 · seed 123）</option>
+                  <option value="office_gesture_v1">手势版（C+手势响应 · seed 123）</option>
+                </select>
               </label>
+            </div>
+            <div class="row ws-inf-prompt-row">
+              <label class="grow ws-inf-prompt-field"><span class="inf-label-title">提示词 prompt（可选）</span>
+                <textarea id="wsInfPrompt" class="ws-inf-prompt-input" rows="4" cols="40" placeholder="英文描述为佳，可多行；勿过长" autocomplete="off" spellcheck="false">A person speaking to camera; mouth not wide open; natural head movement; professional camera presence;</textarea>
+              </label>
+            </div>
+            <div class="row inf-two-col-row ws-inf-params-row-secondary">
               <label class="grow"><span class="inf-label-title">分辨率 resolution</span>
                 <select id="wsInfResolution">
                   <option value="480p">480p</option>
@@ -600,7 +639,51 @@
           <div class="preview-render-btns ws-inf-actions">
             <button type="button" id="btnWsInfSubmit" class="primary">提交云端渲染</button>
           </div>
-          <p id="wsInfStatus" class="hint ws-inf-status" aria-live="polite"></p>
+          <details class="ws-lc-batch-details" id="wsLcBatchDetails">
+            <summary>批量 · 多分镜 voice → LongCat（时间轴垫片拼接）</summary>
+              <div class="ws-lc-batch-inner">
+              <div class="ws-lc-batch-intro">
+                <p class="ws-lc-batch-lead">
+                  <strong>参考图</strong>与「生成参数」沿用上方表单（须已成功上传或勾选云端直链）。
+                </p>
+                <ul class="ws-lc-batch-list">
+                  <li>
+                    按当前已加载模版扫描 <code>voice/</code> 下口播文件（如 <code>&lt;stem&gt;_sNNN.mp3</code>），以及有过渡口播时的桥接音频。
+                  </li>
+                  <li>与 <code>pipeline_07</code> 一致，尊重模版内 <code>render_break</code> 截断。</li>
+                  <li>
+                    同一输出目录下再次「开始批量渲染」时，已落盘且校验通过的 <code>&lt;sid&gt;.mp4</code> 会跳过，不会再次上传口播或提交
+                    WaveSpeed；需重渲某镜请删除对应 mp4。
+                  </li>
+                  <li>垫片时长依据 <code>gap_after_sec</code>、<code>bridge_after</code> 等与成片一致的规则估算。</li>
+                  <li><strong>拼接成片</strong>时，静音与 gap 垫片为<strong>紧邻上一段成片（口播镜或桥接镜）的最后一帧</strong>定格；若无前段可引用则仍为深色底。</li>
+                  <li><strong>拼接成片</strong>只读输出目录内的 <code>manifest.json</code> 与已下载 <code>sNNN/brNNN.mp4</code>，与模版 <code>render_continue</code> 是否跳过成片的设置无关。</li>
+                </ul>
+              </div>
+              <div class="row ws-lc-batch-row" role="group" aria-label="批量 LongCat 操作">
+                <button type="button" class="btn-mini" id="btnWsLcBatchPlan">刷新计划</button>
+                <button type="button" class="primary" id="btnWsLcBatchStart" disabled>开始批量渲染</button>
+                <button type="button" class="btn-mini" id="btnWsLcBatchStitch" disabled>拼接成片</button>
+              </div>
+              <label class="grow ws-lc-batch-out-dir">
+                <span class="inf-label-title ws-lc-batch-out-label">输出目录（相对项目根）</span>
+                <input type="text" id="wsLcBatchOutDir" class="ws-lc-batch-out-input" spellcheck="false" autocomplete="off" placeholder="material/longcat_batch/<stem>" />
+              </label>
+              <pre id="wsLcBatchPlanPre" class="log ws-lc-batch-plan-pre" hidden></pre>
+            </div>
+          </details>
+          <p id="wsLcBatchJobLine" class="hint ws-lc-batch-job ws-lc-batch-job--always" aria-live="polite">
+            <span class="ws-lc-batch-job-row">
+              <span
+                id="wsLcBatchJobSpinner"
+                class="ws-lc-batch-job-spinner"
+                hidden
+                aria-hidden="true"
+              ></span>
+              <span id="wsLcBatchJobText"></span>
+            </span>
+          </p>
+          <div id="wsInfStatus" class="hint ws-inf-status" role="status" aria-live="polite"></div>
           <video id="wsInfResultVideo" class="ws-inf-result-video" controls playsinline hidden></video>
         </div>
       </section>
@@ -627,7 +710,7 @@
           <div class="preview-render-primary">
             <div class="preview-render-btns">
               <button type="button" id="btnRenderTemplate" class="primary">
-                渲染第1镜（全流程）
+                渲染全部分镜（全流程）
               </button>
               <button
                 type="button"
@@ -662,7 +745,7 @@
       </section>
     </aside>
 
-    <aside class="layout-studio__infinitetalk">
+    <aside class="layout-studio__audio-rail">
       <section class="card card--collapsed audio-library-card" id="audioLibraryCard">
         <div class="card__head">
           <h2 id="headingAudioLib">音效库检索</h2>
@@ -709,220 +792,6 @@
           <p id="audioLibMeta" class="hint audio-lib-meta" aria-live="polite">尚未加载目录</p>
           <div id="audioLibList" class="audio-lib-list" role="list"></div>
           <audio id="audioLibPlayer" class="audio-lib-player" controls preload="none"></audio>
-        </div>
-      </section>
-      <section class="card card--collapsed infinitetalk-card">
-        <div class="card__head">
-          <h2 id="headingInfiniteTalk">
-            <span class="card-heading-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path fill="currentColor" d="M19 16.5a3.5 3.5 0 0 0-.7-6.93A5.5 5.5 0 0 0 7.9 7.9 4.1 4.1 0 0 0 8 16h3.5v-3.3l5.2 3.3-5.2 3.3V16H8a5.1 5.1 0 0 1-.26-10.19 6.5 6.5 0 0 1 12.42 2.52A4.5 4.5 0 0 1 19 17h-.5v-1H19Z"/>
-              </svg>
-            </span>
-            ECS渲染口播视频
-          </h2>
-          <button
-            type="button"
-            class="card-collapse-btn"
-            aria-expanded="false"
-            aria-controls="cardBodyInfiniteTalk"
-            title="折叠或展开此面板"
-          ></button>
-        </div>
-        <div class="card__body" id="cardBodyInfiniteTalk">
-          <div class="inf-group-body" id="infinitetalkPanel">
-            <fieldset class="hw-fs inf-fs">
-              <legend>ECS 开机 / 节省停机</legend>
-              <p class="hint">电源控制参数读取自 <code>gui/web-studio/ecs.env</code>（需配置 <code>ALIBABA_ACCESS_KEY_*</code> 与实例信息）。</p>
-              <div class="preview-render-btns inf-ecs-power-actions">
-                <button type="button" id="btnInfiniteTalkEcsPowerRefresh" class="btn-mini">刷新状态</button>
-                <button type="button" id="btnInfiniteTalkEcsPowerToggle" class="btn-mini">ECS 开机</button>
-              </div>
-              <p id="infEcsPowerStatus" class="hint inf-ecs-status inf-ecs-status--pending" aria-live="polite">ECS 电源状态：未读取</p>
-            </fieldset>
-            <fieldset class="hw-fs inf-fs">
-              <legend>ECS 登录与连接</legend>
-              <p class="hint">连接参数读取自 <code>gui/web-studio/ecs.env</code>（至少需 <code>IP</code> 与 <code>PSW</code>）。</p>
-              <div class="preview-render-btns inf-ecs-actions">
-                <button type="button" id="btnInfiniteTalkEcsToggle" class="btn-mini">登录 ECS</button>
-              </div>
-              <p id="infEcsStatus" class="hint inf-ecs-status" aria-live="polite">未连接 ECS（请先点击“连接 ECS”）</p>
-            </fieldset>
-            <fieldset class="hw-fs inf-fs">
-              <legend>素材上传 · media</legend>
-              <div class="row inf-upload-row">
-                <label class="grow inf-upload-field">音频文件
-                  <div class="inf-upload-picker">
-                    <button type="button" class="btn-mini" id="infAudioBrowse">浏览…</button>
-                    <span id="infAudioName" class="hint inf-upload-name">未选择任何文件</span>
-                    <input type="file" id="infAudioFile" class="hw-media-file-input" accept="audio/*" tabindex="-1" />
-                  </div>
-                </label>
-                <label class="grow inf-upload-field">参考人脸（图/视频）
-                  <div class="inf-upload-picker">
-                    <button type="button" class="btn-mini" id="infFaceBrowse">浏览…</button>
-                    <span id="infFaceName" class="hint inf-upload-name">未选择任何文件</span>
-                    <input
-                      type="file"
-                      id="infFaceFile"
-                      class="hw-media-file-input"
-                      accept="image/*,video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-msvideo"
-                      tabindex="-1"
-                    />
-                  </div>
-                </label>
-              </div>
-              <div class="preview-render-btns inf-upload-actions">
-                <button type="button" id="btnInfiniteTalkUploadOnly" class="btn-mini">上传到 ECS</button>
-                <button type="button" id="btnInfiniteTalkDeleteUpload" class="btn-mini btn-danger">删除已上传素材</button>
-              </div>
-              <p class="hint">
-                选择口播音频后，会根据<strong>媒体时长</strong>自动填写「最大帧数」（16fps，并向上对齐为 multitalk 要求的 <strong>4n+1</strong>）；「目标帧数」会随之上限收紧，你可再改短做试跑。
-                上传前会在<strong>本机</strong>把音频规范为 16k 单声道，并按「最大帧数」裁到与网格一致后再同步 ECS；不在远端做 ffmpeg 裁切。
-              </p>
-              <div class="row inf-upload-row">
-                <label class="grow inf-upload-field"><span class="inf-label-title">复用 ECS 已上传目录（手填）<span class="inf-help" title="填写 uploads 下已存在的目录名，直接用于渲染，无需重新上传。">?</span></span>
-                  <div class="inf-upload-picker">
-                    <input type="text" id="infRemoteUploadId" placeholder="如 2026-04-24_10-26-59-410" class="grow" />
-                    <button type="button" class="btn-mini" id="btnInfUseRemoteUpload">使用该目录</button>
-                  </div>
-                </label>
-              </div>
-              <p id="infUploadStatus" class="hint inf-upload-status" aria-live="polite" hidden></p>
-              <pre id="infUploadDetails" class="log inf-upload-details" hidden></pre>
-            </fieldset>
-            <fieldset class="hw-fs inf-fs">
-              <legend>渲染参数 · runtime</legend>
-                <div class="row inf-two-col-row">
-                  <label class="grow"><span class="inf-label-title">参数预设<span class="inf-help" title="从 gui/web-studio/presets 读取 InfiniteTalk 预设，一键填充当前参数表单。">?</span></span>
-                    <select id="infPresetSelect">
-                      <option value="">（选择预设）</option>
-                    </select>
-                  </label>
-                  <button type="button" id="btnInfApplyPreset" class="btn-mini">导入预设</button>
-                </div>
-                <div class="row inf-two-col-row">
-                  <label class="grow"><span class="inf-label-title">模式（生成方式）<span class="inf-help" title="streaming 适合长视频连续生成；clip 只生成单段。">?</span></span>
-                    <select id="infMode">
-                      <option value="streaming" selected>streaming（长视频）</option>
-                      <option value="clip">clip（单段）</option>
-                    </select>
-                  </label>
-                  <label class="grow"><span class="inf-label-title">分辨率（输出清晰度）<span class="inf-help" title="480 更省显存更快；720 清晰度更高但更慢、占显存更多。">?</span></span>
-                    <select id="infSize">
-                      <option value="infinitetalk-480" selected>infinitetalk-480</option>
-                      <option value="infinitetalk-720">infinitetalk-720</option>
-                    </select>
-                  </label>
-                  <label class="grow"><span class="inf-label-title">采样步数（质量/速度）<span class="inf-help" title="步数越高质量通常更稳，但耗时更长。常用 12~30。">?</span></span>
-                    <input type="number" id="infSampleSteps" min="4" max="80" step="1" value="8" />
-                  </label>
-                  <label class="grow"><span class="inf-label-title">目标帧数（本次生成）<span class="inf-help" title="对应 frame_num。Wan multitalk 要求帧数为 4n+1（如 17、81、101），与内部掩码时间维对齐；须 <= 最大帧数。16fps 下约 帧数/16 秒。">?</span></span>
-                    <input type="number" id="infFrameNum" min="17" max="2397" step="1" value="81" />
-                  </label>
-                  <label class="grow"><span class="inf-label-title">最大帧数（硬上限）<span class="inf-help" title="对应 max_frame_num，须为 4n+1 且 >= 目标帧数。上传到 ECS 时也会用该值在本机裁切音频长度。">?</span></span>
-                    <input type="number" id="infMaxFrames" min="17" max="2397" step="1" value="81" />
-                  </label>
-                </div>
-                <div class="row inf-two-col-row">
-                  <label class="grow"><span class="inf-label-title">运动参考窗口<span class="inf-help" title="控制运动驱动窗口，通常保持 9。偏离太大可能影响稳定性。">?</span></span>
-                    <input type="number" id="infMotionFrame" min="1" max="25" step="1" value="9" />
-                  </label>
-                  <label class="grow"><span class="inf-label-title">显存占用控制<span class="inf-help" title="0 表示尽量省显存；值越大通常显存占用越高。显存不足优先用 0。">?</span></span>
-                    <input type="number" id="infNumPersistent" min="0" step="1" value="0" />
-                  </label>
-                  <label class="grow"><span class="inf-label-title">文本描述（可选）<span class="inf-help" title="用于提供场景语义提示；留空使用默认描述即可。">?</span></span>
-                    <input type="text" id="infPrompt" placeholder="A person speaking to camera with subtle, natural lip movement; mouth not wide open; photorealistic skin and teeth." />
-                  </label>
-                </div>
-                <p class="hint">
-                  <strong>基础参数说明：</strong>
-                  <code>mode</code> 选 <code>streaming</code> 更适合长视频；<code>clip</code> 下提交时会自动把 <code>frame_num</code> 同步为 <code>max_frame_num</code>（避免输出明显短于音频）；
-                  <code>sample_steps</code> 越大越慢但通常更稳；
-                  <code>frame_num</code> / <code>max_frame_num</code> 须为 <strong>4n+1</strong>（与 multitalk 掩码一致）；<code>max_frame_num</code> 为硬上限（需 <code>frame_num <= max_frame_num</code>，16fps 下约 <code>帧数/16</code> 秒）；
-                  <code>motion_frame</code> 建议保持 9 附近；
-                  <code>num_persistent_param_in_dit=0</code> 更省显存。
-                </p>
-                <details class="hook-mgr-mod inf-adv-details" id="infInfiniteTalkAdvDetails">
-                  <summary>高级参数（可选）</summary>
-                  <div class="row">
-                    <label class="grow"><span class="inf-label-title">采样偏移<span class="inf-help" title="高级采样参数；通常留空使用模型默认值。">?</span></span>
-                      <input type="number" id="infSampleShift" step="0.1" placeholder="留空用默认" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">文本引导强度<span class="inf-help" title="值越大越受文本提示影响；过高可能不稳定。">?</span></span>
-                      <input type="number" id="infTextGuide" step="0.1" placeholder="默认 5" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">音频引导强度<span class="inf-help" title="值越大越强调口型/音频对齐；常用 3~5。">?</span></span>
-                      <input type="number" id="infAudioGuide" step="0.1" placeholder="默认 4" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">随机种子<span class="inf-help" title="固定后可复现同参数结果；不同种子会产生不同细节。">?</span></span>
-                      <input type="number" id="infBaseSeed" step="1" placeholder="默认 42" />
-                    </label>
-                  </div>
-                  <div class="row">
-                    <label class="grow"><span class="inf-label-title">TeaCache 阈值<span class="inf-help" title="TeaCache 加速阈值，通常默认即可。">?</span></span>
-                      <input type="number" id="infTeacacheThresh" step="0.01" placeholder="默认 0.2" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">APG 动量<span class="inf-help" title="APG 高级参数，留空用默认更稳。">?</span></span>
-                      <input type="number" id="infApgMomentum" step="0.01" placeholder="默认 -0.75" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">APG 阈值<span class="inf-help" title="APG 高级阈值，通常保持默认。">?</span></span>
-                      <input type="number" id="infApgNormThreshold" step="0.1" placeholder="默认 55" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">色彩校正强度<span class="inf-help" title="0~1 常用，越大色彩校正越强。">?</span></span>
-                      <input type="number" id="infColorCorrection" step="0.1" placeholder="默认 1.0" />
-                    </label>
-                  </div>
-                  <div class="row">
-                    <label class="grow"><span class="inf-label-title">量化类型（可选）<span class="inf-help" title="例如 fp8；用于降低显存占用，需搭配 quant_dir。">?</span></span>
-                      <input type="text" id="infQuant" placeholder="如 fp8" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">量化权重路径（可选）<span class="inf-help" title="量化模型文件绝对路径；只有启用 quant 时需要。">?</span></span>
-                      <input type="text" id="infQuantDir" placeholder="量化权重路径（绝对路径）" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">LoRA 路径（可选）<span class="inf-help" title="LoRA 权重文件绝对路径，启用后可改变风格/速度。">?</span></span>
-                      <input type="text" id="infLoraDir" placeholder="LoRA 权重路径（绝对路径）" />
-                    </label>
-                    <label class="grow"><span class="inf-label-title">LoRA 强度（可选）<span class="inf-help" title="LoRA 生效强度，常用 0.8~1.2。">?</span></span>
-                      <input type="number" id="infLoraScale" step="0.1" placeholder="默认 1.2" />
-                    </label>
-                  </div>
-                  <div class="row">
-                    <label class="root-flag-label"><input type="checkbox" id="infOffloadModel" checked /> <span>模型分段卸载（省显存） <span class="inf-help" title="开启后通常更省显存，但速度可能略慢。">?</span></span></label>
-                    <label class="root-flag-label"><input type="checkbox" id="infUseTeacache" /> <span>推理加速 <span class="inf-help" title="开启后推理更快，质量可能轻微变化。">?</span></span></label>
-                    <label class="root-flag-label"><input type="checkbox" id="infUseApg" /> <span>引导增强 <span class="inf-help" title="开启 APG 引导增强，建议配合默认参数。">?</span></span></label>
-                    <label class="root-flag-label"><input type="checkbox" id="infSceneSeg" /> <span>视频场景切分 <span class="inf-help" title="输入为视频时可按场景切分处理；图生视频一般可关闭。">?</span></span></label>
-                  </div>
-                  <p class="hint">
-                    <strong>高级参数说明：</strong>
-                    不确定时建议留空使用默认值。
-                    <code>sample_*_guide_scale</code> 控制文本/音频引导强度；
-                    <code>use_teacache</code> 可提速（可能轻微影响细节）；
-                    <code>use_apg</code> 为引导增强；
-                    <code>quant</code>/<code>quant_dir</code> 用于低显存量化权重；
-                    <code>lora_dir</code>/<code>lora_scale</code> 用于 LoRA 风格增强。
-                  </p>
-                </details>
-            </fieldset>
-            <p
-              id="infStatusHint"
-              class="render-scene-hint inf-status-banner"
-              aria-live="polite"
-              hidden
-            ></p>
-            <div class="preview-render-btns inf-main-actions">
-              <button type="button" id="btnInfiniteTalkRun" class="btn-mini">开始渲染（InfiniteTalk）</button>
-              <button type="button" id="btnInfiniteTalkProcCheck" class="btn-mini">检查远程进程</button>
-              <button
-                type="button"
-                id="btnInfiniteTalkDownload"
-                class="btn-mini"
-                hidden
-                disabled
-              >下载 InfiniteTalk 成片</button>
-            </div>
-            <pre id="infProcDetails" class="log inf-upload-details" hidden></pre>
-          </div>
         </div>
       </section>
     </aside>
@@ -1343,12 +1212,22 @@
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">边距 px <code>margin_px</code></span>
+              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
               <input type="number" id="hookInsertNarrationPipMarginPx" step="1" min="0" max="240" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">内层缩放 <code>inner_scale</code></span>
               <input type="number" id="hookInsertNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="空则沿用默认" />
+            </label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
+              <input type="number" id="hookInsertNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
+              <input type="number" id="hookInsertNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
             </label>
           </div>
           <div class="hw-fld-row">
@@ -1535,12 +1414,22 @@
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">边距 px <code>margin_px</code></span>
+              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
               <input type="number" id="hookMgrNarrationPipMarginPx" step="1" min="0" max="240" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">内层缩放 <code>inner_scale</code></span>
               <input type="number" id="hookMgrNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="空则沿用默认" />
+            </label>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
+              <input type="number" id="hookMgrNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
+            </label>
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
+              <input type="number" id="hookMgrNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
             </label>
           </div>
           <div class="hw-fld-row">
@@ -1723,6 +1612,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=176"></script>
+  <script src="/app.js?v=180"></script>
 </body>
 </html>

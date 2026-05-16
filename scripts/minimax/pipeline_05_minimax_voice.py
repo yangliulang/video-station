@@ -33,6 +33,7 @@ import re
 import secrets
 import ssl
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -203,6 +204,53 @@ def minimax_ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+def _ssl_failure_hint(exc_reason: object) -> str:
+    msg = str(exc_reason).lower()
+    if not any(
+        t in msg
+        for t in (
+            "certificate",
+            "ssl",
+            "tls",
+            "unexpected_eof",
+            "eof occurred",
+            "eof while reading",
+            "verify failed",
+            "hostname",
+            "handshake",
+        )
+    ):
+        return ""
+    return (
+        "。若反复出现，请先检查代理/VPN/公司网关；证书链问题可在 account/minimax.env "
+        "配置 MINIMAX_SSL_CA_BUNDLE=account/your-corp-ca.pem，"
+        "或安装/更新 certifi（python3 -m pip install -U certifi）。"
+        "仅可信网络临时调试可设 MINIMAX_SSL_INSECURE=1"
+    )
+
+
+def _url_error_is_transient(reason: object) -> bool:
+    """TLS/链路偶发半开或对端重置，短退避重试通常可恢复。"""
+    s = str(reason or "").lower()
+    if not s:
+        return False
+    return any(
+        n in s
+        for n in (
+            "unexpected_eof",
+            "eof occurred in violation",
+            "eof while reading",
+            "connection reset",
+            "connection aborted",
+            "broken pipe",
+            "errno 54",
+            "errno 104",
+            "timed out",
+            "timeout",
+        )
+    )
+
+
 def video_work_root() -> Path:
     """video-work 根目录（本文件位于 scripts/minimax/）。"""
     return Path(__file__).resolve().parents[2]
@@ -287,6 +335,7 @@ def _request_json(
     body: dict[str, Any] | None = None,
     *,
     timeout_sec: float = 120.0,
+    attempts: int = 3,
 ) -> dict[str, Any]:
     url = f"{api_base()}{path}"
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
@@ -296,17 +345,37 @@ def _request_json(
     }
     req = Request(url, data=data, headers=headers, method=method.upper())
     ctx = minimax_ssl_context()
-    try:
-        with urlopen(req, timeout=timeout_sec, context=ctx) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except HTTPError as e:
+    max_attempts = max(1, int(attempts))
+    last_url_error: URLError | None = None
+    for attempt in range(max_attempts):
         try:
-            raw = e.read().decode("utf-8", errors="replace")
-        except OSError:
-            raw = str(e)
-        raise SystemExit(f"HTTP {e.code} {path}: {raw}") from e
-    except URLError as e:
-        raise SystemExit(f"请求失败 {path}: {e}") from e
+            with urlopen(req, timeout=timeout_sec, context=ctx) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            break
+        except HTTPError as e:
+            try:
+                raw = e.read().decode("utf-8", errors="replace")
+            except OSError:
+                raw = str(e)
+            raise SystemExit(f"HTTP {e.code} {path}: {raw}") from e
+        except URLError as e:
+            last_url_error = e
+            if attempt < max_attempts - 1 and _url_error_is_transient(e.reason):
+                wait_sec = 0.5 + 0.75 * float(attempt)
+                print(
+                    f"MiniMax 请求暂时失败，{wait_sec:.1f}s 后重试 "
+                    f"({attempt + 1}/{max_attempts}) {path}: {e.reason}",
+                    file=sys.stderr,
+                )
+                time.sleep(wait_sec)
+                continue
+            hint = _ssl_failure_hint(e.reason)
+            raise SystemExit(f"请求失败 {path}: {e}{hint}") from e
+    else:
+        if last_url_error is not None:
+            hint = _ssl_failure_hint(last_url_error.reason)
+            raise SystemExit(f"请求失败 {path}: {last_url_error}{hint}") from last_url_error
+        raise SystemExit(f"请求失败 {path}: 未知网络错误")
     try:
         out: dict[str, Any] = json.loads(raw)
     except json.JSONDecodeError:

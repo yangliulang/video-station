@@ -9,8 +9,8 @@
   },
   "minimax": {
     "model": "speech-2.8-hd",
-    "speed": 1.08,
-    "emotion": "happy",
+    "speed": 1.125,
+    "emotion": "calm",
     "cache": {
       "enabled": true,
       "dir": "voice/_cache"
@@ -97,7 +97,7 @@
     "enabled": true,
     "color": "#081018",
     "media": "brand/sence_loading.mp4",
-    "media_playback_speed": 0.3
+    "media_playback_speed": 1
   },
   "default_assets": {
     "mute_video": true,

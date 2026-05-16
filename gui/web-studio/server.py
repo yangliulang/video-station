@@ -32,7 +32,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Annotated, Any, Callable
 
 import json5
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
@@ -40,6 +40,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from longcat_batch import (
+    batch_job_get,
+    batch_job_new,
+    batch_job_update,
+    build_voice_segments_plan,
+    default_batch_dir_rel,
+    stitch_longcat_batch,
+)
 
 HERE = Path(__file__).resolve().parent
 VIDEO_WORK = HERE.parent.parent
@@ -478,9 +487,35 @@ class InfiniteTalkRenderBody(BaseModel):
 
 
 class WaveSpeedCalculateBody(BaseModel):
-    """代理控制台计价接口的请求体（仅转发 inputs，model_uuid 由服务端固定）。"""
+    """代理控制台 model_product/calculate；可选 model_uuid（与提交所用模型一致）。"""
 
     inputs: dict[str, Any] = Field(..., description="与 model_product/calculate 的 inputs 字段一致")
+    model_uuid: str | None = Field(
+        None,
+        description="wavespeed-ai/infinitetalk（默认）或 wavespeed-ai/longcat-avatar",
+    )
+
+
+class LongcatBatchStartBody(BaseModel):
+    """LongCat 批量：按模版扫描 voice 片段并多次提交（参考图共用一条直链）。"""
+
+    template_path: str = Field(..., description="scene 下模版，如 scene/foo.json5")
+    image_url: str = Field(..., description="参考图 WaveSpeed https 直链")
+    resolution: str = Field("720p", description="480p 或 720p")
+    prompt: str = ""
+    seed: int = -1
+    out_dir_rel: str = Field(
+        "",
+        description="输出目录相对项目根；默认同 material/longcat_batch/{stem}",
+    )
+
+
+class LongcatBatchStitchBody(BaseModel):
+    template_path: str = Field(..., description="与批量渲染时相同的 scene 模版路径")
+    dir_rel: str = Field(
+        ...,
+        description="批量 mp4 所在目录（相对项目根），如 material/longcat_batch/pipeline_scene_template",
+    )
 
 
 class DuplicateBody(BaseModel):
@@ -704,11 +739,16 @@ def _minimax_api_base() -> str:
     return "https://api.minimaxi.com"
 
 
-def _minimax_ssl_verify_enabled() -> bool:
-    """是否校验对等证书。可在公司代理/自签链环境下关闭（仅限可信网络）。"""
+def _urllib_https_verify_enabled() -> bool:
+    """本机出站 HTTPS（MiniMax、WaveSpeed、远程 audio/image URL 校验时长等）是否校验证书。"""
     for src in (
+        os.environ.get("VIDEO_WORK_SSL_VERIFY"),
+        os.environ.get("WAVESPEED_SSL_VERIFY"),
         os.environ.get("MINIMAX_SSL_VERIFY"),
         _read_minimax_env_value("MINIMAX_SSL_VERIFY"),
+        _read_wavespeed_env_value("VIDEO_WORK_SSL_VERIFY"),
+        _read_wavespeed_env_value("WAVESPEED_SSL_VERIFY"),
+        _read_wavespeed_env_value("MINIMAX_SSL_VERIFY"),
     ):
         if src is None:
             continue
@@ -720,20 +760,21 @@ def _minimax_ssl_verify_enabled() -> bool:
     return True
 
 
-def _minimax_ssl_cafile() -> str | None:
-    """返回首个存在的 PEM 路径；任一候选非空但都无效时抛错。"""
+def _urllib_https_cafile() -> str | None:
+    """返回首个存在的 PEM；候选非空但都无效时抛错。"""
     raw_list: list[str] = []
-    v = os.environ.get("MINIMAX_SSL_CAFILE", "").strip()
-    if v:
-        raw_list.append(v)
-    v = os.environ.get("SSL_CERT_FILE", "").strip()
-    if v:
-        raw_list.append(v)
-    ev = _read_minimax_env_value("MINIMAX_SSL_CAFILE")
-    if ev and str(ev).strip():
-        s = str(ev).strip()
-        if s not in raw_list:
-            raw_list.append(s)
+    for getter in (
+        lambda: os.environ.get("VIDEO_WORK_SSL_CAFILE", "").strip(),
+        lambda: os.environ.get("WAVESPEED_SSL_CAFILE", "").strip(),
+        lambda: os.environ.get("MINIMAX_SSL_CAFILE", "").strip(),
+        lambda: os.environ.get("SSL_CERT_FILE", "").strip(),
+        lambda: (_read_minimax_env_value("MINIMAX_SSL_CAFILE") or "").strip(),
+        lambda: (_read_wavespeed_env_value("VIDEO_WORK_SSL_CAFILE") or "").strip(),
+        lambda: (_read_wavespeed_env_value("WAVESPEED_SSL_CAFILE") or "").strip(),
+    ):
+        v = getter()
+        if v and v not in raw_list:
+            raw_list.append(v)
 
     tried: list[str] = []
     for raw in raw_list:
@@ -748,27 +789,27 @@ def _minimax_ssl_cafile() -> str | None:
     if raw_list:
         raise HTTPException(
             status_code=500,
-            detail="MINIMAX_SSL_CAFILE / SSL_CERT_FILE 均不是有效文件，已尝试："
+            detail="SSL 自定义 CA 路径无效（VIDEO_WORK_SSL_CAFILE / WAVESPEED_SSL_CAFILE / MINIMAX_SSL_CAFILE / SSL_CERT_FILE），已尝试："
             + "; ".join(tried),
         )
     return None
 
 
-def _minimax_ssl_context() -> ssl.SSLContext | None:
+def _urllib_https_ssl_context() -> ssl.SSLContext:
     """
-    供 urllib 访问 MiniMax 及下载返回图片 URL 时使用。
-    - 默认 None：与系统默认校验一致。
-    - MINIMAX_SSL_VERIFY=0：关闭校验（易遭中间人攻击，仅用于解决本机证书链问题）。
-    - MINIMAX_SSL_CAFILE：信任自定义根证书（推荐替代关闭校验）。
-    环境变量优先；未设置时读取 account/minimax.env 中同名项。
-    若已安装 certifi，在未指定 CA 文件且未关闭校验时优先使用其 CA 包（缓解部分环境根证书不全）。
+    本机出站 urllib HTTPS：MiniMax、WaveSpeed API（InfiniteTalk / LongCat / 上传 / 计价）、
+    远程 audio/image 直链 ffprobe 等。
+    - ``WAVESPEED_SSL_VERIFY=0`` 或 ``VIDEO_WORK_SSL_VERIFY=0`` 或 ``MINIMAX_SSL_VERIFY=0``
+      （及 wavespeed.env / minimax.env 同名）：关闭校验（仅可信网络）。
+    - ``*_SSL_CAFILE`` / ``SSL_CERT_FILE``：信任自定义 PEM。
+    已安装 certifi 时用其 CA 包；否则退回 ``ssl.create_default_context()``。
+    WaveSpeed 域名下对 EOF/reset 类瞬态错误另有短重试（见 ``_wavespeed_urlopen_read_json``）。
     """
-    if not _minimax_ssl_verify_enabled():
+    if not _urllib_https_verify_enabled():
         return ssl._create_unverified_context()
-    ca = _minimax_ssl_cafile()
+    ca = _urllib_https_cafile()
     if ca:
-        ctx = ssl.create_default_context(cafile=ca)
-        return ctx
+        return ssl.create_default_context(cafile=ca)
     try:
         import certifi
 
@@ -777,16 +818,50 @@ def _minimax_ssl_context() -> ssl.SSLContext | None:
             return ssl.create_default_context(cafile=bundle)
     except ImportError:
         pass
-    return None
+    return ssl.create_default_context()
 
 
 def _ssl_failure_hint(exc_reason: object) -> str:
     msg = str(exc_reason).lower()
-    if "certificate" not in msg and "ssl" not in msg:
+    if not any(
+        t in msg
+        for t in (
+            "certificate",
+            "ssl",
+            "tls",
+            "unexpected_eof",
+            "eof occurred",
+            "eof while reading",
+            "verify failed",
+            "hostname",
+            "handshake",
+        )
+    ):
         return ""
     return (
-        " 可在 account/minimax.env 设置 MINIMAX_SSL_VERIFY=0（仅可信网络）"
-        " 或 MINIMAX_SSL_CAFILE=公司根证书.pem；也可安装 certifi（pip install certifi）后重启服务。"
+        " 可设环境变量 WAVESPEED_SSL_VERIFY=0 或 VIDEO_WORK_SSL_VERIFY=0（仅可信网络），"
+        " 或在 account/wavespeed.env、minimax.env 中写同名项；也可配置 WAVESPEED_SSL_CAFILE 等 PEM。"
+        " 建议安装 certifi 后重启服务（对应 Python：python3 -m pip install certifi）。"
+    )
+
+
+def _urllib_is_transient_url_error(reason: object) -> bool:
+    """TLS/链路偶发半开或对端重置，短时退避重试常可恢复（与是否关闭证书校验无关）。"""
+    s = str(reason or "").lower()
+    if not s:
+        return False
+    return any(
+        n in s
+        for n in (
+            "unexpected_eof",
+            "eof occurred in violation",
+            "eof while reading",
+            "connection reset",
+            "connection aborted",
+            "broken pipe",
+            "errno 54",
+            "errno 104",
+        )
     )
 
 
@@ -807,11 +882,9 @@ def _http_json(
         data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         hdrs["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
-    ctx = _minimax_ssl_context()
+    ctx = _urllib_https_ssl_context()
     try:
-        open_kw: dict[str, Any] = {"timeout": timeout}
-        if ctx is not None:
-            open_kw["context"] = ctx
+        open_kw: dict[str, Any] = {"timeout": timeout, "context": ctx}
         with urllib.request.urlopen(req, **open_kw) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw) if raw.strip() else {}
@@ -841,26 +914,67 @@ def _minimax_raise_if_error(resp: dict[str, Any], prefix: str = "MiniMax") -> No
             )
 
 
-def _download_url_bytes(url: str, timeout: float = 300.0) -> bytes:
+def _download_url_bytes(
+    url: str,
+    timeout: float = 300.0,
+    *,
+    max_attempts: int = 8,
+    retry_base_sec: float = 2.0,
+) -> bytes:
+    """GET 直链二进制；对 CDN/链路瞬断与 TLS EOF 做指数退避重试。"""
     u = url.strip()
     if not u.startswith("http"):
         u = "https://" + u.lstrip("/")
     req = urllib.request.Request(u, method="GET")
-    ctx = _minimax_ssl_context()
-    try:
-        open_kw: dict[str, Any] = {"timeout": timeout}
-        if ctx is not None:
-            open_kw["context"] = ctx
-        with urllib.request.urlopen(req, **open_kw) as resp:
-            return resp.read()
-    except urllib.error.HTTPError as e:
-        raise HTTPException(
-            status_code=502,
-            detail=f"下载素材失败 HTTP {e.code}",
-        ) from e
-    except urllib.error.URLError as e:
-        hint = _ssl_failure_hint(e.reason)
-        raise HTTPException(status_code=502, detail=f"下载素材失败: {e.reason}.{hint}") from e
+    ctx = _urllib_https_ssl_context()
+    open_kw: dict[str, Any] = {"timeout": timeout, "context": ctx}
+    last_detail = ""
+
+    def _sleep_backoff(attempt: int) -> None:
+        time.sleep(min(60.0, retry_base_sec * (1.8**attempt)))
+
+    for attempt in range(max_attempts):
+        try:
+            with urllib.request.urlopen(req, **open_kw) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            last_detail = f"HTTP {e.code}"
+            if (
+                e.code in (408, 425, 429, 500, 502, 503, 504)
+                and attempt < max_attempts - 1
+            ):
+                _sleep_backoff(attempt)
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail=f"下载素材失败 HTTP {e.code}",
+            ) from e
+        except urllib.error.URLError as e:
+            last_detail = str(e.reason)
+            if _urllib_is_transient_url_error(e.reason) and attempt < max_attempts - 1:
+                _sleep_backoff(attempt)
+                continue
+            hint = _ssl_failure_hint(e.reason)
+            raise HTTPException(
+                status_code=502,
+                detail=f"下载素材失败: {e.reason}.{hint}",
+            ) from e
+        except (TimeoutError, ssl.SSLError, OSError) as e:
+            msg = str(e)
+            last_detail = msg
+            if _urllib_is_transient_url_error(msg) and attempt < max_attempts - 1:
+                _sleep_backoff(attempt)
+                continue
+            hint = _ssl_failure_hint(msg)
+            raise HTTPException(
+                status_code=502,
+                detail=f"下载素材失败: {msg[:280]}.{hint}",
+            ) from e
+
+    raise HTTPException(
+        status_code=502,
+        detail=f"下载素材失败：已重试 {max_attempts} 次仍失败：{last_detail[:400]}",
+    )
 
 
 def _safe_asset_keyword(name: str) -> str:
@@ -2306,6 +2420,7 @@ def _run_bg_cmd_job(
     code: int | None = None
     try:
         env = os.environ.copy()
+        env.setdefault("PYTHONUNBUFFERED", "1")
         nvm = Path.home() / ".nvm/versions/node/v22.22.1/bin"
         if nvm.is_dir():
             env["PATH"] = f"{nvm}:{env.get('PATH', '')}"
@@ -3906,15 +4021,42 @@ def api_audio_file(path: str = Query(..., description="相对 audio/，与 manif
     )
 
 
-# --- WaveSpeed InfiniteTalk（image + audio → 口播视频），参见文档 ---
+# --- WaveSpeed 口播视频 API：InfiniteTalk、LongCat Avatar ---
 # https://wavespeed.ai/docs/docs-api/wavespeed-ai/infinitetalk
+# https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar （见 gui/web-studio/longCat.md）
 
 WAVESPEED_API_V3 = "https://api.wavespeed.ai/api/v3"
+WAVESPEED_GPT_IMAGE_2_EDIT_PATH = "openai/gpt-image-2/edit"
+_WAVESPEED_GPTIMG2_ASPECT_RATIOS = frozenset(
+    {
+        "1:1",
+        "3:2",
+        "2:3",
+        "3:4",
+        "4:3",
+        "4:5",
+        "5:4",
+        "9:16",
+        "16:9",
+        "21:9",
+    }
+)
+_WAVESPEED_GPTIMG2_RESOLUTIONS = frozenset({"1k", "2k", "4k"})
+_WAVESPEED_GPTIMG2_QUALITY = frozenset({"low", "medium", "high"})
+_WAVESPEED_GPTIMG2_OUTPUT_FMT = frozenset({"png", "jpeg", "jpg", "webp"})
+_WAVESPEED_GPTIMG2_IMAGE_EXT = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".tif"}
+)
 WAVESPEED_CENTER_CALCULATE_URL = (
     "https://wavespeed.ai/center/default/api/v1/model_product/calculate"
 )
 WAVESPEED_INF_MODEL_UUID = "wavespeed-ai/infinitetalk"
+WAVESPEED_LONGCAT_MODEL_UUID = "wavespeed-ai/longcat-avatar"
+_WAVESPEED_CALC_MODEL_UUIDS = frozenset(
+    {WAVESPEED_INF_MODEL_UUID, WAVESPEED_LONGCAT_MODEL_UUID}
+)
 _WAVESPEED_INF_MAX_AUDIO_SEC = 600.0
+_WAVESPEED_LONGCAT_MAX_AUDIO_SEC = 120.0
 _WS_INF_AUDIO_EXT = {
     ".wav",
     ".mp3",
@@ -3945,6 +4087,28 @@ def _wavespeed_env_path() -> Path:
     return (VIDEO_WORK / "account" / "wavespeed.env").resolve()
 
 
+def _read_wavespeed_env_value(key: str) -> str | None:
+    """读取 account/wavespeed.env（或 WAVESPEED_ENV_FILE）中的键，大小写不敏感。"""
+    wan = key.strip().upper()
+    path = _wavespeed_env_path()
+    if not path.is_file():
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, val = line.partition("=")
+        if k.strip().upper() != wan:
+            continue
+        val = val.strip().strip('"').strip("'")
+        return val if val else None
+    return None
+
+
 def _wavespeed_api_key() -> str:
     key = os.environ.get("WAVESPEED_API_KEY", "").strip()
     if key:
@@ -3971,14 +4135,79 @@ def _wavespeed_api_key() -> str:
 
 
 def _wavespeed_unpack(resp: dict[str, Any]) -> dict[str, Any]:
-    if resp.get("code") != 200:
+    """解析 WaveSpeed HTTP JSON：多数 POST 返回 ``{ \"code\": 200, \"data\": {...} }``；
+    GET ``/predictions/{id}/result`` 等常为文档中的扁平 Prediction（仅含 ``id``/``status``/``outputs`` 等，
+    **无** ``code`` 字段）。后者若误判为错误会导致轮询一律 502。"""
+    if not isinstance(resp, dict):
+        return {}
+    code = resp.get("code")
+    code_ok = code == 200 or str(code) == "200"
+    if code_ok:
+        data = resp.get("data")
+        return data if isinstance(data, dict) else {}
+    if code is not None and code != "" and not code_ok:
         msg = str(resp.get("message", "") or "").strip()
         raise HTTPException(
             status_code=502,
-            detail=f"WaveSpeed API 错误 {resp.get('code')}: {msg}".strip(),
+            detail=f"WaveSpeed API 错误 {code}: {msg}".strip(),
         )
-    data = resp.get("data")
-    return data if isinstance(data, dict) else {}
+    # 扁平 Prediction（或等价结构）：无顶层 code / 或非标准包裹层
+    if "status" in resp:
+        return resp
+    return resp
+
+
+def _wavespeed_urlopen_read_json(
+    req: urllib.request.Request,
+    *,
+    timeout: float,
+    label: str = "WaveSpeed",
+    attempts: int = 3,
+) -> Any:
+    """WaveSpeed urllib 出站：与 LongCat/InfiniteTalk/上传共用 SSL 上下文，并对 EOF/reset 类错误短重试。"""
+    ctx = _urllib_https_ssl_context()
+    open_kw: dict[str, Any] = {"timeout": timeout, "context": ctx}
+    max_attempts = max(1, int(attempts))
+    last_url: urllib.error.URLError | None = None
+    for attempt in range(max_attempts):
+        try:
+            with urllib.request.urlopen(req, **open_kw) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                if not raw.strip():
+                    return {}
+                try:
+                    return json.loads(raw)
+                except json.JSONDecodeError:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"{label} 返回非 JSON",
+                    ) from None
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            raise HTTPException(
+                status_code=502,
+                detail=f"{label} HTTP {e.code}: {err_body[:1600]}",
+            ) from e
+        except urllib.error.URLError as e:
+            last_url = e
+            if (
+                attempt < max_attempts - 1
+                and _urllib_is_transient_url_error(e.reason)
+            ):
+                time.sleep(0.4 + 0.55 * float(attempt))
+                continue
+            hint = _ssl_failure_hint(e.reason)
+            raise HTTPException(
+                status_code=502,
+                detail=f"{label} 网络错误: {e.reason}.{hint}",
+            ) from e
+    if last_url is not None:
+        hint = _ssl_failure_hint(last_url.reason)
+        raise HTTPException(
+            status_code=502,
+            detail=f"{label} 网络错误: {last_url.reason}.{hint}",
+        ) from last_url
+    return {}
 
 
 def _wavespeed_request_json(
@@ -3995,26 +4224,8 @@ def _wavespeed_request_json(
         data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         hdrs["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method=method)
-    ctx = _minimax_ssl_context()
-    try:
-        open_kw: dict[str, Any] = {"timeout": timeout}
-        if ctx is not None:
-            open_kw["context"] = ctx
-        with urllib.request.urlopen(req, **open_kw) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw.strip() else {}
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed HTTP {e.code}: {err_body[:1600]}",
-        ) from e
-    except urllib.error.URLError as e:
-        hint = _ssl_failure_hint(e.reason)
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed 网络错误: {e.reason}.{hint}",
-        ) from e
+    out = _wavespeed_urlopen_read_json(req, timeout=timeout, label="WaveSpeed")
+    return out if isinstance(out, dict) else {}
 
 
 def _wavespeed_center_post_json(
@@ -4028,34 +4239,9 @@ def _wavespeed_center_post_json(
     }
     data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data_bytes, headers=hdrs, method="POST")
-    ctx = _minimax_ssl_context()
-    try:
-        open_kw: dict[str, Any] = {"timeout": timeout}
-        if ctx is not None:
-            open_kw["context"] = ctx
-        with urllib.request.urlopen(req, **open_kw) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            if not raw.strip():
-                return {}
-            try:
-                return json.loads(raw)
-            except json.JSONDecodeError:
-                raise HTTPException(
-                    status_code=502,
-                    detail="WaveSpeed 计价接口返回非 JSON",
-                ) from None
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed 计价 HTTP {e.code}: {err_body[:1600]}",
-        ) from e
-    except urllib.error.URLError as e:
-        hint = _ssl_failure_hint(e.reason)
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed 计价网络错误: {e.reason}.{hint}",
-        ) from e
+    return _wavespeed_urlopen_read_json(
+        req, timeout=timeout, label="WaveSpeed 计价", attempts=3
+    )
 
 
 def _wavespeed_safe_upload_filename(name: str, fallback: str) -> str:
@@ -4092,26 +4278,11 @@ def _wavespeed_upload_media_binary(api_key: str, content: bytes, filename: str) 
         },
         method="POST",
     )
-    ctx = _minimax_ssl_context()
-    try:
-        open_kw: dict[str, Any] = {"timeout": 300.0}
-        if ctx is not None:
-            open_kw["context"] = ctx
-        with urllib.request.urlopen(req, **open_kw) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            parsed = json.loads(raw) if raw.strip() else {}
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed 上传 HTTP {e.code}: {err_body[:1600]}",
-        ) from e
-    except urllib.error.URLError as e:
-        hint = _ssl_failure_hint(e.reason)
-        raise HTTPException(
-            status_code=502,
-            detail=f"WaveSpeed 上传失败: {e.reason}.{hint}",
-        ) from e
+    parsed = _wavespeed_urlopen_read_json(
+        req, timeout=300.0, label="WaveSpeed 上传", attempts=3
+    )
+    if not isinstance(parsed, dict):
+        parsed = {}
     data = _wavespeed_unpack(parsed)
     url_out = data.get("download_url") or data.get("url")
     if not url_out:
@@ -4146,7 +4317,10 @@ def _ffprobe_duration_seconds_any(source: str) -> float:
                 # 下载文件（30秒超时）
                 req = urllib.request.Request(src)
                 req.add_header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
-                with urllib.request.urlopen(req, timeout=30) as response:
+                ssl_ctx = _urllib_https_ssl_context()
+                with urllib.request.urlopen(
+                    req, timeout=30, context=ssl_ctx
+                ) as response:
                     tf.write(response.read())
             # 用 ffprobe 读取本地临时文件
             r = subprocess.run(
@@ -4170,10 +4344,11 @@ def _ffprobe_duration_seconds_any(source: str) -> float:
             except Exception:
                 pass
         except urllib.error.URLError as e:
-            raise HTTPException(
-                status_code=400,
-                detail=f"下载音频失败（网络超时或不可访问）: {str(e)[:200]}"
-            )
+            hint = _ssl_failure_hint(getattr(e, "reason", e))
+            msg = f"下载音频失败（网络超时或不可访问）: {str(e)[:220]}"
+            if hint:
+                msg += hint
+            raise HTTPException(status_code=400, detail=msg)
         except Exception as e:
             raise HTTPException(
                 status_code=400,
@@ -4323,8 +4498,18 @@ def wavespeed_calculate(body: WaveSpeedCalculateBody) -> Any:
     api_key = _wavespeed_api_key()
     if not isinstance(body.inputs, dict):
         raise HTTPException(status_code=400, detail="inputs 须为 JSON 对象")
+    raw_mu = (body.model_uuid or "").strip()
+    mu = raw_mu or WAVESPEED_INF_MODEL_UUID
+    if mu not in _WAVESPEED_CALC_MODEL_UUIDS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"model_uuid 不支持：{mu!r}（允许 {WAVESPEED_INF_MODEL_UUID!r}、"
+                f"{WAVESPEED_LONGCAT_MODEL_UUID!r}）"
+            ),
+        )
     payload = {
-        "model_uuid": WAVESPEED_INF_MODEL_UUID,
+        "model_uuid": mu,
         "inputs": body.inputs,
     }
     return _wavespeed_center_post_json(api_key, WAVESPEED_CENTER_CALCULATE_URL, payload)
@@ -4346,7 +4531,7 @@ async def wavespeed_infinitetalk_submit(
     """
     InfiniteTalk 请求体里的 audio/image 必须是 URL（见官方文档）。
     - 若上传本地文件：服务端先 POST WaveSpeed「媒体上传」接口换 download_url，再提交任务。
-    - 若填写 audio_url/image_url：直接使用（须外网可访问），跳过对应文件上传。
+    - 若填写 audio_url/image_url：服务端会 **HTTPS 拉取**该直链做时长等校验（再走 WaveSpeed 提交），与本机其它出站请求共用 ``_urllib_https_ssl_context``。
     """
     api_key = _wavespeed_api_key()
 
@@ -4473,6 +4658,339 @@ async def wavespeed_infinitetalk_submit(
     return {"prediction_id": str(pid), "status": data.get("status")}
 
 
+@app.post("/api/wavespeed/longcat/submit")
+@app.post("/api/wavespeed/longcat/submit/")
+async def wavespeed_longcat_submit(
+    audio: UploadFile | None = File(None, description="口播音频；与 audio_url 二选一"),
+    image: UploadFile | None = File(None, description="参考人像；与 image_url 二选一"),
+    audio_url: str = Form("", description="已有音频直链"),
+    image_url: str = Form("", description="已有参考图直链"),
+    prompt: str = Form(""),
+    resolution: str = Form("720p"),
+    seed: str = Form("-1"),
+) -> dict[str, Any]:
+    """
+    LongCat Avatar：图 + 音频 → 对口型数字人视频（不含 mask）。
+    文档：https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar
+    单次任务音频建议 ≤120s（与产品页计费封顶一致）。
+    """
+    api_key = _wavespeed_api_key()
+
+    audio_bytes = await _read_upload_bytes(audio)
+    image_bytes = await _read_upload_bytes(image)
+
+    audio_remote = _wavespeed_optional_media_url("音频 audio_url", audio_url)
+    image_remote = _wavespeed_optional_media_url("参考图 image_url", image_url)
+
+    has_audio_file = bool(audio_bytes)
+    has_audio_remote = audio_remote is not None
+    if has_audio_file == has_audio_remote:
+        raise HTTPException(
+            status_code=400,
+            detail="音频须指定其一：上传本地文件，或填写可从外网访问的音频 URL（二者勿同时使用）",
+        )
+    has_img_file = bool(image_bytes)
+    has_img_remote = image_remote is not None
+    if has_img_file == has_img_remote:
+        raise HTTPException(
+            status_code=400,
+            detail="参考图须指定其一：上传本地文件，或填写图片 URL",
+        )
+
+    audio_ext = _safe_suffix(audio.filename or "") if has_audio_file else ""
+    img_ext = _safe_suffix(image.filename or "") if has_img_file else ""
+    if has_audio_file:
+        if audio_ext not in _WS_INF_AUDIO_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"音频扩展名不支持（允许：{', '.join(sorted(_WS_INF_AUDIO_EXT))}）",
+            )
+    if has_img_file:
+        if img_ext not in _WS_INF_IMAGE_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"参考图扩展名不支持（允许：{', '.join(sorted(_WS_INF_IMAGE_EXT))}）",
+            )
+
+    res = (resolution or "720p").strip().lower()
+    if res not in ("480p", "720p"):
+        raise HTTPException(status_code=400, detail="resolution 仅支持 480p / 720p")
+    seed_int = _wavespeed_parse_seed(seed)
+
+    tmp_audio: Path | None = None
+    try:
+        if has_audio_file:
+            with tempfile.NamedTemporaryFile(suffix=audio_ext, delete=False) as tf:
+                tf.write(audio_bytes)
+                tmp_audio = Path(tf.name)
+            dur = _ffprobe_duration_seconds(tmp_audio)
+        else:
+            if audio_remote is None:
+                raise HTTPException(status_code=500, detail="内部错误：缺少音频 URL")
+            dur = _ffprobe_duration_seconds_any(audio_remote)
+        if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"音频时长约 {dur:.1f}s，超过 LongCat 允许的 "
+                    f"{_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s（与产品页单次/计费上限一致）"
+                ),
+            )
+    finally:
+        if tmp_audio is not None:
+            try:
+                tmp_audio.unlink()
+            except OSError:
+                pass
+
+    if has_audio_file:
+        audio_final = _wavespeed_upload_media_binary(
+            api_key, audio_bytes, audio.filename or f"audio{audio_ext}"
+        )
+    else:
+        audio_final = audio_remote  # type: ignore[assignment]
+
+    if has_img_file:
+        image_final = _wavespeed_upload_media_binary(
+            api_key, image_bytes, image.filename or f"image{img_ext}"
+        )
+    else:
+        image_final = image_remote  # type: ignore[assignment]
+
+    payload: dict[str, Any] = {
+        "audio": audio_final,
+        "image": image_final,
+        "resolution": res,
+        "seed": seed_int,
+    }
+    pt = (prompt or "").strip()
+    if pt:
+        payload["prompt"] = pt[:8000]
+
+    submit_url = f"{WAVESPEED_API_V3}/wavespeed-ai/longcat-avatar"
+    wrapped = _wavespeed_request_json(
+        "POST",
+        submit_url,
+        api_key=api_key,
+        body=payload,
+        timeout=180.0,
+    )
+    data = _wavespeed_unpack(wrapped)
+    pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
+    if not pid:
+        raise HTTPException(status_code=502, detail="WaveSpeed 未返回任务 id")
+    return {"prediction_id": str(pid), "status": data.get("status")}
+
+
+def _wavespeed_parse_bool_form(raw: str | None, *, default: bool = True) -> bool:
+    s = (raw or "").strip().lower()
+    if not s:
+        return default
+    return s in ("1", "true", "yes", "on")
+
+
+def _wavespeed_collect_output_urls(data: dict[str, Any]) -> list[str]:
+    """从 WaveSpeed Prediction 或同步响应中提取可下载的图片 URL。"""
+    out: list[str] = []
+    if not isinstance(data, dict):
+        return out
+    outs = data.get("outputs")
+    if isinstance(outs, str) and outs.strip():
+        out.append(outs.strip())
+    elif isinstance(outs, list):
+        for o in outs:
+            if isinstance(o, str) and o.strip():
+                out.append(o.strip())
+            elif isinstance(o, dict):
+                for k in ("url", "output", "image", "uri"):
+                    u = o.get(k)
+                    if isinstance(u, str) and u.strip():
+                        out.append(u.strip())
+                        break
+    o1 = data.get("output")
+    if isinstance(o1, str) and o1.strip():
+        u = o1.strip()
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def _wavespeed_gptimg2_file_ext(output_format: str) -> str:
+    f = (output_format or "png").strip().lower()
+    if f in ("jpeg", "jpg"):
+        return ".jpg"
+    if f == "webp":
+        return ".webp"
+    return ".png"
+
+
+def _wavespeed_poll_prediction_for_outputs(
+    api_key: str,
+    pid: str,
+    *,
+    deadline_monotonic: float,
+    interval: float,
+) -> dict[str, Any]:
+    """轮询 predictions 直至成功且 outputs 非空，或失败/超时。"""
+    last_exc: HTTPException | None = None
+    while time.monotonic() < deadline_monotonic:
+        try:
+            data = _wavespeed_get_prediction_status(api_key, pid)
+        except HTTPException as e:
+            last_exc = e
+            time.sleep(max(0.5, interval))
+            continue
+        st = str(data.get("status", "")).strip().lower()
+        urls = _wavespeed_collect_output_urls(data)
+        if urls:
+            return data
+        if st in ("failed", "error", "canceled", "cancelled"):
+            err = data.get("error")
+            if isinstance(err, dict):
+                err = json.dumps(err, ensure_ascii=False)
+            elif err is not None:
+                err = str(err)
+            raise HTTPException(
+                status_code=502,
+                detail=str(err or "WaveSpeed 任务失败").strip(),
+            ) from last_exc
+        time.sleep(max(0.5, interval))
+    if last_exc:
+        raise last_exc
+    raise HTTPException(
+        status_code=504,
+        detail="等待 WaveSpeed 图片结果超时，请稍后在控制台查看任务",
+    )
+
+
+@app.post("/api/wavespeed/gpt-image-2/edit")
+@app.post("/api/wavespeed/gpt-image-2/edit/")
+async def wavespeed_gpt_image_2_edit(
+    images: Annotated[list[UploadFile], File(description="参考图，至少一张；可多选")],
+    prompt: str = Form(..., description="编辑指令 natural language"),
+    template_path: str = Form(...),
+    scene_index: int = Form(..., ge=0),
+    keyword: str = Form("", description="保存文件名关键词，空则自 prompt 随机截取"),
+    aspect_ratio: str = Form("", description="可选，如 16:9"),
+    resolution: str = Form("1k"),
+    quality: str = Form("medium"),
+    output_format: str = Form("png"),
+    enable_sync_mode: str = Form("true"),
+) -> dict[str, Any]:
+    """
+    OpenAI GPT Image 2 Edit（WaveSpeed 托管），与口播共用 ``WAVESPEED_API_KEY``。
+    参见 https://wavespeed.ai/zh-CN/models/openai/gpt-image-2/edit
+    参考图先经 ``media/upload/binary`` 换直链再提交。
+    """
+    if not images:
+        raise HTTPException(status_code=400, detail="请至少上传一张参考图")
+    p = (prompt or "").strip()
+    if not p:
+        raise HTTPException(status_code=400, detail="prompt 不能为空")
+    api_key = _wavespeed_api_key()
+    image_urls: list[str] = []
+    for uf in images:
+        raw = await uf.read()
+        if not raw:
+            raise HTTPException(status_code=400, detail="参考图文件为空")
+        ext = _safe_suffix(uf.filename or "") or ".png"
+        if ext.lower() not in _WAVESPEED_GPTIMG2_IMAGE_EXT:
+            raise HTTPException(
+                status_code=400,
+                detail=f"参考图格式不支持（{ext}），允许："
+                + ", ".join(sorted(_WAVESPEED_GPTIMG2_IMAGE_EXT)),
+            )
+        fn = uf.filename or f"image{ext}"
+        image_urls.append(_wavespeed_upload_media_binary(api_key, raw, fn))
+
+    ar = (aspect_ratio or "").strip()
+    if ar and ar not in _WAVESPEED_GPTIMG2_ASPECT_RATIOS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"aspect_ratio 不支持 {ar!r}（参见模型文档）",
+        )
+    res = (resolution or "1k").strip().lower()
+    if res not in _WAVESPEED_GPTIMG2_RESOLUTIONS:
+        raise HTTPException(status_code=400, detail="resolution 须为 1k / 2k / 4k")
+    qual = (quality or "medium").strip().lower()
+    if qual not in _WAVESPEED_GPTIMG2_QUALITY:
+        raise HTTPException(
+            status_code=400, detail="quality 须为 low / medium / high",
+        )
+    ofmt = (output_format or "png").strip().lower()
+    if ofmt == "jpg":
+        ofmt = "jpeg"
+    if ofmt not in _WAVESPEED_GPTIMG2_OUTPUT_FMT:
+        raise HTTPException(
+            status_code=400,
+            detail="output_format 须为 png / jpeg / webp",
+        )
+
+    out_dir = _scene_material_dir(template_path, int(scene_index))
+    kw_in = (keyword or "").strip()
+    safe_kw = (
+        _safe_asset_keyword(kw_in) if kw_in else _minimax_save_stem_from_prompt(p)
+    )
+    file_ext = _wavespeed_gptimg2_file_ext(ofmt)
+
+    payload: dict[str, Any] = {
+        "images": image_urls,
+        "prompt": p,
+        "resolution": res,
+        "quality": qual,
+        "output_format": ofmt,
+        "enable_sync_mode": _wavespeed_parse_bool_form(enable_sync_mode, default=True),
+    }
+    if ar:
+        payload["aspect_ratio"] = ar
+
+    submit_url = f"{WAVESPEED_API_V3}/{WAVESPEED_GPT_IMAGE_2_EDIT_PATH}"
+    wrapped = _wavespeed_request_json(
+        "POST",
+        submit_url,
+        api_key=api_key,
+        body=payload,
+        timeout=float(os.environ.get("WAVESPEED_GPTIMG2_HTTP_TIMEOUT", "320")),
+    )
+    data = _wavespeed_unpack(wrapped)
+    out_urls = _wavespeed_collect_output_urls(data)
+    if not out_urls:
+        pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
+        if pid:
+            max_sec = float(os.environ.get("WAVESPEED_GPTIMG2_POLL_MAX_SEC", "900"))
+            interval = float(os.environ.get("WAVESPEED_GPTIMG2_POLL_INTERVAL", "2.8"))
+            data = _wavespeed_poll_prediction_for_outputs(
+                api_key,
+                str(pid),
+                deadline_monotonic=time.monotonic() + max_sec,
+                interval=interval,
+            )
+            out_urls = _wavespeed_collect_output_urls(data)
+    if not out_urls:
+        raise HTTPException(
+            status_code=502,
+            detail="WaveSpeed 未返回图片下载 URL（可关闭 enable_sync_mode 重试或查看控制台）",
+        )
+
+    saved_rels: list[str] = []
+    for idx, u in enumerate(out_urls):
+        suffix = "" if idx == 0 else f"_{idx + 1}"
+        fname_base = f"{safe_kw}{suffix}"
+        dest = _unique_dest(out_dir, fname_base, file_ext)
+        dest.write_bytes(_download_url_bytes(u))
+        saved_rels.append(dest.relative_to(VIDEO_WORK.resolve()).as_posix())
+
+    return {
+        "saved": saved_rels,
+        "dir": out_dir.relative_to(VIDEO_WORK.resolve()).as_posix(),
+        "prediction_id": str(
+            data.get("id") or data.get("prediction_id") or ""
+        ).strip()
+        or None,
+        "status": data.get("status"),
+    }
+
+
 def _wavespeed_get_prediction_status(api_key: str, pid: str) -> dict[str, Any]:
     """优先文档推荐的 …/result；若 404 再尝试 …/predictions/{id}。"""
     qid = urllib.parse.quote(pid, safe="")
@@ -4521,6 +5039,408 @@ def wavespeed_infinitetalk_result(prediction_id: str) -> dict[str, Any]:
     }
 
 
+@app.get("/api/wavespeed/longcat/result/{prediction_id}")
+def wavespeed_longcat_result(prediction_id: str) -> dict[str, Any]:
+    """LongCat 与 InfiniteTalk 共用 WaveSpeed predictions 查询。"""
+    return wavespeed_infinitetalk_result(prediction_id)
+
+
+def _wavespeed_longcat_submit_and_wait_video_url(
+    *,
+    api_key: str,
+    audio_url: str,
+    image_url: str,
+    prompt: str,
+    resolution: str,
+    seed_int: int,
+    fast_poll_interval: float = 2.8,
+    fast_phase_sec: float = 600.0,
+    slow_poll_interval: float = 300.0,
+    status_notify_interval: float = 30.0,
+    on_status: "Callable[[str, float], None] | None" = None,  # noqa: UP007
+) -> str:
+    """提交 LongCat 任务并等待成片 URL。
+
+    轮询策略：前 fast_phase_sec 秒每隔 fast_poll_interval 秒快速探测远端状态；之后切换
+    为每 slow_poll_interval 秒（默认 5 分钟）慢速探测。无硬性超时上限，直到远端任务成功、
+    失败或被取消为止。
+
+    on_status(pid, elapsed_sec) 每隔 status_notify_interval 秒（默认 30 秒）被调用一次，
+    供调用方更新 UI 进度；慢速阶段每次探测前也会触发（保证 5 分钟一次可见更新）。
+    """
+    res = (resolution or "720p").strip().lower()
+    if res not in ("480p", "720p"):
+        raise HTTPException(status_code=400, detail="resolution 仅支持 480p / 720p")
+    payload: dict[str, Any] = {
+        "audio": audio_url,
+        "image": image_url,
+        "resolution": res,
+        "seed": seed_int,
+    }
+    pt = (prompt or "").strip()
+    if pt:
+        payload["prompt"] = pt[:8000]
+    submit_url = f"{WAVESPEED_API_V3}/wavespeed-ai/longcat-avatar"
+    wrapped = _wavespeed_request_json(
+        "POST",
+        submit_url,
+        api_key=api_key,
+        body=payload,
+        timeout=180.0,
+    )
+    data = _wavespeed_unpack(wrapped)
+    pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
+    if not pid:
+        raise HTTPException(status_code=502, detail="WaveSpeed 未返回任务 id")
+    pid_s = str(pid)
+    t_start = time.monotonic()
+    in_slow_phase = False
+    last_status_notify = -1.0  # 首次立即触发
+    last_exc: HTTPException | None = None
+
+    while True:
+        elapsed = time.monotonic() - t_start
+
+        # 切换到慢速阶段
+        if not in_slow_phase and elapsed >= fast_phase_sec:
+            in_slow_phase = True
+
+        current_interval = slow_poll_interval if in_slow_phase else fast_poll_interval
+
+        # 定期状态回调：快速阶段每 30 秒 / 慢速阶段每次探测前
+        should_notify = (
+            in_slow_phase
+            or (elapsed - last_status_notify) >= status_notify_interval
+        )
+        if should_notify and on_status is not None:
+            last_status_notify = elapsed
+            try:
+                on_status(pid_s, elapsed)
+            except Exception:
+                pass
+
+        try:
+            pdata = _wavespeed_get_prediction_status(api_key, pid_s)
+        except HTTPException as e:
+            last_exc = e
+            time.sleep(max(0.5, current_interval))
+            continue
+
+        urls = _wavespeed_collect_output_urls(pdata)
+        if urls:
+            u = str(urls[0]).strip()
+            if u:
+                return u
+
+        st = str(pdata.get("status", "")).strip().lower()
+        if st in ("failed", "error", "canceled", "cancelled"):
+            err = pdata.get("error")
+            if isinstance(err, dict):
+                err_s = json.dumps(err, ensure_ascii=False)
+            elif err is not None:
+                err_s = str(err)
+            else:
+                err_s = ""
+            raise HTTPException(
+                status_code=502,
+                detail=(err_s or "WaveSpeed LongCat 任务失败").strip(),
+            ) from last_exc
+
+        time.sleep(max(0.5, current_interval))
+
+
+def _longcat_batch_segment_mp4_ready(path: Path) -> bool:
+    """输出目录已有可读成片则跳过整段 WaveSpeed（不上传音频、不提交 LongCat、不拉取下载）。
+
+    用于同一 `out_dir` 下失败后再次「开始批量渲染」时断点续跑。若改口播需重渲，请删除对应 `{sid}.mp4`。
+    """
+    try:
+        if not path.is_file() or path.stat().st_size < 4096:
+            return False
+    except OSError:
+        return False
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return False
+    r = subprocess.run(
+        [
+            exe,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if r.returncode != 0:
+        return False
+    try:
+        return float((r.stdout or "").strip()) > 0.05
+    except ValueError:
+        return False
+
+
+def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: Path) -> None:
+    root = VIDEO_WORK.resolve()
+    try:
+        api_key = _wavespeed_api_key()
+    except HTTPException as e:
+        batch_job_update(jid, status="failed", error=str(e.detail))
+        return
+    try:
+        cfg = json5.loads(cfg_path.read_text(encoding="utf-8"))
+        plan = build_voice_segments_plan(
+            cfg,
+            cfg_path,
+            root,
+            longcat_max_sec=_WAVESPEED_LONGCAT_MAX_AUDIO_SEC,
+        )
+    except Exception as e:
+        batch_job_update(jid, status="failed", error=str(e))
+        return
+    if plan.get("errors"):
+        batch_job_update(
+            jid,
+            status="failed",
+            error="；".join(plan["errors"]),
+            warnings=plan.get("warnings"),
+        )
+        return
+    stem = str(plan["stem"])
+    out_rel = (body.out_dir_rel or "").strip() or default_batch_dir_rel(stem)
+    try:
+        out_dir = safe_workspace_relpath(out_rel)
+    except HTTPException as e:
+        batch_job_update(jid, status="failed", error=str(e.detail))
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    img = (body.image_url or "").strip()
+    if not (img.startswith("https://") or img.startswith("http://")):
+        batch_job_update(
+            jid,
+            status="failed",
+            error="参考图须为 http(s) 直链（请先在上方槽位上传参考图）",
+        )
+        return
+
+    to_render = [s for s in plan["segments"] if s.get("kind") in ("scene", "bridge")]
+    resume_done = 0
+    for s in plan["segments"]:
+        if s.get("kind") not in ("scene", "bridge"):
+            continue
+        sid0 = str(s.get("id", ""))
+        if _longcat_batch_segment_mp4_ready(out_dir / f"{sid0}.mp4"):
+            resume_done += 1
+    batch_job_update(
+        jid,
+        status="running",
+        segments_total=len(to_render),
+        segments_done=resume_done,
+        warnings=plan.get("warnings"),
+    )
+    seed_int = _wavespeed_parse_seed(str(body.seed))
+
+    done = resume_done
+    manifest_items: list[dict[str, Any]] = []
+    try:
+        for seg in plan["segments"]:
+            kind = str(seg.get("kind", ""))
+            sid = str(seg.get("id", ""))
+            if kind == "silent":
+                manifest_items.append(
+                    {
+                        "id": sid,
+                        "kind": "silent",
+                        "silent_duration_sec": seg.get("silent_duration_sec"),
+                        "pad_after_sec": seg.get("pad_after_sec"),
+                    }
+                )
+                continue
+            batch_job_update(jid, current=sid)
+            out_mp4 = out_dir / f"{sid}.mp4"
+            if _longcat_batch_segment_mp4_ready(out_mp4):
+                batch_job_update(
+                    jid,
+                    segments_done=done,
+                    current=f"跳过已存在 · {sid}",
+                )
+                manifest_items.append(
+                    {
+                        "id": sid,
+                        "kind": kind,
+                        "video_rel": out_mp4.relative_to(root).as_posix(),
+                        "pad_after_sec": seg.get("pad_after_sec"),
+                    }
+                )
+                continue
+            apath = (root / str(seg.get("audio_rel", ""))).resolve()
+            if not apath.is_file():
+                batch_job_update(
+                    jid,
+                    status="failed",
+                    error=f"缺少音频：{seg.get('audio_rel')}",
+                )
+                return
+            dur = _ffprobe_duration_seconds(apath)
+            if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
+                batch_job_update(
+                    jid,
+                    status="failed",
+                    error=(
+                        f"{seg.get('audio_rel')} 时长 {dur:.1f}s "
+                        f"超过 LongCat 上限 {_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s"
+                    ),
+                )
+                return
+            audio_bytes = apath.read_bytes()
+
+            def _fmt_elapsed(sec: float) -> str:
+                sec = max(0.0, sec)
+                m = int(sec // 60)
+                s = int(sec % 60)
+                return f"{m} 分 {s:02d} 秒" if m else f"{s} 秒"
+
+            def _on_render_status(pid_str: str, elapsed: float) -> None:
+                batch_job_update(
+                    jid,
+                    current=(
+                        f"{sid} · 等待 WaveSpeed 成片，"
+                        f"当前分镜已渲染 {_fmt_elapsed(elapsed)}"
+                        f"（任务 {pid_str[:12]}）"
+                    ),
+                )
+
+            try:
+                audio_url = _wavespeed_upload_media_binary(api_key, audio_bytes, apath.name)
+                vid_url = _wavespeed_longcat_submit_and_wait_video_url(
+                    api_key=api_key,
+                    audio_url=audio_url,
+                    image_url=img,
+                    prompt=body.prompt or "",
+                    resolution=body.resolution,
+                    seed_int=seed_int,
+                    on_status=_on_render_status,
+                )
+            except HTTPException as e:
+                batch_job_update(jid, status="failed", error=str(e.detail))
+                return
+            try:
+                out_mp4.write_bytes(_download_url_bytes(vid_url))
+            except HTTPException as e:
+                batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
+                return
+            except Exception as e:
+                batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
+                return
+            done += 1
+            batch_job_update(jid, segments_done=done)
+            manifest_items.append(
+                {
+                    "id": sid,
+                    "kind": kind,
+                    "video_rel": out_mp4.relative_to(root).as_posix(),
+                    "pad_after_sec": seg.get("pad_after_sec"),
+                }
+            )
+    except Exception as e:
+        batch_job_update(jid, status="failed", error=str(e))
+        return
+
+    manifest = {
+        "template_rel": plan.get("template_rel"),
+        "stem": stem,
+        "resolution": body.resolution,
+        "prompt": body.prompt,
+        "seed": body.seed,
+        "image_url": img,
+        "items": manifest_items,
+        "warnings": plan.get("warnings", []),
+    }
+    try:
+        (out_dir / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    batch_job_update(
+        jid,
+        status="done",
+        current="",
+        out_dir_rel=out_dir.relative_to(root).as_posix(),
+        segments_done=done,
+    )
+
+
+@app.get("/api/wavespeed/longcat/batch/plan")
+def api_longcat_batch_plan(
+    template_path: str = Query(..., description="scene 下模版相对路径"),
+) -> dict[str, Any]:
+    p = safe_scene_config_path(template_path)
+    cfg = json5.loads(p.read_text(encoding="utf-8"))
+    return build_voice_segments_plan(
+        cfg,
+        p,
+        VIDEO_WORK.resolve(),
+        longcat_max_sec=_WAVESPEED_LONGCAT_MAX_AUDIO_SEC,
+    )
+
+
+@app.post("/api/wavespeed/longcat/batch/start")
+@app.post("/api/wavespeed/longcat/batch/start/")
+def api_longcat_batch_start(body: LongcatBatchStartBody) -> dict[str, Any]:
+    cfg_path = safe_scene_config_path(body.template_path)
+    jid = batch_job_new()
+    threading.Thread(
+        target=_longcat_batch_thread_main,
+        args=(jid, body, cfg_path),
+        daemon=True,
+    ).start()
+    return {"job_id": jid}
+
+
+@app.get("/api/wavespeed/longcat/batch/status")
+def api_longcat_batch_status(job_id: str = Query(...)) -> dict[str, Any]:
+    j = batch_job_get(job_id.strip())
+    if not j:
+        raise HTTPException(status_code=404, detail="未知 job_id")
+    return j
+
+
+@app.post("/api/wavespeed/longcat/batch/stitch")
+@app.post("/api/wavespeed/longcat/batch/stitch/")
+def api_longcat_batch_stitch(body: LongcatBatchStitchBody) -> dict[str, Any]:
+    cfg_path = safe_scene_config_path(body.template_path)
+    work_dir = safe_workspace_relpath(body.dir_rel)
+    if not work_dir.is_dir():
+        raise HTTPException(status_code=400, detail="输出目录不存在")
+    cfg_loaded = json5.loads(cfg_path.read_text(encoding="utf-8"))
+    ccan = cfg_loaded.get("canvas") if isinstance(cfg_loaded.get("canvas"), dict) else {}
+    w = int(ccan.get("width", 1280))
+    h = int(ccan.get("height", 720))
+    fps = int(ccan.get("fps", 30))
+    try:
+        return stitch_longcat_batch(
+            root=VIDEO_WORK.resolve(),
+            work_dir=work_dir,
+            canvas_w=w,
+            canvas_h=h,
+            canvas_fps=fps,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
 static_dir = HERE / "static"
 
 
@@ -4557,17 +5477,29 @@ def main() -> None:
         action="store_true",
         help="开启开发调试模式（启用前端热刷新 token 轮询）",
     )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="开发用：监听本目录 server.py 等变更并热重载（改 API 路由后无需手杀进程）",
+    )
     args = parser.parse_args()
 
     global DEBUG_MODE
     DEBUG_MODE = bool(args.debug or _env_bool("CONFIG_STUDIO_DEBUG", False))
 
-    uvicorn.run(
-        app,
-        host=str(args.host),
-        port=int(args.port),
-        reload=False,
-    )
+    host = str(args.host)
+    port = int(args.port)
+    if args.reload:
+        # 须用 import 字符串， workers 才能重载后重新 import 出带新路由的 app
+        uvicorn.run(
+            "server:app",
+            host=host,
+            port=port,
+            reload=True,
+            reload_dirs=[str(HERE)],
+        )
+    else:
+        uvicorn.run(app, host=host, port=port, reload=False)
 
 
 if __name__ == "__main__":

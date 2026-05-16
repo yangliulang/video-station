@@ -1,0 +1,498 @@
+{
+  "output_name": "2026-05-16/us-china-ai-summit/video.mp4",
+  "prompt": "A person speaking to camera; mouth not wide open; natural head movement; professional camera presence; clear speech; precise lip sync",
+  "render_debug": true,
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30
+  },
+  "minimax": {
+    "model": "speech-2.8-hd",
+    "speed": 1.125,
+    "emotion": "calm",
+    "cache": {
+      "enabled": true,
+      "dir": "voice/_cache"
+    }
+  },
+  "subtitles": {
+    "font_name": "Source Han Sans CN Heavy",
+    "font_size": 52,
+    "margin_v": 35,
+    "side_margin": 96,
+    "italic": false,
+    "min_display_units": 8,
+    "bridge_font_name": "PingFang SC",
+    "bridge_font_size": 36,
+    "bridge_margin_v": 40,
+    "bridge_italic": false,
+    "bridge_underline": true
+  },
+  "disclaimer": {
+    "enabled": true,
+    "text": "涉及时事热点，观点仅供参考，请理性看待。",
+    "position": "top_left",
+    "font_size": 16,
+    "font_color": "white@0.72",
+    "margin_h": 20,
+    "margin_v": 22
+  },
+  "global_brand": {
+    "enabled": true,
+    "image": "brand/poster_video.mp4",
+    "shape": "circle",
+    "circle_feather_px": 2,
+    "margin_h": 20,
+    "margin_v": 22,
+    "scale": 0.107,
+    "opacity": 1
+  },
+  "scene_transition": {
+    "crossfade_seconds": 0,
+    "inter_scene_gap_seconds": 0.18
+  },
+  "render": {
+    "workers": 2,
+    "cache": {
+      "enabled": true,
+      "dir": ".render_cache"
+    },
+    "audio_tracks": {
+      "enabled": true,
+      "sidecar_format": "wav",
+      "sidecar_scope": "narration_only",
+      "mux_multi_track": false,
+      "export_sidecars": true
+    }
+  },
+  "preview": {
+    "enabled": true,
+    "image": "brand/poster.png",
+    "filename_suffix": "_poster",
+    "embed_in_mp4": true
+  },
+  "background": {
+    "enabled": true,
+    "color": "#1a3d60",
+    "media": "material/longcat_batch/2026-05-16_us-china-ai-summit/longcat_stitched.mp4",
+    "media_playback_speed": 1
+  },
+  "scenes": [
+    {
+      "text": "这次中美会谈最值得看的，不是红毯、国宴，也不是几句“很成功”的外交话术，<hook id=\"hook_1\"></hook>而是一颗AI芯片背后的大国算账。美国企业想重新打开中国市场，<hook id=\"hook_2\"></hook>中国想要稳定合作，但双方又都不愿把关键技术命门交给对方。今天我们就把这件事讲透：为什么看起来在缓和，<hook id=\"hook_3\"></hook>实际上更像一场边握手、边防备的科技博弈。",
+      "gap_after_sec": 0.28,
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "motion": "none",
+        "pause_before_sec": 0.2
+      },
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/中美国旗并列官方图.jpeg",
+          "is_clear_before_hotwords": true,
+          "is_clear_before_hooks": true,
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/b20b634e63b0cfd6d12f98073bfc4af8.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/0f51ce4328b2bd804bac8dcd8f690a44.png",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "<hook id=\"hook_1\"></hook>先把背景说清楚。特朗普这次访华，带来的不是普通随行名单，而是一整支美国商业代表队<hook id=\"hook_2\"></hook>。<hook id=\"hook_3\"></hook>马斯克、<hook id=\"hook_4\"></hook>黄仁勋、<hook id=\"hook_5\"></hook>库克这些人一起出现在北京，本身就是信号。特斯拉离不开中国工厂和消费者，苹果离不开中国供应链，英伟达更想重新进入中国高端AI芯片市场。所以这次会谈表面是外交，<hook id=\"hook_6\"></hook>底层其实是科技、市场和供应链重新谈边界。",
+      "gap_after_sec": 0.16,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/898dd7f9f7837703e54fa9d41d7f1a10.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/8731a253e940d86420d34a090d94edc3.jpg",
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5,
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/1f8154c22cd212b30b090336301e8d6b.png",
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5
+        },
+        "hook_4": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/黄仁勋.jpeg",
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5,
+          "is_clear_before_hooks": true
+        },
+        "hook_5": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/f7928236b9f07f3664e3ee5f54b91166.jpeg",
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5
+        },
+        "hook_6": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/供应链全球化概念图.jpg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "正面看，双方确实都在释放稳定信号。中方说中国的大门会越开越大，美方也强调希望美国企业进入中国市场。你能明显感觉到，这次双方都在营造一种气氛：关系还可以谈，合作还可以继续。对企业来说，这种气氛很重要。因为苹果、特斯拉、英伟达需要的，未必是一个大标题式突破，而是一个别天天翻桌的经营环境。",
+      "gap_after_sec": 0.2
+    },
+    {
+      "text": "但问题也恰恰在这里。气氛变好，不等于核心矛盾消失。<hook id=\"hook_1\"></hook>最关键的地方是，芯片出口管制这个硬问题，并没有真正被摊开解决。也就是说，最敏感的那个问题，反而还悬在那里。外界之前很<hook id=\"hook_2\"></hook>关注英伟达H200能不能卖给中国，现在能确认的是，部分购买许可有了信号，<hook id=\"hook_3\"></hook>但批准不等于交付，更不等于这条路以后就畅通。",
+      "gap_after_sec": 0.24,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/国产芯片晶圆工厂实拍.jpg",
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/英伟达 H200 单 GPU .jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/集装箱港口物流全景.jpg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "为什么一颗H200会这么敏感？<hook id=\"hook_1\"></hook>因为AI竞争说到底要落到算力上。谁能拿到更强的芯片，谁训练模型、部署应用、做产业升级的速度就可能更快。美国担心先进芯片帮助中国缩小AI差距，所以国会强硬派一定会盯着。<hook id=\"hook_2\"></hook>中国这边也不是只等着买，它也<hook id=\"hook_3\"></hook>担心一旦关键算力过度依赖美国供应链，未来随时可能被卡住。",
+      "gap_after_sec": 0.18,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/a1f0e88b84af5ed164d72ba8d89c87fc.jpeg",
+          "is_clear_before_hooks": true,
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/8a97f31b0c595ac0d2fa6fdf76646f6f.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/b20b634e63b0cfd6d12f98073bfc4af8.jpeg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "所以你会看到一个很微妙的局面。美国企业想卖，中国企业可能想用，但两边政府都在算更大的账。<hook id=\"hook_1\"></hook>美国想继续赚中国市场的钱，又想维持技术领先；中国想利用全球技术和市场合作，又必须推动国产芯片和本土算力体系。结果就是，交易可以谈，渠道可以留，<hook id=\"hook_2\"></hook>但任何一步都会附带条件、限制和安全审查。",
+      "gap_after_sec": 0.2,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/5e3bb0e8b089265e4820db777f7746f7.jpeg",
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "duration_sec": 5,
+          "is_clear_before_hooks": true
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/AI 安全概念海报.jpg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "<hook id=\"hook_1\"></hook>再看稀土。芯片是美国手里的牌，稀土和关键矿产就是中国手里的牌。<hook id=\"hook_2\"></hook>稀土这张牌，中国手里确实很重。尤其是开采、精炼这些环节，美国短期内很难完全绕开。这个点非常关键。因为今天的科技竞争，不只是比谁有芯片设计能力，还要比谁<hook id=\"hook_3\"></hook>控制材料、制造、供应链和产业配套。",
+      "gap_after_sec": 0.22,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/d3110e446cb1eea1fabe167960aedc4b.jpeg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/549a41593b3e206c52f8574e06f9271f.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/华为昇腾 AI 芯片概念图.jpeg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "这也是为什么这次会谈没有那么简单。它不是“中美和好了”，也不是“马上脱钩”。更像是双方都知道彻底断掉代价太大，所以要保留沟通和市场通道；但一碰到AI芯片、稀土、台湾、供应链安全这些硬问题，又谁都不愿意让太多。<hook id=\"hook_1\"></hook>合作是现实需要，防备也是现实需要。",
+      "gap_after_sec": 0.24,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/商务握手剪影.jpeg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "还有一个新变化，是双方开始谈AI安全护栏。说白了，<hook id=\"hook_1\"></hook>就是最强的AI模型，谁能用、怎么用、要不要设边界。这其实是芯片之外的另一层竞争：硬件管制之外，规则也要开始争了。这个说法听起来很理性，但背后是规则制定权的问题。<hook id=\"hook_2\"></hook>谁来定义什么是安全？谁来判断谁能用强模型？这些问题以后可能会变成新的科技规则博弈。",
+      "gap_after_sec": 0.2,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/神经网络可视化图.jpg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/蓝色科技感数字地球.jpg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        }
+      }
+    },
+    {
+      "text": "<hook id=\"hook_1\"></hook>所以这件事对中国科技意味着什么？短期看，它确实有利于市场情绪。只要中美还能见面，还愿意谈，企业和投资人就会觉得最坏的情况暂时没有发生。但长期看，它反而更提醒中国：<hook id=\"hook_2\"></hook>先进芯片可以买当然好，但不能把底层命门只押在外部供应链上。<hook id=\"hook_3\"></hook>国产芯片、算力集群、模型应用、产业场景，都会继续被推到更重要的位置。",
+      "gap_after_sec": 0.28,
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/华为昇腾 AI 芯片概念图.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/29e5fd98e9de9343162366873b7a92c9.jpeg",
+          "duration_sec": 5,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          },
+          "is_clear_before_hooks": true
+        },
+        "hook_3": {
+          "media_fill_canvas": true,
+          "image": "material/2026-05-16_us-china-ai-summit/上海积塔半导体 12 英寸晶圆特写.jpeg",
+          "duration_sec": 5,
+          "is_clear_before_hooks": true,
+          "narration_pip": {
+            "margin_top_px": 80,
+            "margin_left_px": 40,
+            "inner_scale": 1.5,
+            "inner_offset_x": 20,
+            "inner_offset_y": -40
+          }
+        }
+      }
+    },
+    {
+      "text": "最后说我的判断。这次会谈真正定下来的，不是某个具体订单，而是一种新的竞争状态：能做生意的地方继续做，能留通道的地方继续留，但关键技术谁都不会轻易放心。AI时代的中美关系，大概率会长期处在这种状态里：一边握手，一边算账；一边谈合作，一边加速备胎。好了，这期我们就先聊到这里。感谢大家看到最后，如果你也关心AI、芯片和中美科技竞争，欢迎点个关注，也可以转发给朋友一起讨论。你觉得这次会谈是缓和信号，还是新一轮博弈的开始？评论区聊聊，我们下期再见。",
+      "gap_after_sec": 0.42,
+      "bridge_after": {
+        "video": "brand/poster_video.mp4",
+        "mix_video_gain_db": 1,
+        "fit_mode": "contain",
+        "motion": "none",
+        "pause_before_sec": 0.2
+      }
+    }
+  ]
+}

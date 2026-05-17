@@ -24,4 +24,4 @@ gui/web-studio/ecs.env
 face/
 account/
 remotion/
-scene/.*.json5
+scene/

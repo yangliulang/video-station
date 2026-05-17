@@ -287,10 +287,26 @@
         <details class="scene-bgm-mod hooks-defaults-sub" id="hooksDefaultsDetPip">
           <summary id="hooksDefaultsSumPip">口播小窗默认 <code>narration_pip</code></summary>
           <fieldset class="hw-fs scene-bgm-fs" aria-labelledby="hooksDefaultsSumPip">
-          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（<code>margin_top_px</code> 80、<code>margin_left_px</code> 40、<code>inner_scale</code> 1.5、<code>inner_offset_x</code> 20、<code>inner_offset_y</code> -40 等）。仅影响有勾选的钩子时段。</p>
+          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（<code>shape</code> square、<code>margin_top_px</code> 80、<code>margin_left_px</code> 40、<code>inner_scale</code> 1.5、<code>inner_offset_x</code> 20、<code>inner_offset_y</code> -40 等）。<code>circle_feather_px</code> 仅在 <code>shape: circle</code> 时写入成片。仅影响有勾选的钩子时段。</p>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">直径/画布宽 <code>size_ratio</code></span>
+              <span class="hw-lbl">外形 <code>shape</code></span>
+              <select id="hooksDefaultsNarrationPipShape">
+                <option value="">（默认 square）</option>
+                <option value="square">square 方形</option>
+                <option value="circle">circle 圆形</option>
+              </select>
+            </label>
+            <div class="hw-fld hw-fld--half" id="hooksDefaultsNarrationPipFeatherWrap" hidden aria-hidden="true">
+              <label class="hw-fld">
+                <span class="hw-lbl">圆边羽化 px <code>circle_feather_px</code></span>
+                <input type="number" id="hooksDefaultsNarrationPipCircleFeatherPx" step="0.25" min="0.25" max="12" placeholder="空则管线自动" />
+              </label>
+            </div>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">边长或直径/画布宽 <code>size_ratio</code></span>
               <input type="number" id="hooksDefaultsNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="0.2" />
             </label>
             <label class="hw-fld hw-fld--half">
@@ -1195,12 +1211,28 @@
       </fieldset>
       <fieldset class="hw-fs hook-insert-fs-narration-pip">
         <legend>口播小窗（小窗模式）<code>narration_pip</code></legend>
-        <p class="hint hook-mgr-block-hint">与根级 <code>hooks_defaults.narration_pip</code> 浅合并。仅勾选、下方留空时写入 <code>true</code>；填写几何项则写入对象。</p>
+        <p class="hint hook-mgr-block-hint">与根级 <code>hooks_defaults.narration_pip</code> 浅合并。外形由 <code>shape</code> 统一控制（默认方形）。仅勾选、下方留空时写入 <code>true</code>；填写项则写入对象。</p>
         <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertNarrationPip" /> 启用口播小窗</label>
         <div id="hookInsertNarrationPipOpts" class="hook-mgr-narration-pip-opts" hidden>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">直径/画布宽 <code>size_ratio</code></span>
+              <span class="hw-lbl">外形 <code>shape</code></span>
+              <select id="hookInsertNarrationPipShape">
+                <option value="">（默认 square）</option>
+                <option value="square">square 方形</option>
+                <option value="circle">circle 圆形</option>
+              </select>
+            </label>
+            <div class="hw-fld hw-fld--half" id="hookInsertNarrationPipFeatherWrap" hidden aria-hidden="true">
+              <label class="hw-fld">
+                <span class="hw-lbl">圆边羽化 px <code>circle_feather_px</code></span>
+                <input type="number" id="hookInsertNarrationPipCircleFeatherPx" step="0.25" min="0.25" max="12" placeholder="空则管线自动" />
+              </label>
+            </div>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">边长或直径/画布宽 <code>size_ratio</code></span>
               <input type="number" id="hookInsertNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
@@ -1244,16 +1276,10 @@
               <input type="number" id="hookInsertNarrationPipOffsetY" step="1" placeholder="0" />
             </label>
           </div>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">圆边羽化 px <code>circle_feather_px</code></span>
-              <input type="number" id="hookInsertNarrationPipCircleFeatherPx" step="0.25" min="0.25" max="12" placeholder="空则管线自动" />
-            </label>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">小窗视频覆盖 <code>video</code></span>
-              <input type="text" id="hookInsertNarrationPipVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，空则用主轨口播" />
-            </label>
-          </div>
+          <label class="hw-fld">
+            <span class="hw-lbl">小窗视频覆盖 <code>video</code></span>
+            <input type="text" id="hookInsertNarrationPipVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，空则用主轨口播" />
+          </label>
         </div>
       </fieldset>
     </div>
@@ -1397,12 +1423,28 @@
       </div>
       <fieldset class="hw-fs hook-mgr-fs-narration-pip">
         <legend>口播小窗（小窗模式）<code>narration_pip</code></legend>
-        <p class="hint hook-mgr-block-hint">钩在时段内叠主轨口播圆形小窗；与根级 <code>hooks_defaults.narration_pip</code> 浅合并。仅勾选、下方留空时写入 <code>narration_pip: true</code>；填写几何项则写入对象并覆盖对应键。</p>
+        <p class="hint hook-mgr-block-hint">钩在时段内叠主轨口播小窗；外形由 <code>shape</code> 与根级 <code>hooks_defaults.narration_pip</code> 浅合并（默认方形）。仅勾选、下方留空时写入 <code>narration_pip: true</code>；填写项则写入对象并覆盖对应键。</p>
         <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgrNarrationPip" /> 启用口播小窗</label>
         <div id="hookMgrNarrationPipOpts" class="hook-mgr-narration-pip-opts" hidden>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">直径/画布宽 <code>size_ratio</code></span>
+              <span class="hw-lbl">外形 <code>shape</code></span>
+              <select id="hookMgrNarrationPipShape">
+                <option value="">（默认 square）</option>
+                <option value="square">square 方形</option>
+                <option value="circle">circle 圆形</option>
+              </select>
+            </label>
+            <div class="hw-fld hw-fld--half" id="hookMgrNarrationPipFeatherWrap" hidden aria-hidden="true">
+              <label class="hw-fld">
+                <span class="hw-lbl">圆边羽化 px <code>circle_feather_px</code></span>
+                <input type="number" id="hookMgrNarrationPipCircleFeatherPx" step="0.25" min="0.25" max="12" placeholder="空则管线自动" />
+              </label>
+            </div>
+          </div>
+          <div class="hw-fld-row">
+            <label class="hw-fld hw-fld--half">
+              <span class="hw-lbl">边长或直径/画布宽 <code>size_ratio</code></span>
               <input type="number" id="hookMgrNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
@@ -1446,16 +1488,10 @@
               <input type="number" id="hookMgrNarrationPipOffsetY" step="1" placeholder="0" />
             </label>
           </div>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">圆边羽化 px <code>circle_feather_px</code></span>
-              <input type="number" id="hookMgrNarrationPipCircleFeatherPx" step="0.25" min="0.25" max="12" placeholder="空则管线自动" />
-            </label>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">小窗视频覆盖 <code>video</code></span>
-              <input type="text" id="hookMgrNarrationPipVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，空则用主轨口播" />
-            </label>
-          </div>
+          <label class="hw-fld">
+            <span class="hw-lbl">小窗视频覆盖 <code>video</code></span>
+            <input type="text" id="hookMgrNarrationPipVideo" spellcheck="false" autocomplete="off" placeholder="相对项目根，空则用主轨口播" />
+          </label>
         </div>
       </fieldset>
       <fieldset id="hookMgrFsOverlayStack" class="hw-fs hook-mgr-fs-overlay-stack" hidden>

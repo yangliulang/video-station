@@ -5127,7 +5127,46 @@ function syncSceneTitleTextareaDisabled() {
   tx.setAttribute("aria-disabled", on ? "false" : "true");
 }
 
+/** narration_pip.shape → 表单 select 的 value（与 pipeline_07 一致） */
+function narrationPipShapeSelectValueFromCfg(shapeRaw, pipShapeRaw) {
+  const a = shapeRaw != null ? String(shapeRaw).trim().toLowerCase() : "";
+  const b = pipShapeRaw != null ? String(pipShapeRaw).trim().toLowerCase() : "";
+  const s = a || b;
+  if (s === "circle" || s === "round" || s === "circular") return "circle";
+  if (s === "square" || s === "rect" || s === "rectangle") return "square";
+  return "";
+}
+
+function syncNarrationPipFeatherRowVisibility(shapeSelectId, featherWrapId) {
+  const sel = $(shapeSelectId);
+  const wrap = $(featherWrapId);
+  if (!wrap) return;
+  const v = sel && sel.value ? String(sel.value).trim() : "";
+  const circle = v === "circle";
+  wrap.hidden = !circle;
+  wrap.setAttribute("aria-hidden", circle ? "false" : "true");
+  const inp = wrap.querySelector("input[type='number']");
+  if (inp) inp.disabled = !circle;
+}
+
+function syncAllNarrationPipShapeDependentUi() {
+  syncNarrationPipFeatherRowVisibility(
+    "hooksDefaultsNarrationPipShape",
+    "hooksDefaultsNarrationPipFeatherWrap"
+  );
+  syncNarrationPipFeatherRowVisibility(
+    "hookInsertNarrationPipShape",
+    "hookInsertNarrationPipFeatherWrap"
+  );
+  syncNarrationPipFeatherRowVisibility(
+    "hookMgrNarrationPipShape",
+    "hookMgrNarrationPipFeatherWrap"
+  );
+}
+
 function clearHooksDefaultsNarrationPipFields() {
+  const sh = $("hooksDefaultsNarrationPipShape");
+  const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
   const m = $("hooksDefaultsNarrationPipMarginPx");
@@ -5137,6 +5176,8 @@ function clearHooksDefaultsNarrationPipFields() {
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
   const vid = $("hooksDefaultsNarrationPipVideo");
+  if (sh) sh.value = "";
+  if (cf) cf.value = "";
   if (sr) sr.value = "";
   if (pos) pos.value = "";
   if (m) m.value = "";
@@ -5146,6 +5187,7 @@ function clearHooksDefaultsNarrationPipFields() {
   if (ox) ox.value = "";
   if (oy) oy.value = "";
   if (vid) vid.value = "";
+  syncAllNarrationPipShapeDependentUi();
 }
 
 function applyHooksDefaultsNarrationPipFromCfg(defaults) {
@@ -5163,6 +5205,17 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
   const vid = $("hooksDefaultsNarrationPipVideo");
+  const sh = $("hooksDefaultsNarrationPipShape");
+  const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
+  if (sh)
+    sh.value = narrationPipShapeSelectValueFromCfg(np.shape, np.pip_shape);
+  if (
+    cf &&
+    np.circle_feather_px != null &&
+    String(np.circle_feather_px).trim() !== "" &&
+    !Number.isNaN(Number(np.circle_feather_px))
+  )
+    cf.value = String(np.circle_feather_px);
   if (sr && np.size_ratio != null && !Number.isNaN(Number(np.size_ratio)))
     sr.value = String(np.size_ratio);
   if (pos && np.position != null && String(np.position).trim() !== "")
@@ -5180,6 +5233,7 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   if (oy && np.inner_offset_y != null && !Number.isNaN(Number(np.inner_offset_y)))
     oy.value = String(np.inner_offset_y);
   if (vid && np.video != null) vid.value = String(np.video);
+  syncAllNarrationPipShapeDependentUi();
 }
 
 function collectHooksDefaultsNarrationPipInto(defaults) {
@@ -5193,8 +5247,21 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   const ox = ($("hooksDefaultsNarrationPipOffsetX") && String($("hooksDefaultsNarrationPipOffsetX").value || "")).trim();
   const oy = ($("hooksDefaultsNarrationPipOffsetY") && String($("hooksDefaultsNarrationPipOffsetY").value || "")).trim();
   const vid = ($("hooksDefaultsNarrationPipVideo") && String($("hooksDefaultsNarrationPipVideo").value || "")).trim();
+  const shapeEl = $("hooksDefaultsNarrationPipShape");
+  const shapeV =
+    shapeEl && shapeEl.value ? String(shapeEl.value).trim() : "";
+  const featherRaw = (
+    $("hooksDefaultsNarrationPipCircleFeatherPx") &&
+    String($("hooksDefaultsNarrationPipCircleFeatherPx").value || "")
+  ).trim();
 
   const pip = {};
+  if (shapeV === "square") pip.shape = "square";
+  else if (shapeV === "circle") pip.shape = "circle";
+  if (shapeV === "circle" && featherRaw !== "") {
+    const nf = parseFloat(featherRaw);
+    if (!Number.isNaN(nf)) pip.circle_feather_px = nf;
+  }
   if (sr !== "") {
     const n = parseFloat(sr);
     if (!Number.isNaN(n)) pip.size_ratio = n;
@@ -5230,6 +5297,7 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
 }
 
 const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
+  "NarrationPipShape",
   "NarrationPipSizeRatio",
   "NarrationPipPosition",
   "NarrationPipMarginPx",
@@ -5263,6 +5331,9 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
   const oy = $(`${prefix}NarrationPipOffsetY`);
   const feather = $(`${prefix}NarrationPipCircleFeatherPx`);
   const vid = $(`${prefix}NarrationPipVideo`);
+  const shSel = $(`${prefix}NarrationPipShape`);
+  if (shSel)
+    shSel.value = narrationPipShapeSelectValueFromCfg(np.shape, np.pip_shape);
   const sizeRaw =
     np.size_ratio != null && !Number.isNaN(Number(np.size_ratio))
       ? np.size_ratio
@@ -5299,6 +5370,7 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
       ? np.video
       : np.path;
   if (vid && vidRaw != null) vid.value = String(vidRaw);
+  syncAllNarrationPipShapeDependentUi();
 }
 
 function syncHookMgrNarrationPipOptsVisibility() {
@@ -5361,8 +5433,13 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     $(`${prefix}NarrationPipVideo`) &&
     String($(`${prefix}NarrationPipVideo`).value || "")
   ).trim();
+  const shapeEl = $(`${prefix}NarrationPipShape`);
+  const shapeV =
+    shapeEl && shapeEl.value ? String(shapeEl.value).trim() : "";
 
   const pip = {};
+  if (shapeV === "square") pip.shape = "square";
+  else if (shapeV === "circle") pip.shape = "circle";
   if (sr !== "") {
     const n = parseFloat(sr);
     if (!Number.isNaN(n)) pip.size_ratio = n;
@@ -5392,7 +5469,7 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     const n = parseInt(oy, 10);
     if (!Number.isNaN(n)) pip.inner_offset_y = n;
   }
-  if (feather !== "") {
+  if (shapeV === "circle" && feather !== "") {
     const n = parseFloat(feather);
     if (!Number.isNaN(n)) pip.circle_feather_px = n;
   }
@@ -6014,6 +6091,35 @@ function orderedUniqueHookIdsByReading(sceneText) {
     out.push(id);
   }
   return out;
+}
+
+/** 正文里包含偏移 ``pos``（落在 `<hook`…`</hook>` 内或边界）的那一块钩子为第几个（0-based）；找不到返回 -1 */
+function hookBlockIndexContainingPos(sceneText, pos) {
+  const p = typeof pos === "number" ? pos : -1;
+  const body = sceneText != null ? String(sceneText) : "";
+  if (p < 0 || !body) return -1;
+  const re = /<hook\s+id\s*=\s*['"]([^'"]+)['"]\s*>[\s\S]*?<\/hook\s*>/gi;
+  let m;
+  let i = 0;
+  while ((m = re.exec(body)) !== null) {
+    const end = m.index + m[0].length;
+    if (p >= m.index && p < end) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+/** 第 ``nZeroBased`` 个（0-based）`<hook>…</hook>` 整块之后的字符偏移；找不到返回 -1 */
+function hookFullBlockEndAfterNth(sceneText, nZeroBased) {
+  const body = sceneText != null ? String(sceneText) : "";
+  const re = /<hook\s+id\s*=\s*['"]([^'"]+)['"]\s*>[\s\S]*?<\/hook\s*>/gi;
+  let m;
+  let i = 0;
+  while ((m = re.exec(body)) !== null) {
+    if (i === nZeroBased) return m.index + m[0].length;
+    i += 1;
+  }
+  return -1;
 }
 
 /** @returns {{ text: string, hooks: object }} */
@@ -7033,6 +7139,7 @@ function openHookInsertDialog(ta, sceneIdx) {
     }
   }
   syncHookInsertNarrationPipOptsVisibility();
+  syncAllNarrationPipShapeDependentUi();
   syncHookInsertKindUI();
   applyHookInsertValidation(null);
   const dlg = $("hookInsertDlg");
@@ -7106,9 +7213,11 @@ async function commitHookInsert() {
   }
   const tag = formatHookMarkupTag(id, inner);
   ta.value = v.slice(0, ss) + tag + v.slice(se);
-  const pos = ss + tag.length;
-  ta.setSelectionRange(pos, pos);
-  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  let hookIdx = hookBlockIndexContainingPos(ta.value, ss);
+  if (hookIdx < 0) {
+    hookIdx = orderedUniqueHookIdsByReading(ta.value).indexOf(id);
+  }
+
   const sc = cfg.scenes[sceneIdx];
   if (!sc.hooks || typeof sc.hooks !== "object") sc.hooks = {};
   if (!sc.hooks[id]) {
@@ -7152,8 +7261,8 @@ async function commitHookInsert() {
             ? String(spdInp.value).trim()
             : "";
         if (spdRaw !== "") {
-          const n = parseFloat(spdRaw);
-          if (!Number.isNaN(n)) o.media_playback_speed = n;
+          const nSp = parseFloat(spdRaw);
+          if (!Number.isNaN(nSp)) o.media_playback_speed = nSp;
         }
         if ($("hookInsertMuteVideo") && $("hookInsertMuteVideo").checked) {
           o.mute_video = true;
@@ -7198,6 +7307,18 @@ async function commitHookInsert() {
       sc.hooks[id] = o;
     }
   }
+
+  const remapped = remapSceneHooksToReadingOrderIds(ta.value, sc.hooks);
+  ta.value = remapped.text;
+  sc.hooks = remapped.hooks;
+
+  let caretPos = ta.value.length;
+  if (hookIdx >= 0) {
+    const endBlk = hookFullBlockEndAfterNth(ta.value, hookIdx);
+    if (endBlk >= 0) caretPos = endBlk;
+  }
+  ta.setSelectionRange(caretPos, caretPos);
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
   try {
     collectCurrentSceneFromEditor();
   } catch (e) {
@@ -7257,6 +7378,7 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (np0) np0.checked = false;
     clearHookLevelNarrationPipDetailFields("hookMgr");
     syncHookMgrNarrationPipOptsVisibility();
+    syncAllNarrationPipShapeDependentUi();
     const hmMediaRow = $("hookMgrMediaPathRow");
     if (hmMediaRow) pathRowSetExplicitOff(hmMediaRow, false);
     setHookMotionSelectValue($("hookMgrHookEnter"), "none");
@@ -7475,6 +7597,7 @@ function fillHookMgrForm(sceneIdx, hid) {
     clearHookLevelNarrationPipDetailFields("hookMgr");
   }
   syncHookMgrNarrationPipOptsVisibility();
+  syncAllNarrationPipShapeDependentUi();
 
   const pbs = $("hookMgr_media_playback_speed");
   if (pbs) {
@@ -13705,14 +13828,28 @@ function init() {
   });
   const hmPipCb = $("hookMgrNarrationPip");
   if (hmPipCb) {
-    hmPipCb.addEventListener("change", () => syncHookMgrNarrationPipOptsVisibility());
+    hmPipCb.addEventListener("change", () => {
+      syncHookMgrNarrationPipOptsVisibility();
+      syncAllNarrationPipShapeDependentUi();
+    });
   }
   const hiPipCb = $("hookInsertNarrationPip");
   if (hiPipCb) {
-    hiPipCb.addEventListener("change", () =>
-      syncHookInsertNarrationPipOptsVisibility()
-    );
+    hiPipCb.addEventListener("change", () => {
+      syncHookInsertNarrationPipOptsVisibility();
+      syncAllNarrationPipShapeDependentUi();
+    });
   }
+  for (const sid of [
+    "hooksDefaultsNarrationPipShape",
+    "hookInsertNarrationPipShape",
+    "hookMgrNarrationPipShape",
+  ]) {
+    const el = $(sid);
+    if (el)
+      el.addEventListener("change", () => syncAllNarrationPipShapeDependentUi());
+  }
+  syncAllNarrationPipShapeDependentUi();
   document.querySelectorAll('input[name="hookMgrMsMode"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrMsModeUI());
   });

@@ -80,7 +80,7 @@
   },
   "scenes": [
     {
-      "text": "<hook id=\"hook_1\">测试小窗</hook>这次中美会谈最值得看的，不是红毯、国宴，也不是几句“很成功”的外交话术，<hook id=\"hook_2\"></hook>而是一颗AI芯片背后的大国算账。美国企业想重新打开中国市场，<hook id=\"hook_3\"></hook>中国想要稳定合作，但双方又都不愿把关键技术命门交给对方。今天我们就把这件事讲透：为什么看起来在缓和，<hook id=\"hook_4\"></hook>实际上更像一场边握手、边防备的科技博弈。",
+      "text": "<hook id=\"hook_1\"></hook>这次中美会谈最值得看的，不是红毯、国宴，也不是几句“很成功”的外交话术，而是一颗AI芯片背后的大国算账。<hook id=\"hook_2\"></hook>美国企业想重新打开中国市场，中国想要稳定合作，但双方又都不愿把关键技术命门交给对方。今天我们就把这件事讲透：<hook id=\"hook_3\"></hook>为什么看起来在缓和，实际上更像一场边握手、边防备的科技博弈。",
       "gap_after_sec": 0.28,
       "bridge_after": {
         "video": "brand/poster_video.mp4",
@@ -92,51 +92,29 @@
       "hooks": {
         "hook_1": {
           "media_fill_canvas": true,
-          "image": "material/2026-05-16_us-china-ai-summit/全球科技网络概念图.jpeg",
+          "image": "material/2026-05-16_us-china-ai-summit/英伟达 H200 单 GPU .jpeg",
+          "duration_sec": 5,
           "is_clear_before_hotwords": true,
-          "duration_sec": 10,
           "narration_pip": {
-            "position": "top_right"
+            "position": "left"
           }
         },
         "hook_2": {
           "media_fill_canvas": true,
-          "image": "material/2026-05-16_us-china-ai-summit/中美国旗并列官方图.jpeg",
+          "image": "material/2026-05-16_us-china-ai-summit/国产芯片晶圆工厂实拍.jpg",
           "is_clear_before_hotwords": true,
-          "is_clear_before_hooks": true,
           "duration_sec": 5,
-          "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
-            "inner_scale": 1.5,
-            "inner_offset_x": 20,
-            "inner_offset_y": -40
-          }
+          "narration_pip": true
         },
         "hook_3": {
-          "media_fill_canvas": true,
-          "image": "material/2026-05-16_us-china-ai-summit/b20b634e63b0cfd6d12f98073bfc4af8.jpeg",
-          "duration_sec": 5,
-          "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
-            "inner_scale": 1.5,
-            "inner_offset_x": 20,
-            "inner_offset_y": -40
+          "media_fill_canvas": false,
+          "media_size": {
+            "scale": 100
           },
-          "is_clear_before_hooks": true
-        },
-        "hook_4": {
-          "media_fill_canvas": true,
-          "image": "material/2026-05-16_us-china-ai-summit/0f51ce4328b2bd804bac8dcd8f690a44.png",
-          "duration_sec": 5,
-          "is_clear_before_hooks": true,
+          "image": "material/2026-05-16_us-china-ai-summit/中美国旗并列官方图.jpeg",
+          "duration_sec": 10,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
-            "inner_scale": 1.5,
-            "inner_offset_x": 20,
-            "inner_offset_y": -40
+            "position": "right"
           }
         }
       }
@@ -150,8 +128,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/898dd7f9f7837703e54fa9d41d7f1a10.jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -162,8 +140,8 @@
           "media_fill_canvas": true,
           "image": "material/2026-05-16_us-china-ai-summit/8731a253e940d86420d34a090d94edc3.jpg",
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -176,8 +154,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/1f8154c22cd212b30b090336301e8d6b.png",
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -188,8 +166,8 @@
           "media_fill_canvas": true,
           "image": "material/2026-05-16_us-china-ai-summit/黄仁勋.jpeg",
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -202,8 +180,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/f7928236b9f07f3664e3ee5f54b91166.jpeg",
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -216,8 +194,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -240,8 +218,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/国产芯片晶圆工厂实拍.jpg",
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -253,8 +231,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/英伟达 H200 单 GPU .jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -267,8 +245,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -287,8 +265,8 @@
           "is_clear_before_hooks": true,
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -299,8 +277,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/8a97f31b0c595ac0d2fa6fdf76646f6f.jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -313,8 +291,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -331,8 +309,8 @@
           "media_fill_canvas": true,
           "image": "material/2026-05-16_us-china-ai-summit/5e3bb0e8b089265e4820db777f7746f7.jpeg",
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -346,8 +324,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -366,8 +344,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -378,8 +356,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/549a41593b3e206c52f8574e06f9271f.jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -392,8 +370,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -412,8 +390,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -431,8 +409,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/神经网络可视化图.jpg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -444,8 +422,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/蓝色科技感数字地球.jpg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -464,8 +442,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/华为昇腾 AI 芯片概念图.jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -477,8 +455,8 @@
           "image": "material/2026-05-16_us-china-ai-summit/29e5fd98e9de9343162366873b7a92c9.jpeg",
           "duration_sec": 5,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40
@@ -491,8 +469,8 @@
           "duration_sec": 5,
           "is_clear_before_hooks": true,
           "narration_pip": {
-            "margin_top_px": 80,
-            "margin_left_px": 40,
+            "margin_top_px": 60,
+            "margin_left_px": 22,
             "inner_scale": 1.5,
             "inner_offset_x": 20,
             "inner_offset_y": -40

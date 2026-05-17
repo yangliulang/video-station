@@ -5137,6 +5137,33 @@ function narrationPipShapeSelectValueFromCfg(shapeRaw, pipShapeRaw) {
   return "";
 }
 
+/** narration_pip.position / corner → select：left | center | right（与 pipeline_07 规范化一致） */
+function narrationPipPositionSelectValueFromCfg(positionRaw, cornerRaw) {
+  const pa =
+    positionRaw != null && String(positionRaw).trim() !== ""
+      ? String(positionRaw).trim().toLowerCase()
+      : "";
+  const pb =
+    cornerRaw != null && String(cornerRaw).trim() !== ""
+      ? String(cornerRaw).trim().toLowerCase()
+      : "";
+  const s = pa || pb;
+  if (!s) return "";
+  if (s === "center" || s === "middle" || s === "centre" || s === "mid") return "center";
+  if (
+    s === "right" ||
+    s === "top_right" ||
+    s === "upper_right" ||
+    s === "right_top" ||
+    s === "east" ||
+    s === "bottom_right" ||
+    s === "lower_right" ||
+    s === "right_bottom"
+  )
+    return "right";
+  return "left";
+}
+
 function syncNarrationPipFeatherRowVisibility(shapeSelectId, featherWrapId) {
   const sel = $(shapeSelectId);
   const wrap = $(featherWrapId);
@@ -5169,9 +5196,6 @@ function clearHooksDefaultsNarrationPipFields() {
   const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
-  const m = $("hooksDefaultsNarrationPipMarginPx");
-  const mtop = $("hooksDefaultsNarrationPipMarginTopPx");
-  const mleft = $("hooksDefaultsNarrationPipMarginLeftPx");
   const iscale = $("hooksDefaultsNarrationPipInnerScale");
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
@@ -5180,9 +5204,6 @@ function clearHooksDefaultsNarrationPipFields() {
   if (cf) cf.value = "";
   if (sr) sr.value = "";
   if (pos) pos.value = "";
-  if (m) m.value = "";
-  if (mtop) mtop.value = "";
-  if (mleft) mleft.value = "";
   if (iscale) iscale.value = "";
   if (ox) ox.value = "";
   if (oy) oy.value = "";
@@ -5198,9 +5219,6 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   if (!np || typeof np !== "object" || Array.isArray(np)) return;
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
-  const m = $("hooksDefaultsNarrationPipMarginPx");
-  const mtop = $("hooksDefaultsNarrationPipMarginTopPx");
-  const mleft = $("hooksDefaultsNarrationPipMarginLeftPx");
   const iscale = $("hooksDefaultsNarrationPipInnerScale");
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
@@ -5218,14 +5236,10 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
     cf.value = String(np.circle_feather_px);
   if (sr && np.size_ratio != null && !Number.isNaN(Number(np.size_ratio)))
     sr.value = String(np.size_ratio);
-  if (pos && np.position != null && String(np.position).trim() !== "")
-    pos.value = String(np.position).trim().toLowerCase();
-  if (m && np.margin_px != null && !Number.isNaN(Number(np.margin_px)))
-    m.value = String(np.margin_px);
-  if (mtop && np.margin_top_px != null && !Number.isNaN(Number(np.margin_top_px)))
-    mtop.value = String(np.margin_top_px);
-  if (mleft && np.margin_left_px != null && !Number.isNaN(Number(np.margin_left_px)))
-    mleft.value = String(np.margin_left_px);
+  if (pos) {
+    const pv = narrationPipPositionSelectValueFromCfg(np.position, np.corner);
+    if (pv !== "") pos.value = pv;
+  }
   if (iscale && np.inner_scale != null && !Number.isNaN(Number(np.inner_scale)))
     iscale.value = String(np.inner_scale);
   if (ox && np.inner_offset_x != null && !Number.isNaN(Number(np.inner_offset_x)))
@@ -5240,9 +5254,6 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   const sr = ($("hooksDefaultsNarrationPipSizeRatio") && String($("hooksDefaultsNarrationPipSizeRatio").value || "")).trim();
   const posEl = $("hooksDefaultsNarrationPipPosition");
   const pos = posEl && posEl.value ? String(posEl.value).trim() : "";
-  const m = ($("hooksDefaultsNarrationPipMarginPx") && String($("hooksDefaultsNarrationPipMarginPx").value || "")).trim();
-  const mtop = ($("hooksDefaultsNarrationPipMarginTopPx") && String($("hooksDefaultsNarrationPipMarginTopPx").value || "")).trim();
-  const mleft = ($("hooksDefaultsNarrationPipMarginLeftPx") && String($("hooksDefaultsNarrationPipMarginLeftPx").value || "")).trim();
   const iscale = ($("hooksDefaultsNarrationPipInnerScale") && String($("hooksDefaultsNarrationPipInnerScale").value || "")).trim();
   const ox = ($("hooksDefaultsNarrationPipOffsetX") && String($("hooksDefaultsNarrationPipOffsetX").value || "")).trim();
   const oy = ($("hooksDefaultsNarrationPipOffsetY") && String($("hooksDefaultsNarrationPipOffsetY").value || "")).trim();
@@ -5267,18 +5278,6 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
     if (!Number.isNaN(n)) pip.size_ratio = n;
   }
   if (pos) pip.position = pos;
-  if (m !== "") {
-    const n = parseInt(m, 10);
-    if (!Number.isNaN(n)) pip.margin_px = n;
-  }
-  if (mtop !== "") {
-    const n = parseInt(mtop, 10);
-    if (!Number.isNaN(n)) pip.margin_top_px = n;
-  }
-  if (mleft !== "") {
-    const n = parseInt(mleft, 10);
-    if (!Number.isNaN(n)) pip.margin_left_px = n;
-  }
   if (iscale !== "") {
     const n = parseFloat(iscale);
     if (!Number.isNaN(n)) pip.inner_scale = n;
@@ -5300,9 +5299,6 @@ const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
   "NarrationPipShape",
   "NarrationPipSizeRatio",
   "NarrationPipPosition",
-  "NarrationPipMarginPx",
-  "NarrationPipMarginTopPx",
-  "NarrationPipMarginLeftPx",
   "NarrationPipInnerScale",
   "NarrationPipOffsetX",
   "NarrationPipOffsetY",
@@ -5323,9 +5319,6 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
   if (!np || typeof np !== "object" || Array.isArray(np)) return;
   const sr = $(`${prefix}NarrationPipSizeRatio`);
   const posEl = $(`${prefix}NarrationPipPosition`);
-  const mpx = $(`${prefix}NarrationPipMarginPx`);
-  const mtop = $(`${prefix}NarrationPipMarginTopPx`);
-  const mleft = $(`${prefix}NarrationPipMarginLeftPx`);
   const iscale = $(`${prefix}NarrationPipInnerScale`);
   const ox = $(`${prefix}NarrationPipOffsetX`);
   const oy = $(`${prefix}NarrationPipOffsetY`);
@@ -5340,18 +5333,8 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
       : np.diameter_ratio;
   if (sr && sizeRaw != null && !Number.isNaN(Number(sizeRaw)))
     sr.value = String(sizeRaw);
-  const posRaw =
-    np.position != null && String(np.position).trim() !== ""
-      ? np.position
-      : np.corner;
-  if (posEl && posRaw != null && String(posRaw).trim() !== "")
-    posEl.value = String(posRaw).trim().toLowerCase();
-  if (mpx && np.margin_px != null && !Number.isNaN(Number(np.margin_px)))
-    mpx.value = String(np.margin_px);
-  if (mtop && np.margin_top_px != null && !Number.isNaN(Number(np.margin_top_px)))
-    mtop.value = String(np.margin_top_px);
-  if (mleft && np.margin_left_px != null && !Number.isNaN(Number(np.margin_left_px)))
-    mleft.value = String(np.margin_left_px);
+  const pv = narrationPipPositionSelectValueFromCfg(np.position, np.corner);
+  if (posEl && pv !== "") posEl.value = pv;
   if (iscale && np.inner_scale != null && !Number.isNaN(Number(np.inner_scale)))
     iscale.value = String(np.inner_scale);
   if (ox && np.inner_offset_x != null && !Number.isNaN(Number(np.inner_offset_x)))
@@ -5401,18 +5384,6 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
   ).trim();
   const posEl = $(`${prefix}NarrationPipPosition`);
   const pos = posEl && posEl.value ? String(posEl.value).trim() : "";
-  const m = (
-    $(`${prefix}NarrationPipMarginPx`) &&
-    String($(`${prefix}NarrationPipMarginPx`).value || "")
-  ).trim();
-  const mtop = (
-    $(`${prefix}NarrationPipMarginTopPx`) &&
-    String($(`${prefix}NarrationPipMarginTopPx`).value || "")
-  ).trim();
-  const mleft = (
-    $(`${prefix}NarrationPipMarginLeftPx`) &&
-    String($(`${prefix}NarrationPipMarginLeftPx`).value || "")
-  ).trim();
   const iscale = (
     $(`${prefix}NarrationPipInnerScale`) &&
     String($(`${prefix}NarrationPipInnerScale`).value || "")
@@ -5445,18 +5416,6 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     if (!Number.isNaN(n)) pip.size_ratio = n;
   }
   if (pos) pip.position = pos;
-  if (m !== "") {
-    const n = parseInt(m, 10);
-    if (!Number.isNaN(n)) pip.margin_px = n;
-  }
-  if (mtop !== "") {
-    const n = parseInt(mtop, 10);
-    if (!Number.isNaN(n)) pip.margin_top_px = n;
-  }
-  if (mleft !== "") {
-    const n = parseInt(mleft, 10);
-    if (!Number.isNaN(n)) pip.margin_left_px = n;
-  }
   if (iscale !== "") {
     const n = parseFloat(iscale);
     if (!Number.isNaN(n)) pip.inner_scale = n;

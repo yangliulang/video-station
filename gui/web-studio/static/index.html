@@ -287,7 +287,7 @@
         <details class="scene-bgm-mod hooks-defaults-sub" id="hooksDefaultsDetPip">
           <summary id="hooksDefaultsSumPip">口播小窗默认 <code>narration_pip</code></summary>
           <fieldset class="hw-fs scene-bgm-fs" aria-labelledby="hooksDefaultsSumPip">
-          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（<code>shape</code> square、<code>margin_top_px</code> 80、<code>margin_left_px</code> 40、<code>inner_scale</code> 1.5、<code>inner_offset_x</code> 20、<code>inner_offset_y</code> -40 等）。<code>circle_feather_px</code> 仅在 <code>shape: circle</code> 时写入成片。仅影响有勾选的钩子时段。</p>
+          <p class="hint">与分镜内钩子写 <code>narration_pip: true</code> 时浅合并；未写键则沿用管线内置默认（<code>shape</code> square、距顶 60px / 左右各 22px、<code>inner_scale</code> 1.5、<code>inner_offset_x</code> 20、<code>inner_offset_y</code> -40、默认位置 <code>left</code> 等）。边距不在此编辑，须在 JSON 手写 <code>margin_*</code> 才会覆盖。<code>circle_feather_px</code> 仅在 <code>shape: circle</code> 时写入成片。仅影响有勾选的钩子时段。</p>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">外形 <code>shape</code></span>
@@ -310,37 +310,22 @@
               <input type="number" id="hooksDefaultsNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="0.2" />
             </label>
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">角位 <code>position</code></span>
+              <span class="hw-lbl">位置 <code>position</code></span>
               <select id="hooksDefaultsNarrationPipPosition">
-                <option value="">（默认 top_left）</option>
-                <option value="top_left">top_left</option>
-                <option value="top_right">top_right</option>
-                <option value="bottom_left">bottom_left</option>
-                <option value="bottom_right">bottom_right</option>
+                <option value="">（默认 left）</option>
+                <option value="left">left 左上带（距顶 60、距左 22）</option>
+                <option value="center">center 水平居中（距顶 60）</option>
+                <option value="right">right 右上带（距顶 60、距右 22）</option>
               </select>
             </label>
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
-              <input type="number" id="hooksDefaultsNarrationPipMarginPx" step="1" min="0" max="240" placeholder="16" />
-            </label>
-            <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">内层缩放 <code>inner_scale</code></span>
               <input type="number" id="hooksDefaultsNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="1" />
             </label>
           </div>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
-              <input type="number" id="hooksDefaultsNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
-            </label>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
-              <input type="number" id="hooksDefaultsNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
-            </label>
-          </div>
-          <p class="hint hw-lbl-sub hw-lbl-sub--mb">「上/左」单侧边距：仅覆盖该侧，其余边仍用 <code>margin_px</code>（未写 <code>margin_px</code> 时成片默认 16）。角位非左上时，管线按 <code>position</code> 取对应侧的 <code>margin_*_px</code>（如右上为 top + right）。</p>
+          <p class="hint hw-lbl-sub hw-lbl-sub--mb">位置仅三档：<strong>left</strong> / <strong>center</strong> / <strong>right</strong>。左右为上沿条（管线默认距顶 60px、距侧 22px）；<strong>center</strong> 仅<strong>水平居中</strong>，距顶同样默认 60px。旧稿里的 <code>top_left</code> / <code>top_right</code> / 四角名仍会正确成片。</p>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">裁切偏移 X <code>inner_offset_x</code></span>
@@ -1236,34 +1221,19 @@
               <input type="number" id="hookInsertNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">角位 <code>position</code></span>
+              <span class="hw-lbl">位置 <code>position</code></span>
               <select id="hookInsertNarrationPipPosition">
-                <option value="">（默认 top_left）</option>
-                <option value="top_left">top_left</option>
-                <option value="top_right">top_right</option>
-                <option value="bottom_left">bottom_left</option>
-                <option value="bottom_right">bottom_right</option>
+                <option value="">（默认 left）</option>
+                <option value="left">left 左上带</option>
+                <option value="center">center 水平居中（距顶 60）</option>
+                <option value="right">right 右上带</option>
               </select>
             </label>
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
-              <input type="number" id="hookInsertNarrationPipMarginPx" step="1" min="0" max="240" placeholder="空则沿用默认" />
-            </label>
-            <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">内层缩放 <code>inner_scale</code></span>
               <input type="number" id="hookInsertNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="空则沿用默认" />
-            </label>
-          </div>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
-              <input type="number" id="hookInsertNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
-            </label>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
-              <input type="number" id="hookInsertNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
             </label>
           </div>
           <div class="hw-fld-row">
@@ -1448,34 +1418,19 @@
               <input type="number" id="hookMgrNarrationPipSizeRatio" step="0.01" min="0.06" max="0.55" placeholder="空则沿用默认" />
             </label>
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">角位 <code>position</code></span>
+              <span class="hw-lbl">位置 <code>position</code></span>
               <select id="hookMgrNarrationPipPosition">
-                <option value="">（默认 top_left）</option>
-                <option value="top_left">top_left</option>
-                <option value="top_right">top_right</option>
-                <option value="bottom_left">bottom_left</option>
-                <option value="bottom_right">bottom_right</option>
+                <option value="">（默认 left）</option>
+                <option value="left">left 左上带</option>
+                <option value="center">center 水平居中（距顶 60）</option>
+                <option value="right">right 右上带</option>
               </select>
             </label>
           </div>
           <div class="hw-fld-row">
             <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">四向统一边距 px <code>margin_px</code></span>
-              <input type="number" id="hookMgrNarrationPipMarginPx" step="1" min="0" max="240" placeholder="空则沿用默认" />
-            </label>
-            <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">内层缩放 <code>inner_scale</code></span>
               <input type="number" id="hookMgrNarrationPipInnerScale" step="0.05" min="0.5" max="3" placeholder="空则沿用默认" />
-            </label>
-          </div>
-          <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">上边距 px <code>margin_top_px</code></span>
-              <input type="number" id="hookMgrNarrationPipMarginTopPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
-            </label>
-            <label class="hw-fld hw-fld--half">
-              <span class="hw-lbl">左边距 px <code>margin_left_px</code></span>
-              <input type="number" id="hookMgrNarrationPipMarginLeftPx" step="1" min="0" max="240" placeholder="空则沿用 margin_px" />
             </label>
           </div>
           <div class="hw-fld-row">

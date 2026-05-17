@@ -442,6 +442,7 @@
 - **口播与烧录字幕**：整段**去掉**钩子标签及钩内字；TTS 与 `pipeline_06_minimax_tts_render` 同步使用去钩稿。
 - **热词**：`timing_mode=spoken_text` 等仅匹配**去钩后**正文。
 - **叠层**：在热词之后叠 `drawtext` / 图 / 视频；时间窗按正文声部内字数比例钉在本镜时间轴上（**不**拉长单镜口播总时长）。根级 `hooks_defaults` 与分镜 `hooks` 浅合并（分镜覆盖），键为钩子 id。单钩可写 `text`（叠层文案，缺省可用钩内字）、`image` / `img`、`video` / `path`、`duration_sec`（叠层窗口时长；有视频素材时亦可与 `ffprobe` 时长等配合）。图/视频会对齐主时间轴（`setpts`），避免叠层从滤镜 t=0 起播、到显示窗口时已错帧或像「不播放」。
+- **口播小窗 `narration_pip`**：`position` 仅为 **`left`** / **`center`** / **`right`**（默认 `left`）。`left` / `right` 为上沿区域（默认距顶 `margin_top_px` 60、距左/右各 `margin_left_px` / `margin_right_px` 22）；`center` 为**水平居中**，距顶仍用 `margin_top_px`（默认 60）。旧写法 `top_left`、`top_right`、四角名读入时会映射到左/右/中（详见 `pipeline_07_render_video.py` 中 `_canonical_narration_pip_position`）。Web Studio 不提供边距表单；需在 JSON 手写 `margin_px` / `margin_*_px` 才会覆盖管线内置默认。
 
 实现：`scripts/common/hook_markers.py`，`build_hook_overlay_plan` / `append_scene_hooks_to_visual_bundle`（`pipeline_07_render_video.py`）。
 
@@ -462,6 +463,7 @@
 | `scene_title_defaults` | `overlay_text_defaults` |
 | `scene_transition.crossfade_seconds` | `animation.fade_seconds` |
 | `scene_transition.inter_scene_gap_seconds` | `animation.scene_gap_seconds` |
+| `hooks.*.narration_pip.position`「四角」旧值 | 成片规范为 `left` / `center` / `right`（见 `_canonical_narration_pip_position`） |
 
 ### 21.3 `preview` 与 macOS 访达
 

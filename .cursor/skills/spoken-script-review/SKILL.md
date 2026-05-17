@@ -27,6 +27,7 @@ Check the script for:
 4. Review paragraph by paragraph for context, logic, and oral delivery.
 5. Separate serious logic problems from style improvements.
 6. If the script is scene JSON5, review only `scenes[].text` unless the user asks about config.
+7. **Ask before editing**: After presenting the review findings, explicitly ask the user "是否需要我根据上述建议修改脚本？" (or similar). Only proceed with edits after the user confirms. Do not auto-apply changes unless the user gives explicit approval.
 
 ## Output Format
 

@@ -1,11 +1,30 @@
 ---
 name: trending-topic-scene-script
-description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes a 6-10 minute oral script and project-compatible JSON5 scene file directly under scene/. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
+description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes an oral script (typically ~6–10 minutes, cap ~10 minutes when read aloud) and project-compatible JSON5 scene file directly under scene/. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
 ---
 
 # Trending Topic Scene Script
 
 Use this skill to produce a current-affairs short-video topic, write the oral script under `scene/`, and save the organized scene JSON5 under `scene/`.
+
+## Douyin compliance (read before writing)
+
+Before drafting or revising any spoken script or scene text intended for Douyin distribution, align topic framing and wording with the platform’s official rules. Current-affairs, national-policy, and geopolitical angles are especially likely to trigger reduced reach or promotion restrictions if the content violates community or creator guidelines.
+
+Official references (plain URLs for copy-paste):
+
+1. [抖音社区自律公约](https://www.douyin.com/rule/policy?activeId=self_decipline)
+2. [社区自律公约全文](https://lf3-cdn-tos.draftstatic.com/obj/ies-hotsoon-draft/douyin_creator/40db1b96-0eb0-4754-a052-16e8325af350.html)
+3. [短视频创作者管理规范](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/operation/platform-capabilities/video/video-creator-promote-mount-mgmt-spec)
+4. [抖音合规创作指南](https://school.jinritemai.com/doudian/web/article/aJgesJDXZCkP)
+5. [新作者创作行为规范](https://school.jinritemai.com/doudian/wap/course-series/cHVPEHxaSLoX/cHVPEHxaSLoXlHVnnzN1V3CY)
+6. [抖音违规规则百科](https://www.douyin.com/rule/encyclopedia?type=1)
+7. [原创内容保护规则](https://www.iesdouyin.com/share/video/7369515816062110991)
+
+Operational requirement:
+
+- After the user confirms a topic and before step 4 (oral script synthesis), briefly note whether the angle sits in higher-risk categories (e.g. policy, sovereignty, military, elections, cross-strait or international relations). When in doubt, prefer factual, measured narration and avoid sensationalism, speculation presented as fact, or hostile labeling.
+- When the user supplies a **short bullet checklist** distilled from the links above, append or merge it under this section as a quick self-review list for future runs.
 
 ## Required Workflow
 
@@ -24,8 +43,9 @@ Use this skill to produce a current-affairs short-video topic, write the oral sc
    - Record source title, publisher, URL, date, stance, and the specific claim being used.
    - Separate confirmed facts from interpretation. Do not invent data, quotes, or causality.
 
-4. Synthesize the reporting into a 6-10 minute oral script.
-   - Target total Chinese length: about 1,800-3,000 Chinese characters, adjusted for speech speed.
+4. Synthesize the reporting into an oral script whose **total read-aloud time does not exceed about 10 minutes** (typical target remains roughly **6–10 minutes** unless the user asks for shorter).
+   - **Compliance gate:** Apply [Douyin compliance (read before writing)](#douyin-compliance-read-before-writing). Do not start this step until the topic angle and planned claims are compatible with those official guidelines (or flag conflicts to the user and adjust).
+   - Target total Chinese length: about **1,800–3,000 characters** as a rough band for a full episode; scale down for shorter videos. Sanity-check by reading aloud—**hard cap ~10 minutes** total at a natural pace (~280–320 characters/minute is a rough guide, not a mandate).
    - Start with a 5-second hook that compresses the full story premise: what happened, why it matters, what conflict will be unpacked, and why viewers should keep watching. Avoid generic openings like "最近有一个新闻".
    - Gradually expand: hook -> background -> positive side -> negative side -> deeper logic -> balanced judgment -> closing takeaway.
    - Style must be spoken Chinese: short sentences, natural transitions, direct phrasing, and clear opinions grounded in sources.
@@ -43,15 +63,16 @@ Use this skill to produce a current-affairs short-video topic, write the oral sc
    - Do not copy the template's root-level `scene_transition` block. Scene pacing should be controlled by each generated scene's `gap_after_sec`.
    - Do not copy fields from the template's existing sample scenes. Normal generated `scenes[]` objects should only contain the new narration `text` and a context-aware `gap_after_sec` pause.
    - Exception: the first scene and final scene must include the standard `bridge_after` block defined in "Bridge Rules".
-   - Keep each scene's narration under 2 minutes. As a practical limit, keep each `scenes[].text` under about 480 Chinese characters; prefer 180-360 characters per scene.
-   - For a 6-10 minute script, usually create 8-12 narration scenes plus an optional closing scene.
+   - **Per scene:** narration must stay **under 2 minutes** when read aloud—this is the hard limit. Do **not** default to very short (~30s) slices unless the user asks; merge related sentences or beats into fewer, longer scenes when it improves flow.
+   - Character count is only a helper for that 2-minute cap (pace varies). Typical range is often roughly **300–600 Chinese characters** per `scenes[].text`; if unsure, read-timing beats counting.
+   - For an episode up to ~10 minutes total, expect **fewer, longer** scenes than ultra-short cuts—often **about 5–10 narration scenes** plus an optional closing scene (not a fixed count).
 
 ## Scene Writing Rules
 
 - First scene must carry the hook and the full-story gist. The first 5 seconds should summarize the whole episode's core story in a high-attention way, not just mention the topic.
 - First scene should quickly answer: "这期到底讲什么？冲突在哪里？看完能得到什么判断？"
 - Put the strongest contradiction, consequence, or conclusion in the first 1-2 sentences, then use the rest of the first scene to preview the main arc.
-- Each scene advances exactly one point: background, positive evidence, criticism, market reaction, stakeholder interest, hidden variable, future risk, or final judgment.
+- Each scene advances **one main beat** (background, positive evidence, criticism, market reaction, stakeholder angle, hidden variable, future risk, or final judgment). Tightly related sub-points may live in the **same** scene when merging avoids choppy ~30s pacing.
 - The final scene must sound like the video is approaching its ending. Do not end abruptly after the last argument.
 - After the main conclusion, add a natural closing line thanking viewers and prompting follow, repost/share, comments, and "下期再见".
 - Do not make narration sound like reading a source ledger. Avoid phrases such as "据某某媒体报道", "某媒体提到", "外媒报道称", "CNBC提到", "BBC报道里也提到" unless attribution is legally or contextually necessary. Prefer direct oral phrasing: "现在能确认的是...", "更关键的是...", "市场真正关心的是...".
@@ -145,11 +166,12 @@ First and final scenes:
 
 Before finalizing:
 
+- Verify Douyin-facing scripts were checked against the compliance section and that high-risk topics were handled with measured, source-grounded wording.
 - Verify the user confirmed the topic.
 - Verify positive and negative reporting are both represented.
 - Verify the opening 5 seconds has a clear hook.
-- Verify the whole script is 6-10 minutes by character estimate.
-- Verify no single scene exceeds the 2-minute limit.
+- Verify the whole script stays **within ~10 minutes** when read aloud (and meets any shorter target the user gave).
+- Verify no single scene exceeds the **2-minute** limit when read aloud.
 - Verify no hotword or hook fields were copied from the standard template unless explicitly requested.
 - Verify the generated JSON5 does not include the root-level `scene_transition` block unless explicitly requested.
 - Verify generated normal scenes do not copy template sample-scene fields such as `scene_title`, `assets`, `hooks`, `hotwords`, or `render_continue` unless explicitly requested.

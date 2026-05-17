@@ -1,150 +1,101 @@
 ---
 name: scene-material-search
-description: Analyzes each scene's narration text, creates confirmable visual briefs and precise search queries, searches the web for relevant image/video materials, selects 2-5 assets per scene, and saves them into a material folder named by scene index. Use when gathering visual materials, B-roll, news screenshots, public images, or video/image assets for scene JSON5 narration.
+description: Extracts per-scene key information, visual concepts, and searchable keywords from project scene JSON5 files or scene templates. Use when the user wants keywords, search terms, B-roll ideas, stock footage queries, or video material retrieval prompts from `scenes[].text`.
 ---
 
 # Scene Material Search
 
-Use this skill to gather visual materials for a `video-work` scene JSON5 or spoken script.
+Use this skill to turn narration scenes into practical search terms for finding related video素材/B-roll.
 
-## Input
+## Scope
 
-Accept any of:
+Apply this skill when the user asks to:
 
-- `scene/<topic>.json5` with `scenes[].text`
-- `scene/<topic>_spoken_script.md`
-- pasted口播稿 or分镜文案
+- 从分镜、scene JSON5、模板、口播场景中提取素材关键词。
+- 给每个分镜生成可检索的视频素材关键词。
+- 为 `scenes[].text` 生成 B-roll / stock footage / 实拍素材搜索词。
+- 把抽象叙事拆成可搜索的画面信息。
 
-If both JSON5 and Markdown exist, prefer JSON5 because it already has scene boundaries.
+If the input is a project JSON5 scene file, review only `scenes[].text` unless the user explicitly asks to inspect config, assets, hooks, hotwords, or rendering fields.
 
-## Workflow
+## Method
 
-1. Read the scene file.
-   - For JSON5, analyze only `scenes[].text`.
-   - Ignore config fields such as subtitles, BGM, bridge, render, preview, and canvas.
-
-2. For each scene, extract a visual brief. Do not search with the full narration sentence.
-   - `scene_index`: zero-padded index, starting from `s000`.
-   - `summary`: one-sentence content概要.
-   - `subject`: who/what is visually central, such as `Nvidia H200`, `中美会谈`, `稀土矿`, `数据中心`.
-   - `action_or_scene`: what is happening, such as `会谈`, `出口管制`, `算力部署`, `供应链审查`.
-   - `visual_type`: preferred material type, such as `official meeting photo`, `chip close-up`, `data center B-roll`, `news screenshot`, `symbolic title card`.
-   - `mood_or_use`: why the visual is used, such as `紧张博弈`, `稳定预期`, `供应链风险`, `规则制定权`.
-   - `queries`: precise short queries, grouped as Chinese, English, and visual-generalized queries.
-
-3. Present the visual brief for confirmation before downloading when possible.
-   - Show a compact table or bullet list of `scene_index`, `summary`, `subject`, `visual_type`, and best 3 queries.
-   - Ask the user to confirm or adjust if the task is interactive.
-   - If the user explicitly asks to proceed directly, continue without confirmation.
-
-4. Create the material root:
-   - If the input is `scene/<topic>.json5`, use `material/<topic>/`.
-   - If the input is `scene/<topic>_spoken_script.md`, remove `_spoken_script` and use `material/<topic>/`.
-   - Each scene gets a subfolder: `material/<topic>/s000/`, `material/<topic>/s001/`, etc.
-
-5. Search the web for relevant images and videos.
-   - For image materials, use [Baidu Images](https://image.baidu.com/) as the primary search surface because it is usually more precise for Chinese current-affairs and concept matching.
-   - Prefer source types in this order:
-     1. Baidu Images results that visually match the scene brief; open the source/original page when possible and record it.
-     2. Official pages, press kits, government/company pages.
-     3. Wikimedia Commons or clearly reusable public materials.
-     4. News article images/screenshots when needed for current affairs, with source recorded.
-     5. Public stock/B-roll sites if they match the concept.
-     6. Generated title cards only if no usable external material is found.
-   - For each scene, select 2-5 useful materials total, mixing image/video when possible.
-   - Do not bulk-download low-signal assets. Quality beats quantity.
-
-6. Save selected materials.
-   - Use deterministic names:
-     - `material/<topic>/s000/s000_01_<short_slug>.<ext>`
-     - `material/<topic>/s000/s000_02_<short_slug>.<ext>`
-   - Keep extensions accurate.
-   - If a direct download is blocked, save a small `.url.txt` sidecar with the source URL and explain the blocker.
-   - Do not save assets outside the topic material folder.
-
-7. Write a source ledger:
-   - Create or update `material/<topic>/sources.md`.
-   - Record one entry per selected asset:
-     - scene index
-     - local file path
-     - source title
-     - source URL
-     - publisher/owner
-     - license or usage note
-     - why this asset matches the scene
-
-## Selection Rules
-
-- Each scene should have 2-5 selected assets.
-- Prioritize visual relevance to the scene's specific claim, not just the overall topic.
-- Prefer one highly specific asset and one broader B-roll/symbolic asset per scene.
-- For abstract scenes, use symbolic B-roll: data centers, chip wafers, boardrooms, ports, maps, markets, supply chains.
-- For current-affairs scenes, prefer recognizable but not misleading visuals: official meeting photos, company logos, product photos, news screenshots with recorded source.
-- Avoid copyrighted random social media reposts unless the user explicitly asks and accepts the risk.
-- Avoid watermarked thumbnails when better sources exist.
-- Avoid images that imply a fact not stated in the script.
-
-## Query Rules
-
-Never use a full narration paragraph as a search query. Build short queries from the visual brief:
-
-- Chinese query: `主体 + 动作/场景 + 画面类型`
-- English query: `subject + action/scene + visual type`
-- Visual-generalized query: `symbolic concept + B-roll type`
-- For Baidu Images, start with the Chinese query and visual-generalized Chinese query first. Use English query only when looking for foreign company/product imagery, such as `Nvidia H200`, `Jensen Huang`, `AI data center`.
-- Keep Baidu queries short, usually 4-10 Chinese words or 2-5 English keywords.
-
-Example:
-
-Scene text: `美国企业想卖，中国企业可能想用，但两边政府都在算更大的账。`
-
-Good queries:
-
-- `英伟达 中国 AI 芯片 出口管制`
-- `Nvidia China AI chip export controls`
-- `semiconductor wafer inspection`
-- `chip factory cleanroom`
-- `government technology regulation meeting`
-
-Bad queries:
-
-- `美国企业想卖，中国企业可能想用，但两边政府都在算更大的账`
-- Any long, full-sentence narration query.
+1. Read the full scene file or supplied template first.
+2. Extract each scene's narration text in order.
+3. For each scene, identify:
+   - The scene's one-sentence summary.
+   - The concrete people, places, objects, companies, institutions, events, technologies, charts, or actions mentioned.
+   - Abstract ideas that need visual translation, such as "争议", "风险", "效率提升", "科研突破".
+4. Convert abstract ideas into searchable visual concepts:
+   - "科研突破" -> 实验室、科学家、白板公式、论文、算法可视化。
+   - "AI训练提速" -> 数据中心、GPU服务器、代码界面、模型训练仪表盘。
+   - "市场反应" -> 股票曲线、新闻屏幕、交易员、财经图表。
+5. Generate keywords for retrieval. Prefer concrete nouns and visual phrases over rhetorical claims.
+6. Do not invent source claims or add new facts. The goal is material retrieval, not script rewriting.
+7. Do not modify the scene file unless the user explicitly asks for edits.
+8. Write the material-search result to a Markdown file by default.
+   - If the input is `scene/foo.json5`, write `scene/foo_material_keywords.md`.
+   - If the input is `scene/foo_spoken_script.md`, write `scene/foo_material_keywords.md`.
+   - If the user gives a custom output path, use that path.
+   - After writing the file, reply with the output path and a short summary.
 
 ## Output Format
 
-After gathering materials, report:
+Return the result in this order:
 
-1. `visual_brief_path` if a brief file was written, or inline visual brief summary.
-2. `material_root`: the created folder.
-3. `scene_asset_summary`: compact list of each scene and selected local files.
-4. `sources_path`: path to `sources.md`.
-5. `gaps_or_blockers`: scenes with fewer than 2 assets, blocked downloads, unclear licensing, or weak relevance.
+1. `global_material_theme`: 3-6 overall visual themes for the whole video.
+2. `scene_material_keywords`: one block per scene.
+3. `search_tips`: short advice on which query terms are likely to find useful footage.
 
-When useful, write `material/<topic>/visual_brief.md` before downloading so the search plan can be inspected and reused.
+This content must be saved as a Markdown file, not only printed in chat. Use this filename convention unless the user specifies another path:
 
-## Baidu Images Handling
+```text
+<input_basename>_material_keywords.md
+```
 
-When using Baidu Images:
+For example:
 
-- Start from `https://image.baidu.com/` and search the scene's confirmed short queries.
-- Prefer images whose thumbnail clearly matches the `subject`, `action_or_scene`, and `visual_type`.
-- Open the result/source page when possible; save the original source URL, not only the Baidu thumbnail URL.
-- If only the Baidu image result URL is available, record that limitation in `sources.md`.
-- Avoid obvious watermarks, low-resolution thumbnails, duplicated reposts, and images unrelated to the exact scene claim.
-- Treat licensing as unknown unless the source page clearly states otherwise. Mark `license or usage note` as `unknown; verify before publishing`.
-- Do not imply official endorsement from Baidu image results; they are discovery results, not proof of usage rights.
+```text
+scene/2026-05-17_alphaevolve-ai-scientist.json5
+-> scene/2026-05-17_alphaevolve-ai-scientist_material_keywords.md
+```
 
-## Quality Checks
+Use this structure for each scene:
+
+```markdown
+### Scene [N]
+- summary: [一句话概括这一镜讲什么]
+- visual_direction: [这一镜适合找什么类型画面]
+- key_entities: [人物/机构/公司/技术/地点]
+- zh_keywords: [中文关键词，8-15个]
+- en_keywords: [英文关键词，5-10个，适合搜海外素材库]
+- search_queries:
+  - [中文可直接搜索短语]
+  - [中文可直接搜索短语]
+  - [English stock footage query]
+- avoid: [容易搜偏或不建议用的词，可省略]
+```
+
+## Keyword Rules
+
+- Prefer visible things: 数据中心、芯片、实验室、白板、程序员、论文、服务器、财经图表、新闻发布会。
+- For companies or systems, include both brand/entity keywords and generic alternatives:
+  - "Google DeepMind" plus "AI research lab", "machine learning research".
+  - "AlphaEvolve" plus "AI coding agent", "algorithm discovery".
+- For abstract claims, provide visual proxies:
+  - "自动验证" -> 代码测试、单元测试、绿色通过界面、评估仪表盘。
+  - "数学证明" -> 数学公式、黑板推导、数学家讨论。
+  - "工程落地" -> 工厂、服务器机房、芯片设计、云计算中心。
+- Keep keywords neutral and searchable. Avoid overlong sentences, emotional labels, or full narration fragments.
+- Provide both Chinese and English search terms when useful, because stock footage libraries often work better with English.
+
+## Quality Checklist
 
 Before finalizing:
 
-- Verify each scene folder exists.
-- Verify each scene has 2-5 selected materials, or explain why not.
-- Verify every scene has a visual brief with subject, action/scene, visual type, mood/use, and query groups.
-- Verify no full narration paragraph was used as a search query.
-- Verify saved files are under `material/<topic>/s###/`.
-- Verify `sources.md` includes every selected asset.
-- Verify Baidu Images assets include the source/original page URL when available and a license-risk note.
-- Verify file names use scene index prefixes.
-- Verify assets are visually aligned with the exact scene text.
+- Every scene has a clear summary and at least 2 direct search queries.
+- Keywords are visual and searchable, not just abstract arguments.
+- The output preserves scene order.
+- The output does not rewrite the script or change the JSON5.
+- The output does not include unsupported new facts.
+- The Markdown result file was written to disk and its path is included in the final reply.

@@ -45,6 +45,8 @@ const CS_LAST_TEMPLATE_PATH_KEY = "configStudio.lastTemplatePath";
 const CS_LAST_SCENE_INDEX_PREFIX = "configStudio.lastSceneIdx:";
 const CS_SCENE_PANEL_OPEN_PREFIX = "configStudio.scenePanelOpen:";
 const CS_SOLO_SCENE_RENDER_TOGGLE_KEY = "configStudio.soloSceneRenderToggle";
+const CS_RENDER_THROUGH_CURRENT_SCENE_KEY =
+  "configStudio.renderThroughCurrentSceneToggle";
 const CS_MINIMAX_VOICE_BY_TEMPLATE_KEY = "configStudio.minimaxVoiceIdByTemplate";
 /** MiniMax T2A：正文内括号语气词仅官方支持下列模型（与 pipeline 文档一致）。 */
 const MINIMAX_PROSODY_TAG_MODELS = new Set([
@@ -2419,27 +2421,65 @@ function updateRenderSceneHint() {
   const i = Math.max(0, Math.min(selectedSceneIdx, cfg.scenes.length - 1));
   const n = i + 1;
   const total = cfg.scenes.length;
-  const solo = cfgUsesSoloSceneRenderContinue();
-  el.textContent = solo
-    ? `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜试跑（模版中已有 render_continue），渲染前会按当前镜同步。`
-    : `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜模式（模版无 render_continue），换镜不改变成片范围。`;
+  const thru = isRenderThroughCurrentSceneEnabled();
+  const soloCb = isSoloSceneRenderEnabled();
+  const soloCfg = cfgUsesSoloSceneRenderContinue();
+
+  if (thru && soloCb && soloCfg) {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue，其后分镜带跳过标记。`;
+  } else if (thru && soloCb && !soloCfg) {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue（当前无其后分镜需跳过，成片等同从第 1 镜管线至此）。`;
+  } else if (thru && !soloCb && !soloCfg) {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue；其余分镜像随模版。`;
+  } else if (thru && !soloCb && soloCfg) {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue；模版其后仍有 render_continue，成片范围以同步结果为准。`;
+  } else if (soloCfg) {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜试跑（模版中已有 render_continue），渲染前会按当前镜同步。`;
+  } else {
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜模式（模版无 render_continue），换镜不改变成片范围。`;
+  }
   if (btn) {
-    const toggleOn = isSoloSceneRenderEnabled();
-    const btnLabel = toggleOn
-      ? `渲染第${n}镜`
-      : "渲染全部分镜（全流程）";
+    const soloCb2 = isSoloSceneRenderEnabled();
+    let btnLabel;
+    if (soloCb2 && thru) {
+      btnLabel = n <= 1 ? `渲染第${n}镜` : `渲染第1～${n}镜`;
+    } else if (soloCb2) {
+      btnLabel = `渲染第${n}镜`;
+    } else {
+      btnLabel = "渲染全部分镜（全流程）";
+    }
     setButtonIconContent(btn, UI_ICONS.play, btnLabel);
-    btn.title = solo
-      ? "先静默保存并同步 render_continue（仅当前镜参与管线），再跑全流程；第 " +
+    if (thru && soloCb && soloCfg) {
+      btn.title =
+        "先静默保存并同步：第 1～" +
         n +
-        " / " +
-        total +
-        " 镜。"
-      : "先保存当前镜编辑，全镜参与管线后再跑全流程（不写 render_continue）；第 " +
+        " 镜清除 render_continue、其后写 render_continue（跳过）；再跑全流程；第 " +
         n +
         " / " +
         total +
         " 镜。";
+    } else if (thru && soloCb && !soloCfg) {
+      btn.title =
+        "先静默保存：第 1～" +
+        n +
+        " 镜均参与管线（当前无其后分镜需跳过），再跑全流程；共 " +
+        total +
+        " 镜。";
+    } else if (soloCfg) {
+      btn.title =
+        "先静默保存并同步 render_continue（仅当前镜参与管线），再跑全流程；第 " +
+        n +
+        " / " +
+        total +
+        " 镜。";
+    } else {
+      btn.title =
+        "先保存当前镜编辑，全镜参与管线后再跑全流程（不写 render_continue）；第 " +
+        n +
+        " / " +
+        total +
+        " 镜。";
+    }
   }
 }
 
@@ -3359,6 +3399,16 @@ function stripRenderContinueFromAllScenes() {
   }
 }
 
+/** 去掉「当前选中分镜及之前」各镜上的 render_continue（含本镜）；索引为 0..selectedSceneIdx。 */
+function stripRenderContinueThroughSelectedSceneInclusive() {
+  if (!cfg || !Array.isArray(cfg.scenes)) return;
+  const end = Math.max(0, Math.min(selectedSceneIdx, cfg.scenes.length - 1));
+  for (let i = 0; i <= end; i++) {
+    const sc = cfg.scenes[i];
+    if (sc && typeof sc === "object") delete sc.render_continue;
+  }
+}
+
 /** 内存 cfg 是否为单镜试跑：任一分镜带 `render_continue: true`（与磁盘一致，以当前 cfg 为准）。 */
 function cfgUsesSoloSceneRenderContinue() {
   if (!cfg || !Array.isArray(cfg.scenes)) return false;
@@ -3372,8 +3422,28 @@ function isSoloSceneRenderEnabled() {
   return !!(el && el.checked);
 }
 
+function isRenderThroughCurrentSceneEnabled() {
+  const el = $("renderThroughCurrentSceneToggle");
+  return !!(el && el.checked);
+}
+
 function syncRenderContinueByToggle() {
   if (!cfg || !Array.isArray(cfg.scenes)) return;
+  if (isRenderThroughCurrentSceneEnabled()) {
+    stripRenderContinueThroughSelectedSceneInclusive();
+    if (isSoloSceneRenderEnabled()) {
+      const n = cfg.scenes.length;
+      const after = Math.max(
+        -1,
+        Math.min(selectedSceneIdx, cfg.scenes.length - 1)
+      );
+      for (let i = after + 1; i < n; i++) {
+        const sc = cfg.scenes[i];
+        if (sc && typeof sc === "object") sc.render_continue = true;
+      }
+    }
+    return;
+  }
   if (isSoloSceneRenderEnabled()) {
     applyRenderContinueForSelection();
   } else {
@@ -3387,6 +3457,16 @@ function initSoloSceneRenderToggleFromStorage() {
   let enabled = false;
   try {
     enabled = localStorage.getItem(CS_SOLO_SCENE_RENDER_TOGGLE_KEY) === "1";
+  } catch (_) {}
+  el.checked = enabled;
+}
+
+function initRenderThroughCurrentSceneToggleFromStorage() {
+  const el = $("renderThroughCurrentSceneToggle");
+  if (!el) return;
+  let enabled = false;
+  try {
+    enabled = localStorage.getItem(CS_RENDER_THROUGH_CURRENT_SCENE_KEY) === "1";
   } catch (_) {}
   el.checked = enabled;
 }
@@ -3452,10 +3532,15 @@ async function runRenderTemplate() {
   const pathLabel = String(currentPath).trim();
   const i = Math.max(0, Math.min(selectedSceneIdx, cfg.scenes.length - 1));
   const n = i + 1;
+  const thru = isRenderThroughCurrentSceneEnabled();
+  const soloCb = isSoloSceneRenderEnabled();
   const solo = cfgUsesSoloSceneRenderContinue();
-  const msg = solo
-    ? `将**先静默保存**当前编辑（第 ${n} 镜）并同步 \`render_continue\`（仅该镜参与管线），再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
-    : `将**先静默保存**当前分镜（第 ${n} 镜）的编辑。当前模版**未启用**单镜跳过（无 \`render_continue: true\`），管线将**全镜**参与，与左侧换到哪一镜无关。\n\n模版：${pathLabel}\n\n确定继续？`;
+  const msg =
+    solo && thru && soloCb
+      ? `将**先静默保存**当前编辑并同步 \`render_continue\`：第 1～${n} 镜参与管线、其后分镜跳过，再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
+      : solo
+        ? `将**先静默保存**当前编辑（第 ${n} 镜）并同步 \`render_continue\`（仅该镜参与管线），再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
+        : `将**先静默保存**当前分镜（第 ${n} 镜）的编辑。当前模版**未启用**单镜跳过（无 \`render_continue: true\`），管线将**全镜**参与，与左侧换到哪一镜无关。\n\n模版：${pathLabel}\n\n确定继续？`;
   if (!(await showSiteConfirm(msg, { title: "确认开始渲染" }))) return;
   try {
     if (solo) {
@@ -13312,7 +13397,8 @@ function init() {
     });
   }
   initSoloSceneRenderToggleFromStorage();
-  
+  initRenderThroughCurrentSceneToggleFromStorage();
+
   // 视频背景配置事件监听
   const btnBackgroundMediaBaseBrowse = $("btnBackgroundMediaBaseBrowse");
   const backgroundMediaBase = $("backgroundMediaBase");
@@ -13467,6 +13553,34 @@ function init() {
           localStorage.setItem(
             CS_SOLO_SCENE_RENDER_TOGGLE_KEY,
             soloSceneRenderToggle.checked ? "1" : "0"
+          );
+        } catch (_) {}
+        syncRenderContinueByToggle();
+        renderSingleSceneEditor();
+        if (currentPath) {
+          try {
+            await persistTemplate({ silent: true });
+          } catch (e) {
+            alert(e.message || e);
+          }
+        }
+      })();
+    });
+  }
+  const renderThroughCurrentSceneToggle = $("renderThroughCurrentSceneToggle");
+  if (renderThroughCurrentSceneToggle) {
+    renderThroughCurrentSceneToggle.addEventListener("change", () => {
+      void (async () => {
+        try {
+          collectCurrentSceneFromEditor();
+        } catch (e) {
+          alert(e.message || e);
+          return;
+        }
+        try {
+          localStorage.setItem(
+            CS_RENDER_THROUGH_CURRENT_SCENE_KEY,
+            renderThroughCurrentSceneToggle.checked ? "1" : "0"
           );
         } catch (_) {}
         syncRenderContinueByToggle();

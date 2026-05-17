@@ -42,7 +42,7 @@
   - `scenes[].render_break`：为 true 时成片只渲染从首镜到该镜（含），**其下分镜不参与成片**（加载配置后截断）；与 `pipeline_06` 一致，便于只测前半段。多镜标记时以最先出现的分镜为准
   - `scenes[].render_continue`：为 true 时**跳过本分镜**（不跑该镜 TTS/音轨扩展/画面编码，不参与时间线；`pipeline_06` 亦跳过该镜 T2A）。须至少有一镜未标记，否则无可成片
 
-依赖：ffmpeg-full（含 subtitles）、ffprobe。
+依赖：ffmpeg-full（含 subtitles）、ffprobe。默认压低 FFmpeg 日志（无 banner、无逐帧进度、无 Input/Stream 等）；调试可设环境变量 ``RENDER_FFMPEG_VERBOSE=1`` 恢复完整 stderr。
 
 旁白 TTS：未写 `tts.engine` 时默认 `edge_tts`（在线，失败回退 `say`）；根级 `local_tts_debug: true` 且未写 `engine` 时同样默认 `edge_tts`（纯离线可显式 `say` / `macos_say` / `gpt_sovits` 等）；也可为每 scene 提供 `audio` 预录 m4a。详见 `voices/README.md`。
 """
@@ -197,11 +197,21 @@ def ffprobe_bin() -> str:
     return "ffprobe"
 
 
+def _ffmpeg_global_quiet_prefix() -> list[str]:
+    """默认精简 FFmpeg 输出；``RENDER_FFMPEG_VERBOSE=1`` 时保持调用方原样参数。"""
+    v = os.environ.get("RENDER_FFMPEG_VERBOSE", "").strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return []
+    return ["-hide_banner", "-nostats", "-loglevel", "error"]
+
+
 def run(cmd: list[str], cwd: Path | None = None) -> None:
     if not cmd:
         raise RuntimeError("empty command")
-    # ffmpeg 的进度写在 stderr；若 capture_output，长编码期间父进程与 Web Studio 管道都看不到任何输出
+    # ffmpeg 的进度与绝大多数诊断在 stderr；沿用 stderr→stdout 便于长任务时管道不空读
     if Path(cmd[0]).name == "ffmpeg":
+        quiet = _ffmpeg_global_quiet_prefix()
+        cmd = [cmd[0], *quiet, *cmd[1:]] if quiet else cmd
         p = subprocess.run(cmd, cwd=cwd, stderr=sys.stdout, text=True)
         if p.returncode != 0:
             raise RuntimeError(f"命令失败 ({p.returncode}): {' '.join(cmd)}")

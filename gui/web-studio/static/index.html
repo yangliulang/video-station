@@ -511,6 +511,10 @@
             <input type="checkbox" id="soloSceneRenderToggle" />
             <span>是否渲染本镜</span>
           </label>
+          <label class="root-flag-label scene-pick-toggle" title="勾选时去掉当前编辑分镜及此前各镜的 render_continue；若同时勾选「仅渲染本镜」，则更后分镜仍写 render_continue（跳过渲染）。">
+            <input type="checkbox" id="renderThroughCurrentSceneToggle" />
+            <span>渲染以上所有镜(包括本镜)</span>
+          </label>
           <label class="grow scene-pick-select">
             <select id="sceneSelect"></select>
           </label>

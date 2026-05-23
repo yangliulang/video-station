@@ -96,7 +96,7 @@
   "background": {
     "enabled": true,
     "color": "#081018",
-    "media": "brand/sence_loading.mp4",
+    "media": "brand/scene_loading.mp4",
     "media_playback_speed": 1
   },
   "default_assets": {

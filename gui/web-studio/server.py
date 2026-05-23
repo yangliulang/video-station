@@ -1404,7 +1404,7 @@ def minimax_scene_suggest_hooks_hotwords(
         "sfx_enter sfx_exit sfx_enter_gain_db sfx_exit_gain_db sfx_enter_max_duration_sec sfx_exit_max_duration_sec；"
         "音效路径相对于仓库根的相对路径，如 audio/click/xxx.wav，禁止路径段中出现重复的 audio/*/audio/。"
         "\n钩子 kind=media：video image media_fill_canvas media_size is_clear_before_hotwords low_volume mute_video "
-        "is_mixin_timeline hook_enter hook_exit sfx_enter sfx_exit（及上述 gain/max）等。\n"
+        "is_mixin_timeline span_next_scene hook_enter hook_exit sfx_enter sfx_exit（及上述 gain/max）等。\n"
         "\n hotwords[] 仅使用与 hotwords_defaults / 模版一致的正名：如 timing_mode ink_color sfx sfx_gain_db "
         "sfx_max_duration_sec media duration_sec offset_sec emphasis_scale ink_progress …；勿发明别名。\n"
         "\n素材说明仅用 material_hint；不要写 path 占位以外的虚构文件路径除非你确有把握。\n"

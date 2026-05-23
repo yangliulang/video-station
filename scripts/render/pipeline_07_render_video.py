@@ -26,7 +26,7 @@
   - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
   - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
-  - `background.media_playback_speed`（可选，默认 **1**，常量 ``DEFAULT_MEDIA_PLAYBACK_SPEED``；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按默认值 **1**；静图/纯色底忽略
+  - `background.media_playback_speed`（可选，默认 **1**，常量 ``DEFAULT_MEDIA_PLAYBACK_SPEED``；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按默认值 **1**；静图/纯色底忽略。钩子叠层视频写 ``hooks.<id>.media_playback_speed`` 时，未写 ``duration_sec`` 的叠层时间窗按 **源时长÷倍速** 钉在时间轴上（倍速播完即关，不循环到原片长）
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video`（或同义 **`path`**）之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
     - `hotwords_defaults` / `hotword_defaults`（根级）：**仅 `text`、未声明 `media`/`media_group` 的纯文案热词**在烧录字幕**同一行 Dialogue** 内高亮（匹配子串、`font_size`/`uniform_font_size`、`ink_color`/`font_color`），高亮时长与该行字幕一致。热词片段字号为 ``max(显式 uniform_font_size/font_size, 本行字幕字号×emphasis_scale+emphasis_boost_px)``；未写 ``emphasis_scale`` 时默认 **1.1**；``emphasis_scale: 1`` 且不写 boost 时仅取显式字号与基准的 max。烧录色自 `subtitles.font_color`（Bridge 为 `bridge_font_color`）。可选 **`ink_progress`** / **`ink_progress_duration_sec`**、词级 `sfx` 等。声明了 media 的热词仍走叠层与音效。热词 **media 为视频**时可写 `media_playback_speed` 等；与 `scenes[].hotwords_defaults` 浅合并，**分镜覆盖根级**
@@ -34,7 +34,7 @@
   - 热词与 `scene_title` 共用**同一分镜时间轴**（从 0 秒起计）。`speak_before_body` 时正文从 `_scene_speech_intro_sec` 起（标题 TTS + `pause_after_title_sec` + 可选 `pause_before_body_extra_sec`，由合成阶段写入）。默认 `restrict_to_body_after_title: true`（可在 `hotwords_defaults`/单条热词关闭）：热词 `start` 不低于该时刻，避免叠在标题段；需故意叠在标题上时设 `allow_during_title_intro: true` 或手写 `t_in_sec`/`t_sec`
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
-  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**多段递进叠画**：同一钩无显式可选 ``text``、无解析到的图/视频素材、``overlay_segments`` 至少 2 条且（可选）``overlay_stack_preset`` 指明集中叠画风格时，各段顺序入画、同框保留，见 ``scripts/render/hook_overlay_segments.py``；未写 ``duration_sec`` 时总长按字数/预设推断。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）
+  - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**多段递进叠画**：同一钩无显式可选 ``text``、无解析到的图/视频素材、``overlay_segments`` 至少 2 条且（可选）``overlay_stack_preset`` 指明集中叠画风格时，各段顺序入画、同框保留，见 ``scripts/render/hook_overlay_segments.py``；未写 ``duration_sec`` 时总长按字数/预设推断。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）。**跨镜叠层**（仅图/视频）：单钩 ``span_next_scene: true`` 时，本镜内叠层可拉长至镜尾，未播完的素材在**紧邻下一镜**正文段从 t=0 接续（``bridge_after`` 为独立拼接段，接续落在下一镜 ``part_*_v`` 上，不经过过渡片）；仅支持相邻镜，可链式延续多镜；接续段不重复叠 ``drawtext`` 文案、不播入场音效，离场音效在素材真正结束时播放
   - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。外形由 ``shape`` 控制：**方形**（默认，同义 ``square`` / ``rect`` / ``rectangle``）或 **圆形**（``circle`` / ``round`` / ``circular``）。对象内 ``enabled: true`` 时生效；内置默认几何见 ``DEFAULT_HOOK_NARRATION_PIP``（``margin_top_px`` **60**、``margin_left_px`` **22**、``margin_right_px`` **22**、``inner_scale`` **1.5**、``inner_offset_x`` **20**、``inner_offset_y`` **-40**、``shape`` **square**；可与根级 ``hooks_defaults.narration_pip`` 及单钩浅合并覆盖）。另可选 ``size_ratio``（方形为边长、圆形为直径，相对画布宽，默认 **0.2**）、``position``（仅 ``left`` / ``center`` / ``right``，默认 **left**；旧写法 ``top_left`` / ``top_right`` / 四角等会规范到此三者）、``margin_px``（未单独写的边暂缺时用，默认 **22**）、``margin_bottom_px``、``overlay_offset_x`` / ``overlay_offset_y``、圆形时 ``circle_feather_px`` 等。几何：**left** / **right** 为上沿 ``margin_top_px``（默认距顶 60px）、左右距边 ``margin_left_px`` / ``margin_right_px``（默认各 22px）；**center** 为**水平居中**，垂直方向与左右一致，取 ``margin_top_px``（默认距顶 60px；仍可加 ``overlay_offset_*`` 微调）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
@@ -1488,18 +1488,24 @@ def merge_root_hooks_defaults_into_scenes(cfg: dict, scenes: list[dict]) -> None
 
 
 def _resolve_hook_overlay_window_sec(cfg: dict, root: Path) -> float:
-    """B 方案：叠层时长；有视频时可用 duration_sec 覆盖，否则取视频时长或 duration_sec 或默认。"""
+    """B 方案：叠层时长（**成片时间轴秒**）。
+
+    视频：显式 ``duration_sec`` 为时间轴窗口；未写时取 ``ffprobe`` 源时长 ÷ ``media_playback_speed``，
+    使倍速播完后叠层结束，而非按原长循环。静图等同 ``duration_sec`` 或默认约 1.5s。
+    """
     ds = cfg.get("duration_sec")
     vkey = _hook_cfg_video_rel(cfg)
     vid_p = (root / vkey).resolve() if vkey else None
     if vid_p is not None and vid_p.is_file() and not is_image_file(vid_p):
-        vd = ffprobe_duration(vid_p)
+        spd = _resolve_hook_media_playback_speed(cfg)
         if ds is not None:
             try:
                 return max(0.12, float(ds))
             except (TypeError, ValueError):
                 pass
-        return max(0.12, float(vd))
+        vd = ffprobe_duration(vid_p)
+        src_dur = max(0.12, float(vd)) if vd and vd > 0.12 else 1.5
+        return max(0.12, src_dur / spd)
     if ds is not None:
         try:
             return max(0.12, float(ds))
@@ -1669,10 +1675,20 @@ def _hook_drawtext_font_piece(
 
 
 def _hook_media_fill_canvas(cfg_h: dict) -> bool:
-    """钩子图/视频是否按热词同款 cover 铺满主画布。须显式 ``media_fill_canvas: true``。"""
-    if not isinstance(cfg_h, dict) or "media_fill_canvas" not in cfg_h:
+    """钩子图/视频是否 cover 铺满主画布。
+
+    显式 ``media_fill_canvas: true`` 时启用；为 false 时关闭。未写该键但有图/视频且未指定
+    ``media_size`` 小框时，默认全幅（与画中热词 media 默认铺满一致）。
+    """
+    if not isinstance(cfg_h, dict):
         return False
-    return _hook_truthy_config(cfg_h.get("media_fill_canvas"))
+    if "media_fill_canvas" in cfg_h:
+        return _hook_truthy_config(cfg_h.get("media_fill_canvas"))
+    if _hook_media_size_specifies_overlay_box(cfg_h):
+        return False
+    return bool(
+        _hook_cfg_video_rel(cfg_h) or _hook_cfg_image_rel(cfg_h)
+    )
 
 
 def _hook_media_size_specifies_overlay_box(cfg_h: dict) -> bool:
@@ -2103,17 +2119,164 @@ def _parse_hook_low_volume_lin(cfg_h: dict[str, Any]) -> float | None:
 
 
 def _hook_audio_mix_item(
-    vp: Path, start_sec: float, dur_sec: float, cfg_h: dict[str, Any]
+    vp: Path,
+    start_sec: float,
+    dur_sec: float,
+    cfg_h: dict[str, Any],
+    *,
+    source_trim_start: float = 0.0,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
         "path": str(vp.resolve()),
         "start": float(start_sec),
         "duration": float(dur_sec),
     }
+    if float(source_trim_start) > 1e-6:
+        item["source_trim_start"] = float(source_trim_start)
     lv = _parse_hook_low_volume_lin(cfg_h)
     if lv is not None:
         item["volume_lin"] = float(lv)
     return item
+
+
+def _hook_span_next_scene_flag(cfg_h: dict[str, Any]) -> bool:
+    """钩配置 ``span_next_scene``：图/视频叠层未播完时延续到**紧邻下一镜**正文段（不经过 ``bridge_after``）。"""
+    return _hook_truthy_config(cfg_h.get("span_next_scene"))
+
+
+def _hook_plan_span_media_total_sec(
+    hk: dict[str, Any], cfg_h: dict[str, Any], root: Path, scene: dict
+) -> float | None:
+    if hk.get("_span_media_total_sec") is not None:
+        try:
+            return max(0.12, float(hk["_span_media_total_sec"]))
+        except (TypeError, ValueError):
+            pass
+    if _hook_span_next_scene_flag(cfg_h) or hk.get("_hook_span_continuation"):
+        return _resolve_hook_overlay_window_sec_with_segments(cfg_h, root, scene)
+    return None
+
+
+def _apply_hook_span_next_scene_extensions(
+    plan: list[dict[str, Any]],
+    duration: float,
+    root: Path,
+    scene: dict,
+) -> None:
+    """镜内拉长叠层至镜尾，并为未播完的跨镜素材打标（仅相邻下一镜接续）。"""
+    d = float(duration)
+    root_p = Path(root).resolve()
+    for hk in plan:
+        if not isinstance(hk, dict):
+            continue
+        cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        total = _hook_plan_span_media_total_sec(hk, cfg_h, root_p, scene)
+        if total is None:
+            continue
+        if not hook_cfg_has_resolved_media_overlay(cfg_h, root_p):
+            continue
+        try:
+            t0 = float(hk.get("start", 0.0))
+            t1 = float(hk.get("end", 0.0))
+        except (TypeError, ValueError):
+            continue
+        try:
+            shown_before = max(0.0, float(hk.get("_span_shown_sec", 0.0)))
+        except (TypeError, ValueError):
+            shown_before = 0.0
+        shown_this = max(0.0, t1 - t0)
+        cumulative = shown_before + shown_this
+        if total <= cumulative + 1e-3:
+            continue
+        old_end = t1
+        if t1 < d - 1e-3:
+            hk["end"] = d
+            t1 = d
+            shown_this = max(0.0, t1 - t0)
+            cumulative = shown_before + shown_this
+            if old_end < t1 - 1e-3:
+                hk["_suppress_hook_exit_sfx"] = True
+        remaining = total - cumulative
+        if remaining > 1e-3:
+            hk["_span_continues_next"] = True
+            hk["_span_media_total_sec"] = total
+            hk["_span_shown_sec"] = cumulative
+            hk["_suppress_hook_exit_sfx"] = True
+
+
+def _hook_span_cache_token(scene: dict) -> list[dict[str, Any]]:
+    """上一镜跨镜接续指纹：供下一镜画面缓存键区分接续叠层。"""
+    plan = scene.get("_hook_overlay_plan")
+    if not isinstance(plan, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for hk in plan:
+        if not isinstance(hk, dict) or not hk.get("_span_continues_next"):
+            continue
+        try:
+            out.append(
+                {
+                    "id": str(hk.get("id", "")),
+                    "shown": round(float(hk.get("_span_shown_sec", 0.0)), 4),
+                    "total": round(float(hk.get("_span_media_total_sec", 0.0)), 4),
+                }
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _inject_hook_span_continuations_from_previous(
+    prev_scene: dict,
+    cur_scene: dict,
+    prev_duration: float,
+    cur_duration: float,
+    root: Path,
+) -> None:
+    """上一镜 ``_span_continues_next`` 的图/视频叠层在本镜 t=0 起接续（跳过 bridge 段）。"""
+    prev_plan = prev_scene.get("_hook_overlay_plan")
+    if not isinstance(prev_plan, list):
+        return
+    root_p = Path(root).resolve()
+    cur_d = float(cur_duration)
+    if cur_d <= 1e-3:
+        return
+    new_entries: list[dict[str, Any]] = []
+    for hk in prev_plan:
+        if not isinstance(hk, dict) or not hk.get("_span_continues_next"):
+            continue
+        cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        if not hook_cfg_has_resolved_media_overlay(cfg_h, root_p):
+            continue
+        try:
+            total = float(hk.get("_span_media_total_sec", 0.0))
+            shown_cum = float(hk.get("_span_shown_sec", 0.0))
+        except (TypeError, ValueError):
+            continue
+        remaining = total - shown_cum
+        if remaining <= 1e-3:
+            continue
+        cont_end = min(cur_d, remaining)
+        if cont_end <= 1e-3:
+            continue
+        new_entries.append(
+            {
+                "id": str(hk.get("id", "")),
+                "inner": hk.get("inner", ""),
+                "start": 0.0,
+                "end": float(cont_end),
+                "cfg": cfg_h,
+                "_hook_span_continuation": True,
+                "_span_media_total_sec": total,
+                "_span_shown_sec": shown_cum,
+                "_hook_span_source_trim_start": shown_cum,
+                "_suppress_hook_enter_sfx": True,
+            }
+        )
+    if not new_entries:
+        return
+    merged = new_entries + list(cur_scene.get("_hook_overlay_plan") or [])
+    _finalize_hook_overlay_plan_and_audio_mix(cur_scene, merged, cur_d, root_p)
 
 
 def _hook_is_clear_before_hooks_flag(cfg_h: dict) -> bool:
@@ -2158,7 +2321,14 @@ def _rebuild_hook_overlay_audio_mix(
             and not bool(cfg_h.get("mute_video", False))
             and ffprobe_has_audio(vp)
         ):
-            out.append(_hook_audio_mix_item(vp, t0, t1 - t0, cfg_h))
+            src_trim = 0.0
+            try:
+                src_trim = max(0.0, float(hk.get("_hook_span_source_trim_start", 0.0)))
+            except (TypeError, ValueError):
+                pass
+            out.append(
+                _hook_audio_mix_item(vp, t0, t1 - t0, cfg_h, source_trim_start=src_trim)
+            )
     return out
 
 
@@ -2178,6 +2348,7 @@ def _finalize_hook_overlay_plan_and_audio_mix(
     expand_hook_overlay_segment_plan(plan, float(duration), Path(root).resolve(), ch)
     plan.sort(key=lambda x: float(x.get("start", 0.0)))
     d = float(duration)
+    _apply_hook_span_next_scene_extensions(plan, d, root, scene)
     for i, hk in enumerate(plan):
         if not isinstance(hk, dict):
             continue
@@ -2374,25 +2545,47 @@ def _hook_overlay_max_width_px(cfg_h: dict, canvas_w: int) -> int:
     return max(48, int(canvas_w * frac))
 
 
-def _hook_canvas_cover_scale_filter(canvas_w: int, canvas_h: int) -> str:
-    """钩子/热词全幅 media：cover 铺满画布后居中裁切（与 ``_background_canvas_fit_filters`` cover 一致）。"""
-    tw = max(2, int(canvas_w))
-    th = max(2, int(canvas_h))
+def _hook_box_cover_scale_filter(
+    box_w: int, box_h: int, *, overscan: float = 1.0
+) -> str:
+    """按比例 **cover** 放大后居中裁切至目标框；与 ``_background_canvas_fit_filters`` cover 分支一致。
+
+    ``overscan``>1 时先按略大于目标框的比例放大再裁切，避免 SAR/舍入在叠层边缘露底。
+    末尾 ``scale=W:H`` 强制输出像素尺寸与画布一致。
+    """
+    w = max(2, int(box_w))
+    h = max(2, int(box_h))
+    osf = float(overscan)
+    if not math.isfinite(osf) or osf < 1.0:
+        osf = 1.0
+    sw, sh = w, h
+    if osf > 1.001:
+        sw = max(w + 2, int(math.ceil(w * osf)))
+        sh = max(h + 2, int(math.ceil(h * osf)))
+        if sw % 2:
+            sw += 1
+        if sh % 2:
+            sh += 1
     return (
-        f"scale={tw}:{th}:force_original_aspect_ratio=increase,"
-        f"crop={tw}:{th}:(iw-{tw})/2:(ih-{th})/2,setsar=1"
+        f"setsar=1,"
+        f"scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=bilinear,"
+        f"crop={w}:{h}:max(0\\,min(iw-{w}\\,(iw-{w})/2)):max(0\\,min(ih-{h}\\,(ih-{h})/2)),"
+        f"scale={w}:{h}:flags=bilinear"
     )
+
+
+def _hook_canvas_cover_scale_filter(canvas_w: int, canvas_h: int) -> str:
+    """钩子/热词全幅 media：cover 铺满主画布（略 overscan 防露边）。"""
+    return _hook_box_cover_scale_filter(canvas_w, canvas_h, overscan=1.03)
 
 
 def _hook_overlay_media_scale_filters(
     cfg_h: dict[str, Any], canvas_w: int, canvas_h: int
 ) -> str:
-    """钩子图/视频的 scale（及必要时 pad/crop）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
+    """钩子图/视频的 scale（及必要时 crop）链，供 filter_complex 使用。`media_size` 对纯文本 drawtext 无效。
 
-    若 ``media_fill_canvas: true``：始终 cover 铺满主画布（忽略 ``media_size``，避免误走 contain/小框）。
-    否则优先级：① `media_size.width` + `media_size.height` 均有效 → 缩放到不超过该框并 pad 至该像素；② 否则若
-    `media_size.scale` 有效 → 按视窗宽度比例（>1 视为百分比如 50=50% 宽；≤1 视为占屏宽比例）；③ 仅宽或仅高 →
-    单边约束；④ 否则 `overlay_width_fraction` / 默认 1/4 宽（decrease，小框居中）。
+    凡需铺满某一矩形区域时均用 **cover**（放大后居中裁切），不用 decrease+pad，避免比例不一致时叠层内留空露出底片。
+    若 ``media_fill_canvas: true``：铺满主画布。否则 ``media_size`` 宽高框 / 占屏宽比例 / 默认小框高度同画布高，均 cover 进该框。
     """
     if _hook_media_fill_canvas(cfg_h):
         return _hook_canvas_cover_scale_filter(canvas_w, canvas_h)
@@ -2422,30 +2615,27 @@ def _hook_overlay_media_scale_filters(
         if w is not None and h is not None:
             wi = max(2, int(round(w)))
             hi = max(2, int(round(h)))
-            return (
-                f"scale=w={wi}:h={hi}:force_original_aspect_ratio=decrease,"
-                f"pad={wi}:{hi}:(ow-iw)/2:(oh-ih)/2"
-            )
+            return _hook_box_cover_scale_filter(wi, hi)
 
         if sc_v is not None:
             if sc_v > 1.0:
                 frac = max(0.05, min(1.0, sc_v / 100.0))
             else:
                 frac = max(0.05, min(1.0, sc_v))
+            if frac >= 0.99:
+                return _hook_canvas_cover_scale_filter(canvas_w, canvas_h)
             mw = max(48, int(canvas_w * frac))
-            return (
-                f"scale=w='min(iw\\,{mw})':h=-2:force_original_aspect_ratio=decrease"
-            )
+            return _hook_box_cover_scale_filter(mw, canvas_h)
 
         if w is not None:
             wi = max(2, int(round(w)))
-            return f"scale=w='min(iw\\,{wi})':h=-2:force_original_aspect_ratio=decrease"
+            return _hook_box_cover_scale_filter(wi, canvas_h)
         if h is not None:
             hi = max(2, int(round(h)))
-            return f"scale=w=-2:h='min(ih\\,{hi})':force_original_aspect_ratio=decrease"
+            return _hook_box_cover_scale_filter(canvas_w, hi)
 
     mw = _hook_overlay_max_width_px(cfg_h, canvas_w)
-    return f"scale=w='min(iw\\,{mw})':h=-2:force_original_aspect_ratio=decrease"
+    return _hook_box_cover_scale_filter(mw, canvas_h)
 
 
 def mix_hook_overlay_audio_into_timeline(
@@ -2468,9 +2658,15 @@ def mix_hook_overlay_audio_into_timeline(
         dur = float(it["duration"])
         if dur <= 1e-4 or not hook_path.is_file():
             continue
+        src_trim = 0.0
+        try:
+            src_trim = max(0.0, float(it.get("source_trim_start", 0.0)))
+        except (TypeError, ValueError):
+            pass
         out = work / f"scene_{scene_idx:03d}_hookmix_{k:02d}.m4a"
         delay_ms = max(0, int(round(st * 1000.0)))
         dur_s = f"{dur:.4f}"
+        trim_s = f"{src_trim:.4f}"
         vol_lin = it.get("volume_lin")
         vol_f = ""
         if vol_lin is not None:
@@ -2480,7 +2676,7 @@ def mix_hook_overlay_audio_into_timeline(
             except (TypeError, ValueError):
                 vol_f = ""
         fc = (
-            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=0:duration={dur_s},"
+            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={trim_s}:duration={dur_s},"
             f"asetpts=PTS-STARTPTS{vol_f},adelay={delay_ms}:all=1[hx];"
             f"[0:a]aresample=48000,aformat=channel_layouts=stereo[bx];"
             f"[bx][hx]amix=inputs=2:duration=first:normalize=0:dropout_transition=0[outa]"
@@ -3055,6 +3251,8 @@ def append_scene_hooks_to_visual_bundle(
         if en <= st + 1e-3:
             continue
         cfg_h = hk.get("cfg") if isinstance(hk.get("cfg"), dict) else {}
+        if hk.get("_hook_span_continuation") and hook_phase == "drawtext":
+            continue
         inner = str(hk.get("inner", ""))
         _has_media = hook_cfg_has_resolved_media_overlay(cfg_h, root)
         if hook_phase == "drawtext" and _has_media:
@@ -3083,16 +3281,23 @@ def append_scene_hooks_to_visual_bundle(
                 vid_p, True, _hk_spd, canvas_fps
             )
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
-            _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
             _hk_fill = _hook_media_fill_canvas(cfg_h)
+            _hk_msfx = hook_media_chain_suffix(
+                st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
+            )
             _hk_ox, _hk_oy = hook_media_overlay_xy(
                 st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
             )
             if _hk_stack_dy:
                 _hk_oy = hook_expr_add_py_offset(_hk_oy, _hk_stack_dy)
+            _src_trim = 0.0
+            try:
+                _src_trim = max(0.0, float(hk.get("_hook_span_source_trim_start", 0.0)))
+            except (TypeError, ValueError):
+                pass
             # 叠层轨须对齐主时间轴：否则从 t=0 起播，到 enable 窗口 [st,en] 时已错帧/已过片，看起来像卡住不播
             _vchain = (
-                f"[{vin}:v]{_hk_pre}trim=start=0:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
+                f"[{vin}:v]{_hk_pre}trim=start={_src_trim:.4f}:duration={win_dur:.4f},setpts=PTS-STARTPTS,"
                 f"setpts=PTS+{st:.6f}/TB,{vf_scale}"
             )
             if _hk_msfx:
@@ -3114,8 +3319,10 @@ def append_scene_hooks_to_visual_bundle(
             nxt = f"hk{scene_idx}_{j}out"
             vf_scale = _hook_overlay_media_scale_filters(cfg_h, width, height)
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
-            _hk_msfx = hook_media_chain_suffix(st, en, win_dur, _hk_mot)
             _hk_fill = _hook_media_fill_canvas(cfg_h)
+            _hk_msfx = hook_media_chain_suffix(
+                st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
+            )
             _hk_ox, _hk_oy = hook_media_overlay_xy(
                 st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
             )
@@ -13119,6 +13326,7 @@ def main() -> None:
         t_cursor = 0.0
         n_scenes = len(scenes)
         skipped_render_continue: set[int] = set()
+        scene_hook_visual_dur: dict[int, float] = {}
 
     finally:
         _init_spin.stop()
@@ -13295,6 +13503,7 @@ def main() -> None:
                 "hooks": sc.get("hooks"),
                 "scene_text_canonical": _stripped_hooks,
                 "hook_layout": _hook_layout_fp,
+                "hook_span_prev": _hook_span_cache_token(scenes[i - 1]) if i > 0 else [],
                 "spoken_text": spoken_text,
                 "subtitle_for_scene": subtitle_for_scene,
                 "audio_key": str(audio_key) if audio_key else "",
@@ -13340,6 +13549,17 @@ def main() -> None:
                     if isinstance(_mw, list) and _mw:
                         sc["_hook_mixin_overlay_windows"] = list(_mw)
                     build_hook_overlay_plan(sc, float(dur_total), root, cfg)
+                    if i > 0 and (i - 1) not in skipped_render_continue:
+                        _pd = scene_hook_visual_dur.get(i - 1)
+                        if _pd is not None:
+                            _inject_hook_span_continuations_from_previous(
+                                scenes[i - 1],
+                                sc,
+                                float(_pd),
+                                float(dur_total),
+                                root,
+                            )
+                    scene_hook_visual_dur[i] = float(dur_total)
                     spoken_text = str(_meta.get("spoken_text", spoken_text))
                     subtitle_for_scene = str(_meta.get("subtitle_for_scene", subtitle_for_scene))
                     visual_plan = visual_plan_from_jsonable(_meta["visual_plan"])
@@ -13664,6 +13884,17 @@ def main() -> None:
             dur_for_visual = ffprobe_duration(apath_timeline)
             sc["_hotword_resolve_duration_sec"] = float(dur_for_visual)
             build_hook_overlay_plan(sc, float(dur_for_visual), root, cfg)
+            if i > 0 and (i - 1) not in skipped_render_continue:
+                _pd = scene_hook_visual_dur.get(i - 1)
+                if _pd is not None:
+                    _inject_hook_span_continuations_from_previous(
+                        scenes[i - 1],
+                        sc,
+                        float(_pd),
+                        float(dur_for_visual),
+                        root,
+                    )
+            scene_hook_visual_dur[i] = float(dur_for_visual)
             visual_plan = build_scene_visual_plan(sc, root, dur_for_visual, i, background_cfg)
 
             if not audio_key:
@@ -13761,6 +13992,7 @@ def main() -> None:
             "hooks": sc.get("hooks"),
             "scene_text_canonical": _stripped_hooks,
             "hook_layout": hook_layout_for_fingerprint(_hook_metas),
+            "hook_span_prev": _hook_span_cache_token(scenes[i - 1]) if i > 0 else [],
         }
         vfs: list[str] = []
         _ff = find_font_file()

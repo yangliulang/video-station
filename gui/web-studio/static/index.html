@@ -279,6 +279,7 @@
             <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsMixinTimeline" /> <code>is_mixin_timeline</code> 视频参与时间线切段</label>
             <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsClearHotwords" /> <code>is_clear_before_hotwords</code> 清除热词前显示</label>
             <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsClearHooks" /> <code>is_clear_before_hooks</code> 叠入时结束此前钩子且不播其离场音</label>
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsSpanNextScene" /> <code>span_next_scene</code> 图/视频未播完时延续到紧邻下一镜正文（跳过 bridge）</label>
             <label class="hw-fld hw-inline"><input type="checkbox" id="hooksDefaultsMuteBgm" /> <code>is_mute_bgm</code> 压低背景音乐</label>
           </div>
         </fieldset>
@@ -615,6 +616,7 @@
                   <option value="" selected>自定义（使用下方输入框）</option>
                   <option value="office_balanced_v3">首轮保留预设（办公室·自然光 · seed 123）</option>
                   <option value="office_gesture_v1">手势版（C+手势响应 · seed 123）</option>
+                  <option value="study_talkhead_clasped_v1">书房口播（交叠手·稳态 · seed 123）</option>
                 </select>
               </label>
             </div>
@@ -1115,8 +1117,9 @@
             <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
             <input type="number" id="hookInsertMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：叠在画面上的持续秒数；与纯文案叠层同一键，不写时管线默认约 1.5s" />
           </label>
-          <span class="hw-lbl hw-lbl-sub">仅图片素材时显示；视频以素材时长为准，也可用「管理 hooks」写 <code>duration_sec</code> 截断窗口。</span>
+          <span class="hw-lbl hw-lbl-sub">图/视频均可写：限制叠层时间窗秒数；未写时图片默认约 1.5s，视频默认取素材全长（可被 <code>duration_sec</code> 截短）。</span>
         </div>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertSpanNextScene" /> <code>span_next_scene</code> 图/视频未播完时延续到<strong>紧邻下一镜</strong>正文（不经过 <code>bridge_after</code>）</label>
         </div>
       </fieldset>
       <fieldset id="hookInsertFsOverlayStack" class="hw-fs hook-insert-fs-overlay-stack" hidden>
@@ -1350,8 +1353,9 @@
                 <span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span>
                 <input type="number" id="hookMgrMediaDurationSec" step="any" min="0" placeholder="默认约 1.5" title="仅静态图：与纯文案叠层同一键；不写时管线默认约 1.5s（仍按正文比例对齐起点）" />
               </label>
-              <span class="hw-lbl hw-lbl-sub">与「纯文案」里的叠层时长语义一致；仅当素材为图片时显示。</span>
+              <span class="hw-lbl hw-lbl-sub">与「纯文案」里的叠层时长语义一致；图/视频均可写，未写时视频取素材全长。</span>
             </div>
+            <label class="hw-fld hw-inline"><input type="checkbox" id="hookMgrSpanNextScene" /> <code>span_next_scene</code> 图/视频未播完时延续到<strong>紧邻下一镜</strong>正文（不经过 <code>bridge_after</code>）</label>
           </details>
           <details id="hookMgrMediaModSize" class="hook-mgr-mod">
             <summary>③ 画幅 media_size</summary>

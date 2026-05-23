@@ -15,9 +15,9 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-CACHE_SCHEMA_VERSION = 17
+CACHE_SCHEMA_VERSION = 18
 # 修改缓存语义、热词 drawtext 滤镜链、fingerprint 字段或 render_debug 后缀规则时 bump，旧缓存自动失效
-PIPELINE_CACHE_STAMP = "pv2026-04-27i"
+PIPELINE_CACHE_STAMP = "pv2026-05-21a"
 
 
 def cfg_render_debug(cfg: dict) -> bool:

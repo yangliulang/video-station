@@ -1,5 +1,28 @@
 const $ = (id) => document.getElementById(id);
 
+/** store-local 仅常量：不读 cfg、不 merge 画布；画布缺失时用 DEFAULT_CANVAS。供插入钩子预填。 */
+const DEFAULT_HOOK_MEDIA_OVERLAY_CFG = Object.freeze({
+  media_fill_canvas: false,
+});
+
+const DEFAULT_CANVAS_MEDIA_OVERLAY = Object.freeze({
+  width: 1280,
+  height: 720,
+});
+
+/** 无 cfg 时 media_fill_canvas 等回退 */
+function defaultHookMediaOverlayFromCanvas() {
+  if (!cfg) {
+    return DEFAULT_HOOK_MEDIA_OVERLAY_CFG;
+  }
+  const canvas = cfg?.canvas;
+  return {
+    media_fill_canvas: false,
+    width: canvas?.width ?? DEFAULT_CANVAS_MEDIA_OVERLAY.width,
+    height: canvas?.height ?? DEFAULT_CANVAS_MEDIA_OVERLAY.height,
+  };
+}
+
 /**
  * 文本域随内容增高（有上限，超出后出现纵向滚动条）。
  * @param {HTMLTextAreaElement} el
@@ -1161,6 +1184,24 @@ const WS_INF_PARAM_PRESETS = Object.freeze({
       "organic slight head movement accompanying speech rhythm; " +
       "natural responsive hand gestures with fluid movement synchronized to speech emphasis, " +
       "hands occasionally emphasizing key points with timely subtle motions",
+    seed: 123,
+  },
+  study_talkhead_clasped_v1: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a calm professional talking-head broadcast; " +
+      "mouth slightly open during speech with lips fully covering teeth, teeth not visible at all; " +
+      "natural conversational lip sync and pronunciation; " +
+      "attentive eyes with natural occasional blinking, steady gaze into the lens; " +
+      "very subtle eyebrow and forehead micro-movements; " +
+      "gentle facial tone variation, relaxed but engaged expression; " +
+      "photorealistic skin texture; " +
+      "hands clasped together resting on a light wood desk, minimal hand movement, stable pose; " +
+      "organic slight head and upper-body movement synchronized to speech rhythm; " +
+      "medium shot waist-up, centered framing; " +
+      "sophisticated home study background with dark bookshelves and warm wood tones; " +
+      "soft even studio key light on face, shallow depth of field; " +
+      "high-quality YouTube educator style, cinematic but realistic",
     seed: 123,
   },
 });
@@ -5493,6 +5534,8 @@ function fillHooksDefaultsFormFromCfg() {
     mixinTimelineEl.checked = false;
     clearHotwordsEl.checked = false;
     clearHooksEl.checked = false;
+    const spanNextDef0 = $("hooksDefaultsSpanNextScene");
+    if (spanNextDef0) spanNextDef0.checked = false;
     muteBgmEl.checked = false;
     setHookMotionSelectValue(hookEnterDefEl, "none");
     setHookMotionSelectValue(hookExitDefEl, "none");
@@ -5537,6 +5580,8 @@ function fillHooksDefaultsFormFromCfg() {
     mixinTimelineEl.checked = !!defaults.is_mixin_timeline;
     clearHotwordsEl.checked = !!defaults.is_clear_before_hotwords;
     clearHooksEl.checked = !!defaults.is_clear_before_hooks;
+    const spanNextDefEl = $("hooksDefaultsSpanNextScene");
+    if (spanNextDefEl) spanNextDefEl.checked = !!defaults.span_next_scene;
     muteBgmEl.checked = defaults.is_mute_bgm !== false;
 
     setHookMotionSelectValue(hookEnterDefEl, hookMotionEnterFromCfg(defaults));
@@ -5650,6 +5695,8 @@ function collectHooksDefaultsIntoCfg() {
   if (mixinTimelineEl.checked) defaults.is_mixin_timeline = true;
   if (clearHotwordsEl.checked) defaults.is_clear_before_hotwords = true;
   if (clearHooksEl.checked) defaults.is_clear_before_hooks = true;
+  const spanNextDefEl = $("hooksDefaultsSpanNextScene");
+  if (spanNextDefEl && spanNextDefEl.checked) defaults.span_next_scene = true;
   if (muteBgmEl.checked) defaults.is_mute_bgm = true;
 
   const hEn = hookMotionReadSelect(hookEnterDefEl);
@@ -6920,7 +6967,7 @@ function fillHookInsertTextOptionsFromDefaults() {
   const boxEl = $("hookInsertBox");
   const cl = $("hookInsertClearHw");
   const d =
-    cfg.hooks_defaults && typeof cfg.hooks_defaults === "object"
+    cfg?.hooks_defaults && typeof cfg.hooks_defaults === "object"
       ? cfg.hooks_defaults
       : {};
   if (ds) ds.value = d.duration_sec != null ? String(d.duration_sec) : "";
@@ -6934,6 +6981,8 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (cl) cl.checked = !!d.is_clear_before_hotwords;
   const ch = $("hookInsertClearHooks");
   if (ch) ch.checked = !!d.is_clear_before_hooks;
+  const spanIns = $("hookInsertSpanNextScene");
+  if (spanIns) spanIns.checked = !!d.span_next_scene;
   const hf = $("hookInsertHookFont");
   if (hf) hf.value = d.font != null ? String(d.font) : "";
   const osTa = $("hookInsertOverlaySegments");
@@ -6999,9 +7048,8 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
   if (hf) o.font = hf;
   const boxEl = $("hookInsertBox");
   if (boxEl && cfg && sceneIdx >= 0 && hid) {
-    const defBox = hookDrawtextBoxTruthy(
-      getMergedHookCfg(sceneIdx, hid).box
-    );
+    const m = getMergedHookCfg(sceneIdx, hid);
+    const defBox = hookDrawtextBoxTruthy(m?.box);
     if (!!boxEl.checked !== defBox) o.box = !!boxEl.checked;
   }
   if ($("hookInsertClearHw") && $("hookInsertClearHw").checked) {
@@ -7227,7 +7275,7 @@ async function commitHookInsert() {
           o.mute_video = true;
         }
       }
-      if (pathFinal && isImagePath(pathFinal)) {
+      if (pathFinal) {
         const mdRaw =
           $("hookInsertMediaDurationSec") &&
           String($("hookInsertMediaDurationSec").value || "").trim();
@@ -7241,6 +7289,9 @@ async function commitHookInsert() {
       }
       if ($("hookInsertClearHooks") && $("hookInsertClearHooks").checked) {
         o.is_clear_before_hooks = true;
+      }
+      if ($("hookInsertSpanNextScene") && $("hookInsertSpanNextScene").checked) {
+        o.span_next_scene = true;
       }
       applyHookMotionToCfgObject(
         o,
@@ -7329,6 +7380,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (mx) mx.checked = false;
     if (cl) cl.checked = false;
     if (ch) ch.checked = false;
+    const span0 = $("hookMgrSpanNextScene");
+    if (span0) span0.checked = false;
     if (mv) mv.checked = false;
     if (kb) kb.checked = false;
     if (hmf) hmf.checked = false;
@@ -7530,6 +7583,8 @@ function fillHookMgrForm(sceneIdx, hid) {
   if (mx) mx.checked = !!m.is_mixin_timeline;
   if (cl) cl.checked = !!m.is_clear_before_hotwords;
   if (chHooks) chHooks.checked = !!m.is_clear_before_hooks;
+  const spanMgr = $("hookMgrSpanNextScene");
+  if (spanMgr) spanMgr.checked = !!m.span_next_scene;
   if (mv) mv.checked = !!m.mute_video;
   if (kb) kb.checked = m.is_mute_bgm === false;
 
@@ -7584,10 +7639,7 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (mud) mud.value = "";
   } else {
     if (du) du.value = "";
-    if (mud) {
-      mud.value =
-        pathForDur && isImagePath(pathForDur) ? dStr : "";
-    }
+    if (mud) mud.value = dStr;
   }
 
   syncHookMgrKindUI();
@@ -7822,6 +7874,9 @@ async function commitHookMgrSave() {
     if ($("hookMgrClearHooks") && $("hookMgrClearHooks").checked) {
       o.is_clear_before_hooks = true;
     }
+    if ($("hookMgrSpanNextScene") && $("hookMgrSpanNextScene").checked) {
+      o.span_next_scene = true;
+    }
     if (pathFinal && isVideoPath(pathFinal)) {
       const lvRaw = ($("hookMgrLowVol") && $("hookMgrLowVol").value) || "";
       if (lvRaw.trim() !== "") {
@@ -7845,7 +7900,7 @@ async function commitHookMgrSave() {
         if (!Number.isNaN(n)) o.media_playback_speed = n;
       }
     }
-    if (pathFinal && isImagePath(pathFinal)) {
+    if (pathFinal) {
       const mdRaw =
         $("hookMgrMediaDurationSec") &&
         String($("hookMgrMediaDurationSec").value || "").trim();
@@ -8110,6 +8165,7 @@ const HOOK_MEDIA_PIPELINE_FIELD_KEYS = new Set([
   "is_mute_bgm",
   "is_clear_before_hotwords",
   "is_clear_before_hooks",
+  "span_next_scene",
   "hook_enter",
   "hook_exit",
   "hook_anim_duration_sec",
@@ -8947,7 +9003,10 @@ function refreshHookMgrMediaOverlayDurationVisibility() {
   }
   const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
   const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
-  const show = !!(full && isImagePath(full));
+  const show = !!(
+    full &&
+    (isImagePath(full) || isVideoPath(full))
+  );
   row.hidden = !show;
   row.setAttribute("aria-hidden", show ? "false" : "true");
 }
@@ -8963,7 +9022,10 @@ function refreshHookInsertMediaOverlayDurationVisibility() {
   const pathRaw =
     ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
   const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
-  const show = !!(full && isImagePath(full));
+  const show = !!(
+    full &&
+    (isImagePath(full) || isVideoPath(full))
+  );
   row.hidden = !show;
   row.setAttribute("aria-hidden", show ? "false" : "true");
 }
@@ -13843,3 +13905,14 @@ function init() {
 }
 
 init();
+
+
+
+
+
+
+
+
+
+
+

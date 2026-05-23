@@ -339,23 +339,32 @@ def hook_media_chain_suffix(
     en: float,
     win_dur: float,
     plan: HookMotionPlan,
+    *,
+    fill_canvas: bool = False,
 ) -> str:
-    """接在 scale / setpts 之后的滤镜片段（无前导逗号）。"""
+    """接在 scale / setpts 之后的滤镜片段（无前导逗号）。
+
+    ``fill_canvas`` 为真时不做 zoom 缩至 0.35 等，避免全幅铺底时动画期间露出底层画面。
+    """
     di, do = clamp_motion_durations(win_dur, plan.d_in, plan.d_out)
     pe = plan.enter
     px = plan.exit_p
     slide_ent = _slide_kind_active(pe)
-    need_fade_in = slide_ent or pe in (
-        "fade_in",
-        "pop_in",
-        "pop_in_soft",
-        "pop_in_strong",
-        "paste",
-        "paste_soft",
-        "zoom_in",
+    need_fade_in = (not fill_canvas) and (
+        slide_ent
+        or pe
+        in (
+            "fade_in",
+            "pop_in",
+            "pop_in_soft",
+            "pop_in_strong",
+            "paste",
+            "paste_soft",
+            "zoom_in",
+        )
     )
     # 离场透明度渐隐：仅 ``fade_out``；滑动/缩放/弹等离场保持不透明，过渡结束即切离。
-    need_fade_out = px == "fade_out"
+    need_fade_out = (not fill_canvas) and px == "fade_out"
     # zoom_in：入场的「出现感」主要靠缩放，不对入场叠 fade
     if pe == "zoom_in":
         need_fade_in = False
@@ -366,7 +375,7 @@ def hook_media_chain_suffix(
     zoom_chain: list[str] = []
     zin = pe == "zoom_in"
     zout = px in ("zoom_in", "zoom_out")
-    if zin or zout:
+    if (zin or zout) and not fill_canvas:
         if zin and not zout:
             z_e = (
                 f"if(between(t\\,{st:.6f}\\,{st + di:.6f})\\,"
@@ -471,13 +480,13 @@ def hook_media_overlay_xy(
     *,
     fill_canvas: bool = False,
 ) -> tuple[str, str]:
+    if fill_canvas:
+        return "0", "0"
     di, do = clamp_motion_durations(win_dur, plan.d_in, plan.d_out)
     ex = plan.enter
     xo = plan.exit_p
     if _slide_kind_active(ex) or _slide_kind_active(xo):
         return _slide_delta_overlay(st, en, di, do, ex, xo, fill_canvas=fill_canvas)
-    if fill_canvas:
-        return "0", "0"
     return "(W-w)/2", "(H-h)/2"
 
 

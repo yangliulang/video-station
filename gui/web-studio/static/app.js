@@ -893,6 +893,198 @@ function wireAudioLibraryBrowser() {
   void refreshFromManifest();
 }
 
+const SYSTEM_FONTS_MAX_RESULTS = 200;
+const SYSTEM_FONTS_SAMPLE =
+  "永和九年 春和景明 AaBb 0123456789";
+
+function wireSystemFontsBrowser() {
+  const card = $("systemFontsCard");
+  const listEl = $("systemFontsList");
+  const inp = $("systemFontsSearch");
+  const metaEl = $("systemFontsMeta");
+  if (!card || !listEl || !inp) return;
+
+  let catalog = null;
+  let loadPromise = null;
+  let debounceTimer = 0;
+  let loadedOnce = false;
+  const injectedFaceIds = new Set();
+
+  function cssFontFamilyId(name) {
+    return (
+      "ws-font-" +
+      String(name)
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 80)
+    );
+  }
+
+  function ensureFontFace(item) {
+    const id = cssFontFamilyId(item.name);
+    if (injectedFaceIds.has(id)) return id;
+    const url =
+      "/api/fonts/file?family=" + encodeURIComponent(item.name);
+    const style = document.createElement("style");
+    style.setAttribute("data-ws-font-face", id);
+    style.textContent =
+      '@font-face{font-family:"' +
+      id.replace(/\\/g, "\\\\").replace(/"/g, '\\"') +
+      '";src:url("' +
+      url +
+      '");font-display:swap;}';
+    document.head.appendChild(style);
+    injectedFaceIds.add(id);
+    return id;
+  }
+
+  async function ensureCatalog() {
+    if (catalog) return catalog;
+    if (!loadPromise) {
+      loadPromise = api("/api/fonts/catalog")
+        .then((data) => {
+          catalog = Array.isArray(data && data.items) ? data.items : [];
+          if (metaEl && data && typeof data.count === "number") {
+            const src =
+              data.source === "fc-list"
+                ? "fontconfig（fc-list）"
+                : "字库目录扫描";
+            metaEl.textContent = `共 ${data.count} 个字体族 · ${src}`;
+          }
+          return catalog;
+        })
+        .catch((e) => {
+          loadPromise = null;
+          throw e;
+        });
+    }
+    return loadPromise;
+  }
+
+  function tokens(q) {
+    return String(q || "")
+      .toLowerCase()
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function filterItems(q) {
+    if (!catalog || !catalog.length) return [];
+    const toks = tokens(q);
+    if (!toks.length) return catalog.slice();
+    return catalog.filter((it) => {
+      const hay = [it.name, it.file].filter(Boolean).join(" ").toLowerCase();
+      return toks.every((t) => hay.includes(t));
+    });
+  }
+
+  function render() {
+    const q = inp.value;
+    let rows = filterItems(q);
+    const totalMatched = rows.length;
+    const truncated = totalMatched > SYSTEM_FONTS_MAX_RESULTS;
+    rows = rows.slice(0, SYSTEM_FONTS_MAX_RESULTS);
+    if (metaEl && catalog) {
+      const qt = q.trim();
+      if (!qt) {
+        metaEl.textContent =
+          catalog.length > SYSTEM_FONTS_MAX_RESULTS
+            ? `共 ${catalog.length} 个字体族，列出前 ${SYSTEM_FONTS_MAX_RESULTS} 个（输入关键词筛选）`
+            : `共 ${catalog.length} 个字体族`;
+      } else if (truncated) {
+        metaEl.textContent = `匹配 ${totalMatched} 个（仅显示前 ${SYSTEM_FONTS_MAX_RESULTS} 个，请缩小关键词）`;
+      } else {
+        metaEl.textContent = `匹配 ${totalMatched} 个字体族`;
+      }
+    }
+    listEl.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const it of rows) {
+      const faceId = ensureFontFace(it);
+      const row = document.createElement("div");
+      row.className = "system-fonts-row";
+      row.setAttribute("role", "listitem");
+
+      const main = document.createElement("div");
+      main.className = "system-fonts-row-main";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "system-fonts-row-name";
+      nameEl.textContent = it.name;
+
+      const sample = document.createElement("div");
+      sample.className = "system-fonts-row-sample";
+      sample.textContent = SYSTEM_FONTS_SAMPLE;
+      sample.style.fontFamily = `"${faceId}", ${JSON.stringify(String(it.name))}, sans-serif`;
+
+      const pathEl = document.createElement("div");
+      pathEl.className = "system-fonts-row-path";
+      pathEl.textContent = it.file || "";
+
+      main.appendChild(nameEl);
+      main.appendChild(sample);
+      if (it.file) main.appendChild(pathEl);
+
+      const actions = document.createElement("div");
+      actions.className = "system-fonts-row-actions";
+      const btnCopy = document.createElement("button");
+      btnCopy.type = "button";
+      btnCopy.className = "btn-mini";
+      btnCopy.textContent = "复制族名";
+      btnCopy.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(it.name);
+          if (metaEl) metaEl.textContent = "已复制族名：" + it.name;
+        } catch (_) {
+          if (metaEl) metaEl.textContent = "无法写入剪贴板，族名：" + it.name;
+        }
+      });
+      actions.appendChild(btnCopy);
+
+      row.appendChild(main);
+      row.appendChild(actions);
+      frag.appendChild(row);
+    }
+    listEl.appendChild(frag);
+  }
+
+  async function refreshCatalog() {
+    try {
+      await ensureCatalog();
+      render();
+    } catch (e) {
+      if (metaEl) metaEl.textContent = "加载失败：" + (e.message || e);
+    }
+  }
+
+  async function loadWhenExpanded() {
+    if (loadedOnce) return;
+    if (card.classList.contains("card--collapsed")) return;
+    loadedOnce = true;
+    if (metaEl) metaEl.textContent = "正在加载本机字库…";
+    await refreshCatalog();
+  }
+
+  inp.addEventListener("input", () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      if (catalog) render();
+      else void loadWhenExpanded();
+    }, 200);
+  });
+
+  const collapseBtn = card.querySelector(".card-collapse-btn");
+  if (collapseBtn) {
+    collapseBtn.addEventListener("click", () => {
+      setTimeout(() => void loadWhenExpanded(), 0);
+    });
+  }
+  const obs = new MutationObserver(() => void loadWhenExpanded());
+  obs.observe(card, { attributes: true, attributeFilter: ["class"] });
+  void loadWhenExpanded();
+}
+
 const WS_INF_MAX_AUDIO_SEC = 600;
 /** LongCat Avatar 单次建议上限（秒），与服务端及产品页一致 */
 const WS_LONGCAT_MAX_AUDIO_SEC = 120;
@@ -5168,14 +5360,49 @@ function syncSceneTitleTextareaDisabled() {
   tx.setAttribute("aria-disabled", on ? "false" : "true");
 }
 
-/** narration_pip.shape → 表单 select 的 value（与 pipeline_07 一致） */
-function narrationPipShapeSelectValueFromCfg(shapeRaw, pipShapeRaw) {
+/** 规范化 narration_pip.aspect_ratio（目前 UI 仅识别 3:4） */
+function narrationPipAspectRatioNormalized(aspectRatioRaw, aspectWRaw, aspectHRaw) {
+  if (aspectRatioRaw != null && String(aspectRatioRaw).trim() !== "") {
+    const s = String(aspectRatioRaw).trim().toLowerCase().replace(/×/g, ":").replace(/x/g, ":");
+    if (s === "3:4" || s === "3/4") return "3:4";
+  }
+  if (aspectWRaw != null && aspectHRaw != null) {
+    const a = parseFloat(aspectWRaw);
+    const b = parseFloat(aspectHRaw);
+    if (!Number.isNaN(a) && !Number.isNaN(b) && Math.abs(a - 3) < 0.01 && Math.abs(b - 4) < 0.01)
+      return "3:4";
+  }
+  return "";
+}
+
+/** narration_pip.shape + aspect_ratio → 表单 select 的 value（与 pipeline_07 一致） */
+function narrationPipShapeSelectValueFromCfg(
+  shapeRaw,
+  pipShapeRaw,
+  aspectRatioRaw,
+  aspectWRaw,
+  aspectHRaw,
+) {
   const a = shapeRaw != null ? String(shapeRaw).trim().toLowerCase() : "";
   const b = pipShapeRaw != null ? String(pipShapeRaw).trim().toLowerCase() : "";
   const s = a || b;
   if (s === "circle" || s === "round" || s === "circular") return "circle";
-  if (s === "square" || s === "rect" || s === "rectangle") return "square";
+  if (narrationPipAspectRatioNormalized(aspectRatioRaw, aspectWRaw, aspectHRaw) === "3:4")
+    return "rect_3_4";
+  if (s === "square" || s === "rect" || s === "rectangle") return "";
   return "";
+}
+
+/** 表单 select → 写入 narration_pip 对象的 shape / aspect_ratio */
+function narrationPipApplyShapeFieldsFromSelect(pip, shapeV) {
+  if (shapeV === "rect_3_4") {
+    pip.shape = "square";
+    pip.aspect_ratio = "3:4";
+  } else if (shapeV === "circle") {
+    pip.shape = "circle";
+  } else if (shapeV === "square") {
+    pip.shape = "square";
+  }
 }
 
 /** narration_pip.position / corner → select：left | center | right（与 pipeline_07 规范化一致） */
@@ -5267,7 +5494,13 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   const sh = $("hooksDefaultsNarrationPipShape");
   const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
   if (sh)
-    sh.value = narrationPipShapeSelectValueFromCfg(np.shape, np.pip_shape);
+    sh.value = narrationPipShapeSelectValueFromCfg(
+      np.shape,
+      np.pip_shape,
+      np.aspect_ratio,
+      np.aspect_w,
+      np.aspect_h,
+    );
   if (
     cf &&
     np.circle_feather_px != null &&
@@ -5308,8 +5541,7 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   ).trim();
 
   const pip = {};
-  if (shapeV === "square") pip.shape = "square";
-  else if (shapeV === "circle") pip.shape = "circle";
+  narrationPipApplyShapeFieldsFromSelect(pip, shapeV);
   if (shapeV === "circle" && featherRaw !== "") {
     const nf = parseFloat(featherRaw);
     if (!Number.isNaN(nf)) pip.circle_feather_px = nf;
@@ -5334,6 +5566,52 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   if (vid) pip.video = vid;
 
   if (Object.keys(pip).length > 0) defaults.narration_pip = pip;
+}
+
+/** @returns {Record<string, unknown> | null} */
+function hooksDefaultsNarrationPipObject() {
+  const np =
+    cfg && cfg.hooks_defaults && typeof cfg.hooks_defaults === "object"
+      ? cfg.hooks_defaults.narration_pip
+      : null;
+  if (!np || typeof np !== "object" || Array.isArray(np)) return null;
+  const out = { ...np };
+  delete out.enabled;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** 单钩 `scenes[].hooks[id].narration_pip` 原值（不合并 defaults）。 */
+function rawHookNarrationPip(sceneIdx, hid) {
+  const sc = cfg && cfg.scenes && cfg.scenes[sceneIdx];
+  const hookCfg =
+    sc && sc.hooks && typeof sc.hooks === "object" ? sc.hooks[hid] : null;
+  if (!hookCfg || typeof hookCfg !== "object") return undefined;
+  return hookCfg.narration_pip;
+}
+
+function isHookNarrationPipEnabled(pipRaw) {
+  if (pipRaw === true) return true;
+  if (pipRaw && typeof pipRaw === "object" && !Array.isArray(pipRaw)) {
+    return pipRaw.enabled !== false;
+  }
+  return false;
+}
+
+/**
+ * 与 pipeline `_normalized_hook_narration_pip` 一致：defaults 对象 + 单钩对象浅合并，供管理弹窗展示。
+ * 仅当该钩已启用 narration_pip 时返回；`true` 时仅展示 defaults 中的键。
+ */
+function mergedNarrationPipDetailsForHookEditor(sceneIdx, hid) {
+  const pipRaw = rawHookNarrationPip(sceneIdx, hid);
+  if (!isHookNarrationPipEnabled(pipRaw)) return null;
+  const base = hooksDefaultsNarrationPipObject() || {};
+  if (pipRaw === true) return Object.keys(base).length > 0 ? { ...base } : null;
+  if (typeof pipRaw === "object" && !Array.isArray(pipRaw)) {
+    const rest = { ...pipRaw };
+    delete rest.enabled;
+    return { ...base, ...rest };
+  }
+  return null;
 }
 
 const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
@@ -5367,7 +5645,13 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
   const vid = $(`${prefix}NarrationPipVideo`);
   const shSel = $(`${prefix}NarrationPipShape`);
   if (shSel)
-    shSel.value = narrationPipShapeSelectValueFromCfg(np.shape, np.pip_shape);
+    shSel.value = narrationPipShapeSelectValueFromCfg(
+      np.shape,
+      np.pip_shape,
+      np.aspect_ratio,
+      np.aspect_w,
+      np.aspect_h,
+    );
   const sizeRaw =
     np.size_ratio != null && !Number.isNaN(Number(np.size_ratio))
       ? np.size_ratio
@@ -5450,8 +5734,7 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     shapeEl && shapeEl.value ? String(shapeEl.value).trim() : "";
 
   const pip = {};
-  if (shapeV === "square") pip.shape = "square";
-  else if (shapeV === "circle") pip.shape = "circle";
+  narrationPipApplyShapeFieldsFromSelect(pip, shapeV);
   if (sr !== "") {
     const n = parseFloat(sr);
     if (!Number.isNaN(n)) pip.size_ratio = n;
@@ -7227,6 +7510,10 @@ async function commitHookInsert() {
 
   const sc = cfg.scenes[sceneIdx];
   if (!sc.hooks || typeof sc.hooks !== "object") sc.hooks = {};
+  const pipInsCollected = collectHookLevelNarrationPipFromForm(
+    "hookInsertNarrationPip",
+    "hookInsert"
+  );
   if (!sc.hooks[id]) {
     if (kind === "text") {
       sc.hooks[id] = buildHookInsertTextCfgObject(sceneIdx, id);
@@ -7309,13 +7596,16 @@ async function commitHookInsert() {
         sfxEnterRowId: "hookInsertSfxEnterPathRow",
         sfxExitRowId: "hookInsertSfxExitPathRow",
       });
-      const pipInsM = collectHookLevelNarrationPipFromForm(
-        "hookInsertNarrationPip",
-        "hookInsert"
-      );
-      if (pipInsM !== undefined) o.narration_pip = pipInsM;
+      if (pipInsCollected !== undefined) o.narration_pip = pipInsCollected;
       sc.hooks[id] = o;
     }
+  } else if (pipInsCollected !== undefined) {
+    const prev =
+      sc.hooks[id] && typeof sc.hooks[id] === "object" && !Array.isArray(sc.hooks[id])
+        ? { ...sc.hooks[id] }
+        : {};
+    prev.narration_pip = pipInsCollected;
+    sc.hooks[id] = prev;
   }
 
   const remapped = remapSceneHooksToReadingOrderIds(ta.value, sc.hooks);
@@ -7589,22 +7879,11 @@ function fillHookMgrForm(sceneIdx, hid) {
   if (kb) kb.checked = m.is_mute_bgm === false;
 
   const npm = $("hookMgrNarrationPip");
-  if (npm) {
-    const pip = m.narration_pip;
-    npm.checked =
-      pip === true ||
-      (pip &&
-        typeof pip === "object" &&
-        !Array.isArray(pip) &&
-        pip.enabled !== false);
-  }
+  const pipRaw = rawHookNarrationPip(sceneIdx, hid);
+  if (npm) npm.checked = isHookNarrationPipEnabled(pipRaw);
   if (npm && npm.checked) {
     applyHookLevelNarrationPipDetailsFromObject(
-      m.narration_pip &&
-        typeof m.narration_pip === "object" &&
-        !Array.isArray(m.narration_pip)
-        ? m.narration_pip
-        : null,
+      mergedNarrationPipDetailsForHookEditor(sceneIdx, hid),
       "hookMgr"
     );
   } else {
@@ -13411,6 +13690,7 @@ async function persistTemplate(opts = {}) {
   collectRootTemplateFlagsIntoCfg();
   collectCanvasIntoCfg();
   collectMinimaxTtsExtrasIntoCfg();
+  collectHooksDefaultsIntoCfg();
   collectCurrentSceneFromEditor();
   collectBackgroundIntoCfg();
   if (
@@ -13468,6 +13748,7 @@ function init() {
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
   wireAudioLibraryBrowser();
+  wireSystemFontsBrowser();
   wireWaveSpeedInfModeTabs();
   wireWaveSpeedInfPickers();
   wsInfRestoreState();

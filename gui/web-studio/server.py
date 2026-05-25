@@ -28,6 +28,7 @@ import shlex
 import shutil
 import subprocess
 import stat
+import sys
 import threading
 import time
 import uuid
@@ -145,6 +146,164 @@ _AUDIO_LIB_MEDIA_TYPES = {
     ".ogg": "audio/ogg",
     ".opus": "audio/opus",
 }
+
+
+_FONT_SERVE_EXTS = {".ttf", ".otf", ".ttc", ".woff", ".woff2"}
+_FONT_MEDIA_TYPES = {
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".ttc": "font/collection",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
+_FONT_CATALOG_CACHE: list[dict[str, str]] | None = None
+_FONT_CATALOG_BY_NAME: dict[str, str] = {}
+
+
+def _system_font_roots() -> list[Path]:
+    roots = [
+        Path.home() / "Library/Fonts",
+        Path("/Library/Fonts"),
+        Path("/System/Library/Fonts"),
+        Path("/System/Library/Fonts/Supplemental"),
+        Path("/usr/share/fonts"),
+        Path.home() / ".local" / "share" / "fonts",
+    ]
+    if os.name == "nt":
+        windir = os.environ.get("WINDIR", r"C:\Windows")
+        roots.append(Path(windir) / "Fonts")
+    return [r.resolve() for r in roots if r.is_dir()]
+
+
+def _primary_font_family_name(raw: str) -> str:
+    return raw.split(",", 1)[0].strip()
+
+
+def _is_allowed_system_font_path(p: Path) -> bool:
+    p = p.resolve()
+    for root in _system_font_roots():
+        if _within_dir(p, root):
+            return True
+    # macOS 13+：部分系统字体在 MobileAsset 字库包内（fc-list / fc-match 常指向此处）
+    if sys.platform == "darwin":
+        s = str(p)
+        if (
+            "/System/Library/AssetsV2/" in s
+            and "com_apple_MobileAsset_Font" in s
+            and "/AssetData/" in s
+        ):
+            return True
+    return False
+
+
+def safe_system_font_file(path: str) -> Path:
+    """Web 字体预览：仅允许本机常见字库目录下的字体文件。"""
+    raw = path.strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="缺少 path")
+    p = Path(raw).expanduser().resolve()
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="字体文件不存在")
+    ext = p.suffix.lower()
+    if ext not in _FONT_SERVE_EXTS:
+        raise HTTPException(status_code=400, detail="不支持的字体类型")
+    if not _is_allowed_system_font_path(p):
+        raise HTTPException(status_code=403, detail="字体路径不在允许的字库目录内")
+    return p
+
+
+def _resolve_font_file_by_family(name: str) -> Path | None:
+    q = str(name).strip()
+    if not q:
+        return None
+    _collect_system_font_catalog()
+    cached = _FONT_CATALOG_BY_NAME.get(q)
+    if cached:
+        try:
+            return safe_system_font_file(cached)
+        except HTTPException:
+            pass
+    fc = shutil.which("fc-match")
+    if fc:
+        try:
+            r = subprocess.run(
+                [fc, "-f", "%{file}\n", q],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                line = r.stdout.strip().split("\n")[0].strip()
+                if line:
+                    p = Path(line).expanduser().resolve()
+                    if p.is_file():
+                        try:
+                            return safe_system_font_file(str(p))
+                        except HTTPException:
+                            pass
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
+
+
+def _collect_system_font_catalog() -> list[dict[str, str]]:
+    """本机可用字体族（供 Web Studio 预览与复制 hooks.font 名）。"""
+    global _FONT_CATALOG_CACHE, _FONT_CATALOG_BY_NAME
+    if _FONT_CATALOG_CACHE is not None:
+        return _FONT_CATALOG_CACHE
+
+    by_name: dict[str, str] = {}
+    fc = shutil.which("fc-list")
+    if fc:
+        try:
+            r = subprocess.run(
+                [fc, "-f", "%{family}\t%{file}\n"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                for line in r.stdout.splitlines():
+                    if "\t" not in line:
+                        continue
+                    fam_raw, file_raw = line.split("\t", 1)
+                    fam = _primary_font_family_name(fam_raw)
+                    fp = Path(file_raw.strip()).expanduser()
+                    if not fam or fam.startswith("."):
+                        continue
+                    if not fp.is_file():
+                        continue
+                    try:
+                        safe_system_font_file(str(fp.resolve()))
+                    except HTTPException:
+                        continue
+                    if fam not in by_name:
+                        by_name[fam] = str(fp.resolve())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    if not by_name:
+        seen: set[Path] = set()
+        for root in _system_font_roots():
+            for pat in ("*.ttf", "*.otf", "*.ttc", "*.woff", "*.woff2"):
+                for fp in sorted(root.rglob(pat)):
+                    if not fp.is_file() or fp in seen:
+                        continue
+                    seen.add(fp)
+                    try:
+                        safe_system_font_file(str(fp.resolve()))
+                    except HTTPException:
+                        continue
+                    name = fp.stem
+                    if not name or name.startswith("."):
+                        continue
+                    if name not in by_name:
+                        by_name[name] = str(fp.resolve())
+
+    items = [{"name": k, "file": v} for k, v in sorted(by_name.items(), key=lambda x: x[0].casefold())]
+    _FONT_CATALOG_BY_NAME = {it["name"]: it["file"] for it in items}
+    _FONT_CATALOG_CACHE = items
+    return items
 
 
 def safe_audio_library_file(rel: str) -> Path:
@@ -4017,6 +4176,46 @@ def api_audio_file(path: str = Query(..., description="相对 audio/，与 manif
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
             "Pragma": "no-cache",
             "Expires": "0",
+        },
+    )
+
+
+@app.get("/api/fonts/catalog")
+def api_fonts_catalog():
+    """本机字库族名列表（fontconfig / 常见目录），供侧栏预览与复制 hooks.font。"""
+    items = _collect_system_font_catalog()
+    source = "fc-list" if shutil.which("fc-list") else "directory-scan"
+    return JSONResponse(
+        content={
+            "items": items,
+            "count": len(items),
+            "source": source,
+        }
+    )
+
+
+@app.get("/api/fonts/file")
+def api_fonts_file(
+    family: str | None = Query(None, description="字体族名，与 hooks.font / fc-match 一致"),
+    path: str | None = Query(None, description="catalog 返回的绝对路径（须在允许字库目录内）"),
+):
+    """浏览器 @font-face 预览：按族名或已校验的磁盘路径提供字体文件。"""
+    p: Path | None = None
+    if path and path.strip():
+        p = safe_system_font_file(path.strip())
+    elif family and family.strip():
+        p = _resolve_font_file_by_family(family.strip())
+        if p is None:
+            raise HTTPException(status_code=404, detail=f"未解析到字体：{family.strip()}")
+    else:
+        raise HTTPException(status_code=400, detail="请提供 family 或 path")
+    mt = _FONT_MEDIA_TYPES.get(p.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        p,
+        media_type=mt,
+        filename=p.name,
+        headers={
+            "Cache-Control": "public, max-age=86400",
         },
     )
 

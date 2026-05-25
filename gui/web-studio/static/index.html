@@ -293,8 +293,8 @@
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">外形 <code>shape</code></span>
               <select id="hooksDefaultsNarrationPipShape">
-                <option value="">（默认 square）</option>
-                <option value="square">square 方形</option>
+                <option value="">（默认 square 1:1）</option>
+                <option value="rect_3_4">rect 3:4 竖版长方形</option>
                 <option value="circle">circle 圆形</option>
               </select>
             </label>
@@ -801,6 +801,48 @@
           <audio id="audioLibPlayer" class="audio-lib-player" controls preload="none"></audio>
         </div>
       </section>
+
+      <section class="card card--collapsed system-fonts-card" id="systemFontsCard">
+        <div class="card__head">
+          <h2 id="headingSystemFonts">本机字体</h2>
+          <button
+            type="button"
+            class="card-collapse-btn"
+            aria-expanded="false"
+            aria-controls="cardBodySystemFonts"
+            title="折叠或展开此面板"
+          ></button>
+        </div>
+        <div class="card__body" id="cardBodySystemFonts">
+          <p class="hint">列出本机字库族名（与管线 <code>hooks.font</code> / <code>fc-match</code> 一致）；每行用该字体渲染样例。点击「复制族名」填入钩子字体名；展开面板时加载目录。</p>
+          <div class="row system-fonts-search-row">
+            <label class="hw-fld grow system-fonts-search-field">
+              <span class="system-fonts-search-combo">
+                <span class="system-fonts-search-prefix" id="systemFontsSearchLabel">
+                  <span class="system-fonts-search-prefix-ico" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </span>
+                  <span class="system-fonts-search-prefix-txt">搜索</span>
+                </span>
+                <input
+                  type="text"
+                  id="systemFontsSearch"
+                  class="system-fonts-search-input"
+                  placeholder="如 PingFang、思源、Noto…"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-labelledby="systemFontsSearchLabel"
+                />
+              </span>
+            </label>
+          </div>
+          <p id="systemFontsMeta" class="hint system-fonts-meta" aria-live="polite">展开后加载本机字库</p>
+          <div id="systemFontsList" class="system-fonts-list" role="list"></div>
+        </div>
+      </section>
     </aside>
   </main>
 
@@ -1206,8 +1248,8 @@
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">外形 <code>shape</code></span>
               <select id="hookInsertNarrationPipShape">
-                <option value="">（默认 square）</option>
-                <option value="square">square 方形</option>
+                <option value="">（默认 square 1:1）</option>
+                <option value="rect_3_4">rect 3:4 竖版长方形</option>
                 <option value="circle">circle 圆形</option>
               </select>
             </label>
@@ -1404,8 +1446,8 @@
             <label class="hw-fld hw-fld--half">
               <span class="hw-lbl">外形 <code>shape</code></span>
               <select id="hookMgrNarrationPipShape">
-                <option value="">（默认 square）</option>
-                <option value="square">square 方形</option>
+                <option value="">（默认 square 1:1）</option>
+                <option value="rect_3_4">rect 3:4 竖版长方形</option>
                 <option value="circle">circle 圆形</option>
               </select>
             </label>

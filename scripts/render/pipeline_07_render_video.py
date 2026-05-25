@@ -2752,6 +2752,106 @@ DEFAULT_HOOK_NARRATION_PIP: dict[str, Any] = {
     "inner_offset_y": -40,
     "shape": "square",
 }
+# 口播小窗外壳 PNG（矢量生成见 generate_narration_pip_shell.py）
+DEFAULT_NARRATION_PIP_SHELL_REL = "face/narration_pip_shell.png"
+
+
+def _narration_pip_shell_disabled(raw: object) -> bool:
+    if raw is None:
+        return False
+    if raw is False:
+        return True
+    s = str(raw).strip().lower()
+    if not s:
+        return False
+    return s in ("false", "0", "off", "none", "no")
+
+
+def resolve_narration_pip_shell_path(
+    root: Path,
+    *,
+    pip_defaults: dict[str, Any] | None = None,
+    frame_image_hint: str = "",
+) -> Path | None:
+    """解析口播小窗外壳 PNG；``frame_image_hint`` 为 ``false``/``none`` 时禁用。"""
+    if _narration_pip_shell_disabled(frame_image_hint):
+        return None
+    root = Path(root).resolve()
+    candidates: list[str] = []
+    hint = str(frame_image_hint or "").strip()
+    if hint:
+        candidates.append(hint)
+    if isinstance(pip_defaults, dict):
+        for key in ("frame_image", "shell_image", "border_image"):
+            v = pip_defaults.get(key)
+            if v is not None and not _narration_pip_shell_disabled(v):
+                s = str(v).strip()
+                if s:
+                    candidates.append(s)
+    candidates.append(DEFAULT_NARRATION_PIP_SHELL_REL)
+    seen: set[str] = set()
+    for rel in candidates:
+        if rel in seen:
+            continue
+        seen.add(rel)
+        p = (root / rel).resolve()
+        if p.is_file():
+            return p
+    return None
+
+
+def _parse_narration_pip_aspect_ratio(block: dict[str, Any]) -> tuple[float, float] | None:
+    """解析 ``aspect_ratio``（如 ``3:4``）或 ``aspect_w``/``aspect_h``；无效则 None（即正方形）。"""
+    if not isinstance(block, dict):
+        return None
+    raw = block.get("aspect_ratio", block.get("pip_aspect_ratio"))
+    if raw is not None:
+        s = str(raw).strip().lower().replace("×", ":").replace("x", ":")
+        if ":" in s:
+            a, _, b = s.partition(":")
+            try:
+                aw, ah = float(a.strip()), float(b.strip())
+                if aw > 0 and ah > 0:
+                    return (aw, ah)
+            except (TypeError, ValueError):
+                pass
+    aw_raw = block.get("aspect_w", block.get("pip_aspect_w"))
+    ah_raw = block.get("aspect_h", block.get("pip_aspect_h"))
+    if aw_raw is not None and ah_raw is not None:
+        try:
+            aw, ah = float(aw_raw), float(ah_raw)
+            if aw > 0 and ah > 0:
+                return (aw, ah)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def _narration_pip_box_px(
+    canvas_w: int,
+    canvas_h: int,
+    size_ratio: float,
+    aspect: tuple[float, float] | None,
+    *,
+    pip_shape: str,
+    margin_top: int,
+) -> tuple[int, int]:
+    """由 ``size_ratio`` 与可选宽高比得到小窗外框像素（宽、高）。"""
+    ratio = max(0.06, min(0.55, float(size_ratio)))
+    cw = max(1, int(canvas_w))
+    ch = max(1, int(canvas_h))
+    mt = max(0, int(margin_top))
+    if pip_shape == "circle" or aspect is None:
+        d = max(32, int(round(cw * ratio)))
+        return d, d
+    aw, ah = aspect
+    pip_w = max(32, int(round(cw * ratio)))
+    pip_h = max(32, int(round(pip_w * ah / aw)))
+    max_h = max(32, ch - mt - 8)
+    if pip_h > max_h:
+        pip_h = max_h
+        pip_w = max(32, int(round(pip_h * aw / ah)))
+    return pip_w, pip_h
 
 
 def _canonical_narration_pip_position(raw: str) -> str:
@@ -2858,8 +2958,15 @@ def _normalized_hook_narration_pip(
             circle_feather = max(0.25, min(12.0, float(_raw_feather)))
         except (TypeError, ValueError):
             circle_feather = None
+    frame_image = ""
+    for _fk in ("frame_image", "shell_image", "border_image"):
+        if _fk in block:
+            frame_image = block.get(_fk)
+            break
+    aspect = _parse_narration_pip_aspect_ratio(block)
     return {
         "size_ratio": ratio,
+        "aspect_ratio": aspect,
         "position": pos,
         "margin_top": mt,
         "margin_right": mr,
@@ -2873,6 +2980,7 @@ def _normalized_hook_narration_pip(
         "video_override": vid_override,
         "shape": pip_shape,
         "circle_feather_px": circle_feather,
+        "frame_image": frame_image,
     }
 
 
@@ -2937,7 +3045,8 @@ def _pip_corner_xy(
     pos: str,
     cw: int,
     ch: int,
-    d: int,
+    pw: int,
+    ph: int,
     margin_top: int,
     margin_right: int,
     margin_bottom: int,
@@ -2947,12 +3056,13 @@ def _pip_corner_xy(
     mr = max(0, int(margin_right))
     _ = max(0, int(margin_bottom))  # 保留形参与旧调用兼容；当前几何不用底边距
     ml = max(0, int(margin_left))
-    d = max(1, int(d))
+    pw = max(1, int(pw))
+    _ = max(1, int(ph))
     pos_canon = _canonical_narration_pip_position(pos)
     if pos_canon == "center":
-        return max(0, (cw - d) // 2), mt
+        return max(0, (cw - pw) // 2), mt
     if pos_canon == "right":
-        return max(0, cw - d - mr), mt
+        return max(0, cw - pw - mr), mt
     return ml, mt
 
 
@@ -3008,6 +3118,9 @@ def append_narration_pip_to_bundle(
     if not pip_items:
         return
 
+    shell_path = resolve_narration_pip_shell_path(root, pip_defaults=pip_def)
+    shell_vin: int | None = None
+
     vf_aux = list(bundle.get("vf_aux_inputs") or [])
     fc = bundle.get("filter_complex")
     vf_line = bundle.get("vf")
@@ -3017,6 +3130,9 @@ def append_narration_pip_to_bundle(
         bundle["vf"] = None
     cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     extra: list[str] = []
+    if shell_path is not None:
+        vf_aux.append({"path": str(shell_path.resolve()), "mode": "loop1"})
+        shell_vin = len(vf_aux)
     bg_eff: dict | None = (
         background_cfg if isinstance(background_cfg, dict) else None
     )
@@ -3026,6 +3142,15 @@ def append_narration_pip_to_bundle(
             bg_eff = raw_bg
 
     for idx, (st, en, pip, _cfg_h) in enumerate(pip_items):
+        pip_shell_vin = shell_vin
+        if pip_shell_vin is not None:
+            per_shell = resolve_narration_pip_shell_path(
+                root,
+                pip_defaults=pip_def,
+                frame_image_hint=str(pip.get("frame_image", "")),
+            )
+            if per_shell is None:
+                pip_shell_vin = None
         vk = pip["video_override"]
         use_bg_timeline = False
         bg_spd = DEFAULT_MEDIA_PLAYBACK_SPEED
@@ -3072,12 +3197,24 @@ def append_narration_pip_to_bundle(
             margin = trim_dur_src * 0.25 if use_bg_timeline else win_dur * 0.25
             src_start = min(src_start, max(0.0, vdur - margin))
         ratio = float(pip["size_ratio"])
-        d = max(32, int(round(float(width) * ratio)))
+        pip_shape = str(pip.get("shape", "square")).strip().lower()
+        is_circle = pip_shape == "circle"
+        aspect_raw = pip.get("aspect_ratio")
+        aspect = aspect_raw if isinstance(aspect_raw, tuple) else None
+        pw, ph = _narration_pip_box_px(
+            int(width),
+            int(height),
+            ratio,
+            aspect,
+            pip_shape="circle" if is_circle else "square",
+            margin_top=int(pip["margin_top"]),
+        )
         ox0, oy0 = _pip_corner_xy(
             pip["position"],
             int(width),
             int(height),
-            d,
+            pw,
+            ph,
             pip["margin_top"],
             pip["margin_right"],
             pip["margin_bottom"],
@@ -3088,7 +3225,8 @@ def append_narration_pip_to_bundle(
         iscale = float(pip["inner_scale"])
         iox = int(pip["inner_offset_x"])
         ioy = int(pip["inner_offset_y"])
-        scale_side = max(d, int(round(d * iscale)))
+        scale_w = max(pw, int(round(pw * iscale)))
+        scale_h = max(ph, int(round(ph * iscale)))
         enable = f"between(t\\,{st:.3f}\\,{en:.3f})"
             # 每枚小窗单独一路 ``-stream_loop -i``。多路 trim 曾共用同解码器仍会触发 VT 重配卡死；
             # 此外对长拼接素材关闭该路硬解（见 ``hwaccel_none``），避免中途改分辨率时尾帧挂死。
@@ -3119,18 +3257,30 @@ def append_narration_pip_to_bundle(
             )
         lab_base = f"npip{scene_idx}_{idx}"
         nxt = f"{lab_base}o"
-        # 须按「目标正方形」整体放大：仅 scale=w:…:h=-2 时宽屏素材高度会小于 d，crop=d:d 会报错
+        # 须按目标外框整体放大：仅 scale 单边时宽屏素材另一维会不足，crop 会报错
         _pip_norm = _narration_pip_video_decode_normalize_vf(width, height, canvas_fps)
-        pip_shape = str(pip.get("shape", "square")).strip().lower()
-        is_circle = pip_shape == "circle"
         crop_tail = (
-            f"scale={scale_side}:{scale_side}:force_original_aspect_ratio=increase,"
-            f"crop={d}:{d}:(iw-{d})/2+{iox}:(ih-{d})/2+{ioy},"
+            f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+            f"crop={pw}:{ph}:(iw-{pw})/2+{iox}:(ih-{ph})/2+{ioy},"
         )
+        lab_vid = lab_base
+        lab_frm = f"{lab_base}f"
+        shell_part = ""
+        if pip_shell_vin is not None:
+            lab_vid = f"{lab_base}v"
+            shell_part = (
+                f"[{pip_shell_vin}:v]scale={pw}:{ph}:flags=lanczos,format=rgba[{lab_frm}];"
+                f"[{lab_vid}][{lab_frm}]overlay=0:0:format=auto:shortest=1[{lab_base}];"
+            )
         if is_circle:
+            d = pw
             lab_s = f"{lab_base}s"
             lab_m = f"{lab_base}m"
             lab_c = f"{lab_base}c"
+            crop_tail = (
+                f"scale={scale_w}:{scale_w}:force_original_aspect_ratio=increase,"
+                f"crop={d}:{d}:(iw-{d})/2+{iox}:(ih-{d})/2+{ioy},"
+            )
             # 圆形 alpha：与 global_brand 同源羽化（线性带），避免硬边 0/255 锯齿
             _feather = pip.get("circle_feather_px")
             if _feather is None:
@@ -3147,14 +3297,16 @@ def append_narration_pip_to_bundle(
                 f"{crop_tail}"
                 f"format=rgba,split[{lab_s}][{lab_m}];"
                 f"[{lab_m}]format=gray,geq=lum='{geq_lum}'[{lab_c}];"
-                f"[{lab_s}][{lab_c}]alphamerge,setsar=1[{lab_base}];"
+                f"[{lab_s}][{lab_c}]alphamerge,setsar=1[{lab_vid}];"
+                f"{shell_part}"
                 f"[{cur}][{lab_base}]overlay=x={ox0}:y={oy0}:format=auto:shortest=0:enable='{enable}'[{nxt}]"
             )
         else:
             chain = (
                 f"[{vin}:v]{_pip_norm}{pre}{trim_chain}"
                 f"{crop_tail}"
-                f"setsar=1[{lab_base}];"
+                f"setsar=1[{lab_vid}];"
+                f"{shell_part}"
                 f"[{cur}][{lab_base}]overlay=x={ox0}:y={oy0}:format=auto:shortest=0:enable='{enable}'[{nxt}]"
             )
         extra.append(chain)

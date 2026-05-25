@@ -4150,6 +4150,48 @@ def api_workspace_image(
     )
 
 
+_WORKSPACE_VIDEO_DURATION_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
+
+
+def safe_workspace_video_duration_file(rel: str) -> Path:
+    """相对仓库根的视频路径，供 ffprobe 读取时长（钩子素材预览等）。"""
+    rel = rel.strip().replace("\\", "/").lstrip("/")
+    if not rel or ".." in rel.split("/"):
+        raise HTTPException(status_code=400, detail="非法路径")
+    root = VIDEO_WORK.resolve()
+    p = (root / rel).resolve()
+    if not _within_dir(p, root):
+        raise HTTPException(status_code=400, detail="路径须位于项目根内")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    ext = p.suffix.lower()
+    if ext not in _WORKSPACE_VIDEO_DURATION_EXTS:
+        raise HTTPException(status_code=400, detail="须为视频文件")
+    return p
+
+
+@app.get("/api/workspace/media/duration")
+def api_workspace_media_duration(
+    path: str = Query(..., description="相对仓库根的视频路径，如 material/…/clip.mp4"),
+):
+    """ffprobe 读取本机视频时长，供 Web Studio 钩子叠层时长 placeholder 提示。"""
+    p = safe_workspace_video_duration_file(path)
+    try:
+        dur = _ffprobe_duration_seconds(p)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取视频时长失败: {e}") from e
+    if not (dur > 0 and dur == dur):
+        raise HTTPException(status_code=400, detail="无法读取有效视频时长")
+    return JSONResponse(
+        content={
+            "path": path.strip().replace("\\", "/").lstrip("/"),
+            "duration_sec": round(float(dur), 3),
+        }
+    )
+
+
 @app.get("/api/audio/manifest")
 def api_audio_manifest():
     """音效库索引，与仓库 `audio/manifest.json` 一致（供 Web Studio 检索）。"""

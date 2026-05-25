@@ -5360,51 +5360,6 @@ function syncSceneTitleTextareaDisabled() {
   tx.setAttribute("aria-disabled", on ? "false" : "true");
 }
 
-/** 规范化 narration_pip.aspect_ratio（目前 UI 仅识别 3:4） */
-function narrationPipAspectRatioNormalized(aspectRatioRaw, aspectWRaw, aspectHRaw) {
-  if (aspectRatioRaw != null && String(aspectRatioRaw).trim() !== "") {
-    const s = String(aspectRatioRaw).trim().toLowerCase().replace(/×/g, ":").replace(/x/g, ":");
-    if (s === "3:4" || s === "3/4") return "3:4";
-  }
-  if (aspectWRaw != null && aspectHRaw != null) {
-    const a = parseFloat(aspectWRaw);
-    const b = parseFloat(aspectHRaw);
-    if (!Number.isNaN(a) && !Number.isNaN(b) && Math.abs(a - 3) < 0.01 && Math.abs(b - 4) < 0.01)
-      return "3:4";
-  }
-  return "";
-}
-
-/** narration_pip.shape + aspect_ratio → 表单 select 的 value（与 pipeline_07 一致） */
-function narrationPipShapeSelectValueFromCfg(
-  shapeRaw,
-  pipShapeRaw,
-  aspectRatioRaw,
-  aspectWRaw,
-  aspectHRaw,
-) {
-  const a = shapeRaw != null ? String(shapeRaw).trim().toLowerCase() : "";
-  const b = pipShapeRaw != null ? String(pipShapeRaw).trim().toLowerCase() : "";
-  const s = a || b;
-  if (s === "circle" || s === "round" || s === "circular") return "circle";
-  if (narrationPipAspectRatioNormalized(aspectRatioRaw, aspectWRaw, aspectHRaw) === "3:4")
-    return "rect_3_4";
-  if (s === "square" || s === "rect" || s === "rectangle") return "";
-  return "";
-}
-
-/** 表单 select → 写入 narration_pip 对象的 shape / aspect_ratio */
-function narrationPipApplyShapeFieldsFromSelect(pip, shapeV) {
-  if (shapeV === "rect_3_4") {
-    pip.shape = "square";
-    pip.aspect_ratio = "3:4";
-  } else if (shapeV === "circle") {
-    pip.shape = "circle";
-  } else if (shapeV === "square") {
-    pip.shape = "square";
-  }
-}
-
 /** narration_pip.position / corner → select：left | center | right（与 pipeline_07 规范化一致） */
 function narrationPipPositionSelectValueFromCfg(positionRaw, cornerRaw) {
   const pa =
@@ -5432,51 +5387,19 @@ function narrationPipPositionSelectValueFromCfg(positionRaw, cornerRaw) {
   return "left";
 }
 
-function syncNarrationPipFeatherRowVisibility(shapeSelectId, featherWrapId) {
-  const sel = $(shapeSelectId);
-  const wrap = $(featherWrapId);
-  if (!wrap) return;
-  const v = sel && sel.value ? String(sel.value).trim() : "";
-  const circle = v === "circle";
-  wrap.hidden = !circle;
-  wrap.setAttribute("aria-hidden", circle ? "false" : "true");
-  const inp = wrap.querySelector("input[type='number']");
-  if (inp) inp.disabled = !circle;
-}
-
-function syncAllNarrationPipShapeDependentUi() {
-  syncNarrationPipFeatherRowVisibility(
-    "hooksDefaultsNarrationPipShape",
-    "hooksDefaultsNarrationPipFeatherWrap"
-  );
-  syncNarrationPipFeatherRowVisibility(
-    "hookInsertNarrationPipShape",
-    "hookInsertNarrationPipFeatherWrap"
-  );
-  syncNarrationPipFeatherRowVisibility(
-    "hookMgrNarrationPipShape",
-    "hookMgrNarrationPipFeatherWrap"
-  );
-}
-
 function clearHooksDefaultsNarrationPipFields() {
-  const sh = $("hooksDefaultsNarrationPipShape");
-  const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
   const sr = $("hooksDefaultsNarrationPipSizeRatio");
   const pos = $("hooksDefaultsNarrationPipPosition");
   const iscale = $("hooksDefaultsNarrationPipInnerScale");
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
   const vid = $("hooksDefaultsNarrationPipVideo");
-  if (sh) sh.value = "";
-  if (cf) cf.value = "";
   if (sr) sr.value = "";
   if (pos) pos.value = "";
   if (iscale) iscale.value = "";
   if (ox) ox.value = "";
   if (oy) oy.value = "";
   if (vid) vid.value = "";
-  syncAllNarrationPipShapeDependentUi();
 }
 
 function applyHooksDefaultsNarrationPipFromCfg(defaults) {
@@ -5491,23 +5414,6 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   const ox = $("hooksDefaultsNarrationPipOffsetX");
   const oy = $("hooksDefaultsNarrationPipOffsetY");
   const vid = $("hooksDefaultsNarrationPipVideo");
-  const sh = $("hooksDefaultsNarrationPipShape");
-  const cf = $("hooksDefaultsNarrationPipCircleFeatherPx");
-  if (sh)
-    sh.value = narrationPipShapeSelectValueFromCfg(
-      np.shape,
-      np.pip_shape,
-      np.aspect_ratio,
-      np.aspect_w,
-      np.aspect_h,
-    );
-  if (
-    cf &&
-    np.circle_feather_px != null &&
-    String(np.circle_feather_px).trim() !== "" &&
-    !Number.isNaN(Number(np.circle_feather_px))
-  )
-    cf.value = String(np.circle_feather_px);
   if (sr && np.size_ratio != null && !Number.isNaN(Number(np.size_ratio)))
     sr.value = String(np.size_ratio);
   if (pos) {
@@ -5521,7 +5427,6 @@ function applyHooksDefaultsNarrationPipFromCfg(defaults) {
   if (oy && np.inner_offset_y != null && !Number.isNaN(Number(np.inner_offset_y)))
     oy.value = String(np.inner_offset_y);
   if (vid && np.video != null) vid.value = String(np.video);
-  syncAllNarrationPipShapeDependentUi();
 }
 
 function collectHooksDefaultsNarrationPipInto(defaults) {
@@ -5532,20 +5437,8 @@ function collectHooksDefaultsNarrationPipInto(defaults) {
   const ox = ($("hooksDefaultsNarrationPipOffsetX") && String($("hooksDefaultsNarrationPipOffsetX").value || "")).trim();
   const oy = ($("hooksDefaultsNarrationPipOffsetY") && String($("hooksDefaultsNarrationPipOffsetY").value || "")).trim();
   const vid = ($("hooksDefaultsNarrationPipVideo") && String($("hooksDefaultsNarrationPipVideo").value || "")).trim();
-  const shapeEl = $("hooksDefaultsNarrationPipShape");
-  const shapeV =
-    shapeEl && shapeEl.value ? String(shapeEl.value).trim() : "";
-  const featherRaw = (
-    $("hooksDefaultsNarrationPipCircleFeatherPx") &&
-    String($("hooksDefaultsNarrationPipCircleFeatherPx").value || "")
-  ).trim();
 
   const pip = {};
-  narrationPipApplyShapeFieldsFromSelect(pip, shapeV);
-  if (shapeV === "circle" && featherRaw !== "") {
-    const nf = parseFloat(featherRaw);
-    if (!Number.isNaN(nf)) pip.circle_feather_px = nf;
-  }
   if (sr !== "") {
     const n = parseFloat(sr);
     if (!Number.isNaN(n)) pip.size_ratio = n;
@@ -5615,13 +5508,11 @@ function mergedNarrationPipDetailsForHookEditor(sceneIdx, hid) {
 }
 
 const _HOOK_LEVEL_NARRATION_PIP_FIELD_SUFFIXES = [
-  "NarrationPipShape",
   "NarrationPipSizeRatio",
   "NarrationPipPosition",
   "NarrationPipInnerScale",
   "NarrationPipOffsetX",
   "NarrationPipOffsetY",
-  "NarrationPipCircleFeatherPx",
   "NarrationPipVideo",
 ];
 
@@ -5641,17 +5532,7 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
   const iscale = $(`${prefix}NarrationPipInnerScale`);
   const ox = $(`${prefix}NarrationPipOffsetX`);
   const oy = $(`${prefix}NarrationPipOffsetY`);
-  const feather = $(`${prefix}NarrationPipCircleFeatherPx`);
   const vid = $(`${prefix}NarrationPipVideo`);
-  const shSel = $(`${prefix}NarrationPipShape`);
-  if (shSel)
-    shSel.value = narrationPipShapeSelectValueFromCfg(
-      np.shape,
-      np.pip_shape,
-      np.aspect_ratio,
-      np.aspect_w,
-      np.aspect_h,
-    );
   const sizeRaw =
     np.size_ratio != null && !Number.isNaN(Number(np.size_ratio))
       ? np.size_ratio
@@ -5666,19 +5547,11 @@ function applyHookLevelNarrationPipDetailsFromObject(np, prefix) {
     ox.value = String(np.inner_offset_x);
   if (oy && np.inner_offset_y != null && !Number.isNaN(Number(np.inner_offset_y)))
     oy.value = String(np.inner_offset_y);
-  if (
-    feather &&
-    np.circle_feather_px != null &&
-    String(np.circle_feather_px).trim() !== "" &&
-    !Number.isNaN(Number(np.circle_feather_px))
-  )
-    feather.value = String(np.circle_feather_px);
   const vidRaw =
     np.video != null && String(np.video).trim() !== ""
       ? np.video
       : np.path;
   if (vid && vidRaw != null) vid.value = String(vidRaw);
-  syncAllNarrationPipShapeDependentUi();
 }
 
 function syncHookMgrNarrationPipOptsVisibility() {
@@ -5721,20 +5594,12 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
     $(`${prefix}NarrationPipOffsetY`) &&
     String($(`${prefix}NarrationPipOffsetY`).value || "")
   ).trim();
-  const feather = (
-    $(`${prefix}NarrationPipCircleFeatherPx`) &&
-    String($(`${prefix}NarrationPipCircleFeatherPx`).value || "")
-  ).trim();
   const vid = (
     $(`${prefix}NarrationPipVideo`) &&
     String($(`${prefix}NarrationPipVideo`).value || "")
   ).trim();
-  const shapeEl = $(`${prefix}NarrationPipShape`);
-  const shapeV =
-    shapeEl && shapeEl.value ? String(shapeEl.value).trim() : "";
 
   const pip = {};
-  narrationPipApplyShapeFieldsFromSelect(pip, shapeV);
   if (sr !== "") {
     const n = parseFloat(sr);
     if (!Number.isNaN(n)) pip.size_ratio = n;
@@ -5751,10 +5616,6 @@ function collectHookLevelNarrationPipFromForm(checkboxId, prefix) {
   if (oy !== "") {
     const n = parseInt(oy, 10);
     if (!Number.isNaN(n)) pip.inner_offset_y = n;
-  }
-  if (shapeV === "circle" && feather !== "") {
-    const n = parseFloat(feather);
-    if (!Number.isNaN(n)) pip.circle_feather_px = n;
   }
   if (vid) pip.video = vid;
 
@@ -7429,7 +7290,6 @@ function openHookInsertDialog(ta, sceneIdx) {
     }
   }
   syncHookInsertNarrationPipOptsVisibility();
-  syncAllNarrationPipShapeDependentUi();
   syncHookInsertKindUI();
   applyHookInsertValidation(null);
   const dlg = $("hookInsertDlg");
@@ -7680,7 +7540,6 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (np0) np0.checked = false;
     clearHookLevelNarrationPipDetailFields("hookMgr");
     syncHookMgrNarrationPipOptsVisibility();
-    syncAllNarrationPipShapeDependentUi();
     const hmMediaRow = $("hookMgrMediaPathRow");
     if (hmMediaRow) pathRowSetExplicitOff(hmMediaRow, false);
     setHookMotionSelectValue($("hookMgrHookEnter"), "none");
@@ -7890,7 +7749,6 @@ function fillHookMgrForm(sceneIdx, hid) {
     clearHookLevelNarrationPipDetailFields("hookMgr");
   }
   syncHookMgrNarrationPipOptsVisibility();
-  syncAllNarrationPipShapeDependentUi();
 
   const pbs = $("hookMgr_media_playback_speed");
   if (pbs) {
@@ -9272,12 +9130,156 @@ function refreshHookMgrMediaVideoOnlyUI() {
   }
 }
 
+const HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT = "默认约 1.5";
+const HOOK_MEDIA_PLAYBACK_SPEED_DEFAULT = 1;
+const HOOK_MEDIA_PLAYBACK_SPEED_MIN = 0.05;
+const HOOK_MEDIA_PLAYBACK_SPEED_MAX = 20;
+let hookMgrMediaDurationPlaceholderTimer = 0;
+let hookMgrMediaDurationProbeGen = 0;
+let hookMgrMediaSourceDurationSec = null;
+let hookMgrMediaSourceDurationPath = "";
+
+/** 与管线 ``_resolve_hook_media_playback_speed`` 一致：空或无效为 1，钳制 0.05–20。 */
+function parseHookMediaPlaybackSpeedInput(el) {
+  const raw = el && el.value != null ? String(el.value).trim() : "";
+  if (raw === "") return HOOK_MEDIA_PLAYBACK_SPEED_DEFAULT;
+  const n = parseFloat(raw);
+  if (!Number.isFinite(n) || n <= 0) return HOOK_MEDIA_PLAYBACK_SPEED_DEFAULT;
+  return Math.max(
+    HOOK_MEDIA_PLAYBACK_SPEED_MIN,
+    Math.min(HOOK_MEDIA_PLAYBACK_SPEED_MAX, n)
+  );
+}
+
+function readHookMgrMediaPlaybackSpeedFromUi() {
+  return parseHookMediaPlaybackSpeedInput($("hookMgr_media_playback_speed"));
+}
+
+/** 未写 duration_sec 时叠层时间窗：源时长 ÷ media_playback_speed（见 pipeline_07）。 */
+function hookOverlayDurationFromSourceSec(sourceSec, playbackSpeed) {
+  if (!(typeof sourceSec === "number" && Number.isFinite(sourceSec) && sourceSec > 0)) {
+    return null;
+  }
+  const spd =
+    typeof playbackSpeed === "number" &&
+    Number.isFinite(playbackSpeed) &&
+    playbackSpeed > 0
+      ? playbackSpeed
+      : HOOK_MEDIA_PLAYBACK_SPEED_DEFAULT;
+  return sourceSec / spd;
+}
+
+function formatHookMediaDurationSecLabel(sec) {
+  if (!(typeof sec === "number" && Number.isFinite(sec) && sec > 0)) return "";
+  return sec >= 100 ? sec.toFixed(1) : sec >= 10 ? sec.toFixed(2) : sec.toFixed(3);
+}
+
+function formatHookMediaPlaybackSpeedLabel(spd) {
+  if (!(typeof spd === "number" && Number.isFinite(spd) && spd > 0)) return "1";
+  return spd >= 10 ? spd.toFixed(1) : spd >= 1 ? spd.toFixed(2) : spd.toFixed(3);
+}
+
+function formatHookMediaVideoDurationPlaceholder(sourceSec, opts = {}) {
+  const eff = hookOverlayDurationFromSourceSec(sourceSec, opts.playbackSpeed);
+  if (eff == null) return "视频（未写则取全长）";
+  const effLabel = formatHookMediaDurationSecLabel(eff);
+  const src = opts.sourceSec;
+  const spd = opts.playbackSpeed;
+  if (
+    typeof src === "number" &&
+    Number.isFinite(src) &&
+    src > 0 &&
+    typeof spd === "number" &&
+    Number.isFinite(spd) &&
+    Math.abs(spd - HOOK_MEDIA_PLAYBACK_SPEED_DEFAULT) > 1e-6
+  ) {
+    const srcLabel = formatHookMediaDurationSecLabel(src);
+    const spdLabel = formatHookMediaPlaybackSpeedLabel(spd);
+    return `视频默认 ${effLabel}s（源 ${srcLabel}s ÷ ${spdLabel}x，未写则取全长）`;
+  }
+  return `视频默认 ${effLabel}s（未写则取全长）`;
+}
+
+function applyHookMgrMediaDurationPlaceholderFromSource(sourceSec) {
+  const inp = $("hookMgrMediaDurationSec");
+  if (!inp) return;
+  const speed = readHookMgrMediaPlaybackSpeedFromUi();
+  inp.placeholder = formatHookMediaVideoDurationPlaceholder(sourceSec, {
+    sourceSec,
+    playbackSpeed: speed,
+  });
+}
+
+function clearHookMgrMediaSourceDurationCache() {
+  hookMgrMediaSourceDurationPath = "";
+  hookMgrMediaSourceDurationSec = null;
+  hookMgrMediaDurationProbeGen += 1;
+}
+
+async function refreshHookMgrMediaDurationPlaceholder() {
+  const inp = $("hookMgrMediaDurationSec");
+  if (!inp) return;
+  if (getHookMgrKind() !== "media") {
+    clearHookMgrMediaSourceDurationCache();
+    inp.placeholder = HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT;
+    return;
+  }
+  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
+  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  if (!full || !isVideoPath(full)) {
+    clearHookMgrMediaSourceDurationCache();
+    inp.placeholder = HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT;
+    return;
+  }
+  const speed = readHookMgrMediaPlaybackSpeedFromUi();
+  if (
+    full === hookMgrMediaSourceDurationPath &&
+    hookMgrMediaSourceDurationSec != null &&
+    Number.isFinite(hookMgrMediaSourceDurationSec)
+  ) {
+    applyHookMgrMediaDurationPlaceholderFromSource(hookMgrMediaSourceDurationSec);
+    return;
+  }
+  const gen = ++hookMgrMediaDurationProbeGen;
+  inp.placeholder = "读取视频时长…";
+  try {
+    const j = await api(
+      "/api/workspace/media/duration?path=" + encodeURIComponent(full)
+    );
+    if (gen !== hookMgrMediaDurationProbeGen) return;
+    const src =
+      j && typeof j.duration_sec === "number" && j.duration_sec > 0
+        ? j.duration_sec
+        : null;
+    if (src != null) {
+      hookMgrMediaSourceDurationPath = full;
+      hookMgrMediaSourceDurationSec = src;
+    } else {
+      clearHookMgrMediaSourceDurationCache();
+      hookMgrMediaSourceDurationPath = full;
+    }
+    applyHookMgrMediaDurationPlaceholderFromSource(src);
+  } catch (_) {
+    if (gen !== hookMgrMediaDurationProbeGen) return;
+    clearHookMgrMediaSourceDurationCache();
+    inp.placeholder = "视频（未写则取全长）";
+  }
+}
+
+function scheduleRefreshHookMgrMediaDurationPlaceholder() {
+  clearTimeout(hookMgrMediaDurationPlaceholderTimer);
+  hookMgrMediaDurationPlaceholderTimer = setTimeout(() => {
+    void refreshHookMgrMediaDurationPlaceholder();
+  }, 280);
+}
+
 function refreshHookMgrMediaOverlayDurationVisibility() {
   const row = $("hookMgrRowMediaOverlayDuration");
   if (!row) return;
   if (getHookMgrKind() !== "media") {
     row.hidden = true;
     row.setAttribute("aria-hidden", "true");
+    scheduleRefreshHookMgrMediaDurationPlaceholder();
     return;
   }
   const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
@@ -9288,6 +9290,7 @@ function refreshHookMgrMediaOverlayDurationVisibility() {
   );
   row.hidden = !show;
   row.setAttribute("aria-hidden", show ? "false" : "true");
+  scheduleRefreshHookMgrMediaDurationPlaceholder();
 }
 
 function refreshHookInsertMediaOverlayDurationVisibility() {
@@ -11086,6 +11089,15 @@ function wireHookPlaybackSpeedUi() {
   }
   if (pm) {
     pm.addEventListener("change", () => requestAnimationFrame(goMgr));
+  }
+  const pbsMgr = $("hookMgr_media_playback_speed");
+  if (pbsMgr) {
+    const onSpeed = () => {
+      clearMgrVal();
+      scheduleRefreshHookMgrMediaDurationPlaceholder();
+    };
+    pbsMgr.addEventListener("input", onSpeed);
+    pbsMgr.addEventListener("change", onSpeed);
   }
 }
 
@@ -14132,26 +14144,14 @@ function init() {
   if (hmPipCb) {
     hmPipCb.addEventListener("change", () => {
       syncHookMgrNarrationPipOptsVisibility();
-      syncAllNarrationPipShapeDependentUi();
     });
   }
   const hiPipCb = $("hookInsertNarrationPip");
   if (hiPipCb) {
     hiPipCb.addEventListener("change", () => {
       syncHookInsertNarrationPipOptsVisibility();
-      syncAllNarrationPipShapeDependentUi();
     });
   }
-  for (const sid of [
-    "hooksDefaultsNarrationPipShape",
-    "hookInsertNarrationPipShape",
-    "hookMgrNarrationPipShape",
-  ]) {
-    const el = $(sid);
-    if (el)
-      el.addEventListener("change", () => syncAllNarrationPipShapeDependentUi());
-  }
-  syncAllNarrationPipShapeDependentUi();
   document.querySelectorAll('input[name="hookMgrMsMode"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrMsModeUI());
   });

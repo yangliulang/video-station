@@ -3963,6 +3963,19 @@ button.btn-danger:hover {
 #hookMgrDlg #hookMgrBlockMedia .hw-fld--half > input[type="number"] {
   max-width: 5.5rem;
 }
+/* 素材叠层时长：placeholder 含视频全长提示，需宽于其它数字框 */
+#hookMgrRowMediaOverlayDuration .hw-fld--half,
+#hookInsertRowMediaOverlayDuration .hw-fld--half {
+  flex: 1 1 100%;
+  max-width: 100%;
+  min-width: min(100%, 18rem);
+}
+#hookMgrRowMediaOverlayDuration .hw-fld--half > input[type="number"],
+#hookInsertRowMediaOverlayDuration .hw-fld--half > input[type="number"] {
+  max-width: none;
+  width: 100%;
+  min-width: 16rem;
+}
 #hookMgrBlockMedia .hw-media-speed-row {
   gap: 0.25rem;
 }

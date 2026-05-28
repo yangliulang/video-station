@@ -651,7 +651,7 @@ class WaveSpeedCalculateBody(BaseModel):
     inputs: dict[str, Any] = Field(..., description="与 model_product/calculate 的 inputs 字段一致")
     model_uuid: str | None = Field(
         None,
-        description="wavespeed-ai/infinitetalk（默认）或 wavespeed-ai/longcat-avatar",
+        description="wavespeed-ai/infinitetalk（默认）或 wavespeed-ai/longcat-avatar-1.5",
     )
 
 
@@ -667,6 +667,20 @@ class LongcatBatchStartBody(BaseModel):
         "",
         description="输出目录相对项目根；默认同 material/longcat_batch/{stem}",
     )
+    submit_mode: str = Field(
+        "serial",
+        description="serial：逐段提交并等待；async：先提交所有远端任务，再轮询下载",
+    )
+
+    @field_validator("submit_mode")
+    @classmethod
+    def _validate_submit_mode(cls, v: str) -> str:
+        s = (v or "serial").strip().lower()
+        if s in ("async", "parallel", "concurrent"):
+            return "async"
+        if s in ("", "serial", "sync"):
+            return "serial"
+        raise ValueError("submit_mode 须为 serial 或 async")
 
 
 class LongcatBatchStitchBody(BaseModel):
@@ -4264,7 +4278,7 @@ def api_fonts_file(
 
 # --- WaveSpeed 口播视频 API：InfiniteTalk、LongCat Avatar ---
 # https://wavespeed.ai/docs/docs-api/wavespeed-ai/infinitetalk
-# https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar （见 gui/web-studio/longCat.md）
+# https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar-1.5 （见 gui/web-studio/longCat.md）
 
 WAVESPEED_API_V3 = "https://api.wavespeed.ai/api/v3"
 WAVESPEED_GPT_IMAGE_2_EDIT_PATH = "openai/gpt-image-2/edit"
@@ -4292,12 +4306,12 @@ WAVESPEED_CENTER_CALCULATE_URL = (
     "https://wavespeed.ai/center/default/api/v1/model_product/calculate"
 )
 WAVESPEED_INF_MODEL_UUID = "wavespeed-ai/infinitetalk"
-WAVESPEED_LONGCAT_MODEL_UUID = "wavespeed-ai/longcat-avatar"
+WAVESPEED_LONGCAT_MODEL_UUID = "wavespeed-ai/longcat-avatar-1.5"
 _WAVESPEED_CALC_MODEL_UUIDS = frozenset(
     {WAVESPEED_INF_MODEL_UUID, WAVESPEED_LONGCAT_MODEL_UUID}
 )
 _WAVESPEED_INF_MAX_AUDIO_SEC = 600.0
-_WAVESPEED_LONGCAT_MAX_AUDIO_SEC = 120.0
+_WAVESPEED_LONGCAT_MAX_AUDIO_SEC = 64.0
 _WS_INF_AUDIO_EXT = {
     ".wav",
     ".mp3",
@@ -4912,8 +4926,8 @@ async def wavespeed_longcat_submit(
 ) -> dict[str, Any]:
     """
     LongCat Avatar：图 + 音频 → 对口型数字人视频（不含 mask）。
-    文档：https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar
-    单次任务音频建议 ≤120s（与产品页计费封顶一致）。
+    文档：https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar-1.5
+    单次任务音频建议 ≤64s（与产品页计费封顶一致）。
     """
     api_key = _wavespeed_api_key()
 
@@ -5008,7 +5022,7 @@ async def wavespeed_longcat_submit(
     if pt:
         payload["prompt"] = pt[:8000]
 
-    submit_url = f"{WAVESPEED_API_V3}/wavespeed-ai/longcat-avatar"
+    submit_url = f"{WAVESPEED_API_V3}/{WAVESPEED_LONGCAT_MODEL_UUID}"
     wrapped = _wavespeed_request_json(
         "POST",
         submit_url,
@@ -5286,6 +5300,43 @@ def wavespeed_longcat_result(prediction_id: str) -> dict[str, Any]:
     return wavespeed_infinitetalk_result(prediction_id)
 
 
+def _wavespeed_longcat_submit_prediction(
+    *,
+    api_key: str,
+    audio_url: str,
+    image_url: str,
+    prompt: str,
+    resolution: str,
+    seed_int: int,
+) -> str:
+    """提交 LongCat 远端任务并返回 prediction id，不等待成片。"""
+    res = (resolution or "720p").strip().lower()
+    if res not in ("480p", "720p"):
+        raise HTTPException(status_code=400, detail="resolution 仅支持 480p / 720p")
+    payload: dict[str, Any] = {
+        "audio": audio_url,
+        "image": image_url,
+        "resolution": res,
+        "seed": seed_int,
+    }
+    pt = (prompt or "").strip()
+    if pt:
+        payload["prompt"] = pt[:8000]
+    submit_url = f"{WAVESPEED_API_V3}/{WAVESPEED_LONGCAT_MODEL_UUID}"
+    wrapped = _wavespeed_request_json(
+        "POST",
+        submit_url,
+        api_key=api_key,
+        body=payload,
+        timeout=180.0,
+    )
+    data = _wavespeed_unpack(wrapped)
+    pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
+    if not pid:
+        raise HTTPException(status_code=502, detail="WaveSpeed 未返回任务 id")
+    return str(pid)
+
+
 def _wavespeed_longcat_submit_and_wait_video_url(
     *,
     api_key: str,
@@ -5309,31 +5360,14 @@ def _wavespeed_longcat_submit_and_wait_video_url(
     on_status(pid, elapsed_sec) 每隔 status_notify_interval 秒（默认 30 秒）被调用一次，
     供调用方更新 UI 进度；慢速阶段每次探测前也会触发（保证 5 分钟一次可见更新）。
     """
-    res = (resolution or "720p").strip().lower()
-    if res not in ("480p", "720p"):
-        raise HTTPException(status_code=400, detail="resolution 仅支持 480p / 720p")
-    payload: dict[str, Any] = {
-        "audio": audio_url,
-        "image": image_url,
-        "resolution": res,
-        "seed": seed_int,
-    }
-    pt = (prompt or "").strip()
-    if pt:
-        payload["prompt"] = pt[:8000]
-    submit_url = f"{WAVESPEED_API_V3}/wavespeed-ai/longcat-avatar"
-    wrapped = _wavespeed_request_json(
-        "POST",
-        submit_url,
+    pid_s = _wavespeed_longcat_submit_prediction(
         api_key=api_key,
-        body=payload,
-        timeout=180.0,
+        audio_url=audio_url,
+        image_url=image_url,
+        prompt=prompt,
+        resolution=resolution,
+        seed_int=seed_int,
     )
-    data = _wavespeed_unpack(wrapped)
-    pid = data.get("id") or data.get("prediction_id") or data.get("task_id")
-    if not pid:
-        raise HTTPException(status_code=502, detail="WaveSpeed 未返回任务 id")
-    pid_s = str(pid)
     t_start = time.monotonic()
     in_slow_phase = False
     last_status_notify = -1.0  # 首次立即触发
@@ -5426,6 +5460,231 @@ def _longcat_batch_segment_mp4_ready(path: Path) -> bool:
         return False
 
 
+def _longcat_batch_manifest_silent(seg: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(seg.get("id", "")),
+        "kind": "silent",
+        "silent_duration_sec": seg.get("silent_duration_sec"),
+        "pad_after_sec": seg.get("pad_after_sec"),
+    }
+
+
+def _longcat_batch_manifest_video(
+    seg: dict[str, Any],
+    out_mp4: Path,
+    root: Path,
+) -> dict[str, Any]:
+    return {
+        "id": str(seg.get("id", "")),
+        "kind": str(seg.get("kind", "")),
+        "video_rel": out_mp4.relative_to(root).as_posix(),
+        "pad_after_sec": seg.get("pad_after_sec"),
+    }
+
+
+def _longcat_batch_write_manifest(
+    out_dir: Path,
+    *,
+    plan: dict[str, Any],
+    stem: str,
+    body: LongcatBatchStartBody,
+    image_url: str,
+    items: list[dict[str, Any]],
+    root: Path,
+) -> None:
+    manifest = {
+        "template_rel": plan.get("template_rel"),
+        "stem": stem,
+        "resolution": body.resolution,
+        "prompt": body.prompt,
+        "seed": body.seed,
+        "image_url": image_url,
+        "submit_mode": body.submit_mode,
+        "items": items,
+        "warnings": plan.get("warnings", []),
+    }
+    try:
+        (out_dir / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def _longcat_batch_thread_async_submit(
+    *,
+    jid: str,
+    body: LongcatBatchStartBody,
+    root: Path,
+    plan: dict[str, Any],
+    stem: str,
+    out_dir: Path,
+    image_url: str,
+    api_key: str,
+    seed_int: int,
+    to_render: list[dict[str, Any]],
+    resume_done: int,
+) -> None:
+    """批量异步提交：先创建所有 WaveSpeed 远端任务，再轮询下载已完成片段。"""
+    total = len(to_render)
+    done = resume_done
+    records: list[dict[str, Any] | None] = [None] * len(plan["segments"])
+    pending: list[dict[str, Any]] = []
+    submitted = 0
+
+    for idx, seg in enumerate(plan["segments"]):
+        kind = str(seg.get("kind", ""))
+        sid = str(seg.get("id", ""))
+        if kind == "silent":
+            records[idx] = _longcat_batch_manifest_silent(seg)
+            continue
+
+        out_mp4 = out_dir / f"{sid}.mp4"
+        if _longcat_batch_segment_mp4_ready(out_mp4):
+            records[idx] = _longcat_batch_manifest_video(seg, out_mp4, root)
+            batch_job_update(
+                jid,
+                segments_done=done,
+                current=f"跳过已存在 · {sid}",
+            )
+            continue
+
+        apath = (root / str(seg.get("audio_rel", ""))).resolve()
+        if not apath.is_file():
+            batch_job_update(jid, status="failed", error=f"缺少音频：{seg.get('audio_rel')}")
+            return
+        dur = _ffprobe_duration_seconds(apath)
+        if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
+            batch_job_update(
+                jid,
+                status="failed",
+                error=(
+                    f"{seg.get('audio_rel')} 时长 {dur:.1f}s "
+                    f"超过 LongCat 上限 {_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s"
+                ),
+            )
+            return
+
+        try:
+            batch_job_update(
+                jid,
+                current=f"异步提交 {submitted + 1}/{max(1, total - resume_done)} · {sid}",
+            )
+            audio_url = _wavespeed_upload_media_binary(api_key, apath.read_bytes(), apath.name)
+            pid = _wavespeed_longcat_submit_prediction(
+                api_key=api_key,
+                audio_url=audio_url,
+                image_url=image_url,
+                prompt=body.prompt or "",
+                resolution=body.resolution,
+                seed_int=seed_int,
+            )
+        except HTTPException as e:
+            batch_job_update(jid, status="failed", error=str(e.detail))
+            return
+        except Exception as e:
+            batch_job_update(jid, status="failed", error=str(e))
+            return
+
+        submitted += 1
+        pending.append(
+            {
+                "idx": idx,
+                "seg": seg,
+                "sid": sid,
+                "out_mp4": out_mp4,
+                "prediction_id": pid,
+            }
+        )
+        batch_job_update(
+            jid,
+            current=f"已提交远端任务 {submitted}/{max(1, total - resume_done)} · {sid} · {pid[:12]}",
+        )
+
+    poll_interval = max(
+        2.0,
+        float(os.environ.get("WAVESPEED_LONGCAT_BATCH_ASYNC_POLL_INTERVAL", "8.0")),
+    )
+    while pending:
+        next_pending: list[dict[str, Any]] = []
+        for item in pending:
+            sid = str(item["sid"])
+            pid = str(item["prediction_id"])
+            try:
+                pdata = _wavespeed_get_prediction_status(api_key, pid)
+            except HTTPException:
+                next_pending.append(item)
+                continue
+
+            urls = _wavespeed_collect_output_urls(pdata)
+            if urls:
+                try:
+                    out_mp4 = item["out_mp4"]
+                    out_mp4.write_bytes(_download_url_bytes(str(urls[0]).strip()))
+                    records[int(item["idx"])] = _longcat_batch_manifest_video(
+                        item["seg"],
+                        out_mp4,
+                        root,
+                    )
+                except HTTPException as e:
+                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
+                    return
+                except Exception as e:
+                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
+                    return
+                done += 1
+                batch_job_update(
+                    jid,
+                    segments_done=done,
+                    current=f"异步完成 {done}/{total} · {sid}",
+                )
+                continue
+
+            st = str(pdata.get("status", "")).strip().lower()
+            if st in ("failed", "error", "canceled", "cancelled"):
+                err = pdata.get("error")
+                if isinstance(err, dict):
+                    err_s = json.dumps(err, ensure_ascii=False)
+                elif err is not None:
+                    err_s = str(err)
+                else:
+                    err_s = ""
+                batch_job_update(
+                    jid,
+                    status="failed",
+                    error=(err_s or f"WaveSpeed LongCat 任务失败：{sid}").strip(),
+                )
+                return
+            next_pending.append(item)
+
+        pending = next_pending
+        if pending:
+            batch_job_update(
+                jid,
+                current=f"异步等待 WaveSpeed 成片 · 已完成 {done}/{total} · 剩余 {len(pending)}",
+            )
+            time.sleep(poll_interval)
+
+    manifest_items = [item for item in records if item is not None]
+    _longcat_batch_write_manifest(
+        out_dir,
+        plan=plan,
+        stem=stem,
+        body=body,
+        image_url=image_url,
+        items=manifest_items,
+        root=root,
+    )
+    batch_job_update(
+        jid,
+        status="done",
+        current="",
+        out_dir_rel=out_dir.relative_to(root).as_posix(),
+        segments_done=done,
+    )
+
+
 def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: Path) -> None:
     root = VIDEO_WORK.resolve()
     try:
@@ -5486,6 +5745,24 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
         warnings=plan.get("warnings"),
     )
     seed_int = _wavespeed_parse_seed(str(body.seed))
+    if body.submit_mode == "async":
+        try:
+            _longcat_batch_thread_async_submit(
+                jid=jid,
+                body=body,
+                root=root,
+                plan=plan,
+                stem=stem,
+                out_dir=out_dir,
+                image_url=img,
+                api_key=api_key,
+                seed_int=seed_int,
+                to_render=to_render,
+                resume_done=resume_done,
+            )
+        except Exception as e:
+            batch_job_update(jid, status="failed", error=str(e))
+        return
 
     done = resume_done
     manifest_items: list[dict[str, Any]] = []
@@ -5593,23 +5870,15 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
         batch_job_update(jid, status="failed", error=str(e))
         return
 
-    manifest = {
-        "template_rel": plan.get("template_rel"),
-        "stem": stem,
-        "resolution": body.resolution,
-        "prompt": body.prompt,
-        "seed": body.seed,
-        "image_url": img,
-        "items": manifest_items,
-        "warnings": plan.get("warnings", []),
-    }
-    try:
-        (out_dir / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-    except OSError:
-        pass
+    _longcat_batch_write_manifest(
+        out_dir,
+        plan=plan,
+        stem=stem,
+        body=body,
+        image_url=img,
+        items=manifest_items,
+        root=root,
+    )
     batch_job_update(
         jid,
         status="done",

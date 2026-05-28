@@ -102,6 +102,7 @@ const MINIMAX_PROSODY_TAGS = [
   ["(applause)", "鼓掌"],
 ];
 const CS_THEME_MODE_KEY = "configStudio.themeMode";
+const CS_CARD_RAIL_COLLAPSE_STATE_PREFIX = "configStudio.cardRailCollapsed:";
 /** LongCat 批量渲染：刷新后恢复轮询的 job_id（服务端进程重启后可失效，轮询到 404 会清除）。 */
 const CS_WS_LC_BATCH_JOB_ID_KEY = "configStudio.wsLcBatchJobId";
 /** WaveSpeed LongCat 参数持久化 key（参考图直链 / 生成参数） */
@@ -608,6 +609,71 @@ function wireCardPanelCollapses() {
   });
 }
 
+function wireAudioRailHorizontalCollapses() {
+  const railCardIds = ["audioLibraryCard", "systemFontsCard"];
+  const main = document.querySelector("main.layout-studio");
+  const storageKeyOf = (cardId) =>
+    cardId ? CS_CARD_RAIL_COLLAPSE_STATE_PREFIX + cardId : "";
+  const loadState = (cardId) => {
+    try {
+      const raw = localStorage.getItem(storageKeyOf(cardId));
+      if (raw === "1") return true;
+      if (raw === "0") return false;
+    } catch (e) {
+      /* ignore */
+    }
+    return false;
+  };
+  const saveState = (cardId, collapsed) => {
+    try {
+      localStorage.setItem(storageKeyOf(cardId), collapsed ? "1" : "0");
+    } catch (e) {
+      /* ignore */
+    }
+  };
+  const syncRailWidth = () => {
+    if (!main) return;
+    const allCollapsed = railCardIds.every((id) => {
+      const card = $(id);
+      return !!(card && card.classList.contains("card--rail-collapsed"));
+    });
+    main.classList.toggle("layout-studio--audio-rail-narrow", allCollapsed);
+  };
+  const syncButton = (card, btn) => {
+    const collapsed = card.classList.contains("card--rail-collapsed");
+    btn.setAttribute("aria-pressed", collapsed ? "true" : "false");
+    btn.setAttribute("aria-label", collapsed ? "横向展开侧栏面板" : "横向收起侧栏面板");
+    btn.title = collapsed ? "横向展开侧栏面板" : "横向收起侧栏面板";
+  };
+
+  document.querySelectorAll(".card-rail-collapse-btn").forEach((btn) => {
+    if (btn.dataset.wiredRailCollapse) return;
+    btn.dataset.wiredRailCollapse = "1";
+    const cardId = btn.getAttribute("data-rail-collapse-card") || "";
+    const card = cardId ? $(cardId) : btn.closest(".card");
+    if (!card || !card.id) return;
+    const ico = document.createElement("span");
+    ico.className = "card-rail-collapse-ico";
+    ico.setAttribute("aria-hidden", "true");
+    ico.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<rect x="3" y="4" width="18" height="16" rx="2"/>' +
+      '<line x1="15" y1="4" x2="15" y2="20"/>' +
+      '<polyline points="11 9 8 12 11 15"/>' +
+      "</svg>";
+    btn.appendChild(ico);
+    card.classList.toggle("card--rail-collapsed", loadState(card.id));
+    syncButton(card, btn);
+    btn.addEventListener("click", () => {
+      card.classList.toggle("card--rail-collapsed");
+      saveState(card.id, card.classList.contains("card--rail-collapsed"));
+      syncButton(card, btn);
+      syncRailWidth();
+    });
+  });
+  syncRailWidth();
+}
+
 const AUDIO_LIB_MAX_RESULTS = 280;
 /** manifest 中视为配乐/长音乐（非短音效）；与生成脚本写入的 kind 一致 */
 const AUDIO_LIB_MUSIC_KINDS = new Set(["coverr_music", "music"]);
@@ -1087,8 +1153,8 @@ function wireSystemFontsBrowser() {
 
 const WS_INF_MAX_AUDIO_SEC = 600;
 /** LongCat Avatar 单次建议上限（秒），与服务端及产品页一致 */
-const WS_LONGCAT_MAX_AUDIO_SEC = 120;
-const WS_MODEL_UUID_LONGCAT = "wavespeed-ai/longcat-avatar";
+const WS_LONGCAT_MAX_AUDIO_SEC = 64;
+const WS_MODEL_UUID_LONGCAT = "wavespeed-ai/longcat-avatar-1.5";
 /** 云接口仅 LongCat；变量保留以兼容零散引用 */
 let wsInfMode = "longcat";
 
@@ -1440,7 +1506,7 @@ const WS_INF_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.03, "720p": 0.06 });
 
 /** LongCat 公开定价口径（参见 wavespeed.ai 模型页），用于说明展示 */
 const WS_LONGCAT_DOC_MIN_BILL_SEC = 5;
-const WS_LONGCAT_DOC_MAX_BILL_SEC = 120;
+const WS_LONGCAT_DOC_MAX_BILL_SEC = 64;
 const WS_LONGCAT_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.04, "720p": 0.08 });
 
 function wsInfFormatDocBillingBreakdown(durationSec, resolution) {
@@ -2202,6 +2268,26 @@ function wsLcBatchEffectiveImageUrl() {
   return remote || String(wsInfLastCloudUrl.image || "").trim();
 }
 
+async function wsLcBatchRequireImageUrlForStart() {
+  const useSaved = wsInfUseSavedCloudChecked();
+  const currentUpload = String(wsInfRemote.image || "").trim();
+  const savedCloud = String(wsInfLastCloudUrl.image || "").trim();
+  if (useSaved) {
+    if (/^https?:\/\//i.test(savedCloud)) return savedCloud;
+    await showSiteAlert(
+      "已勾选使用云端直链，但参考图直链无效或未缓存。请先上传参考图成功，或取消勾选后重新选择参考图。",
+      "缺少参考图直链",
+    );
+    return "";
+  }
+  if (/^https?:\/\//i.test(currentUpload)) return currentUpload;
+  await showSiteAlert(
+    "请先选择参考图并等待上传成功；如果要沿用已成功上传至 WaveSpeed 的参考图，请先勾选「使用已成功上传至 WaveSpeed 的直链提交」。",
+    "缺少参考图",
+  );
+  return "";
+}
+
 function wsLcBatchStopPoll() {
   if (wsLcBatchPollTimer) {
     clearInterval(wsLcBatchPollTimer);
@@ -2225,11 +2311,12 @@ function wsLcBatchRefreshUi() {
   const det = $("wsLcBatchDetails");
   const lc = wsInfIsLongcatMode();
   if (det) det.classList.toggle("ws-lc-batch--inactive", !lc);
-  const imgOk = /^https?:\/\//i.test(wsLcBatchEffectiveImageUrl());
   const tplOk = !!(currentPath && String(currentPath).trim());
   wsLcBatchEnsureDefaultOutDirRel();
   const start = $("btnWsLcBatchStart");
-  if (start) start.disabled = !lc || !imgOk || !tplOk;
+  if (start) start.disabled = !lc || !tplOk;
+  const startAsync = $("btnWsLcBatchStartAsync");
+  if (startAsync) startAsync.disabled = !lc || !tplOk;
   const stitch = $("btnWsLcBatchStitch");
   if (stitch) {
     const dirInp = $("wsLcBatchOutDir");
@@ -2252,7 +2339,7 @@ function wsLcBatchEnsureDefaultOutDirRel() {
 
 async function wsLcBatchFetchPlan() {
   if (!currentPath) {
-    alert("请先加载模版");
+    await showSiteAlert("请先加载模版");
     return;
   }
   const pre = $("wsLcBatchPlanPre");
@@ -2269,15 +2356,64 @@ async function wsLcBatchFetchPlan() {
     if (od && plan && plan.stem && !String(od.value || "").trim())
       od.value = "material/longcat_batch/" + plan.stem;
     if (plan.errors && plan.errors.length)
-      alert("计划含错误：\n" + plan.errors.join("\n"));
+      await showSiteAlert("计划含错误：\n" + plan.errors.join("\n"));
     wsLcBatchRefreshUi();
   } catch (e) {
     if (pre) {
       pre.hidden = false;
       pre.textContent = String(e.message || e);
     }
-    alert(e.message || e);
+    await showSiteAlert(e.message || e);
   }
+}
+
+async function wsLcBatchPreflightVoiceFiles() {
+  if (!currentPath) {
+    await showSiteAlert("请先加载模版");
+    return null;
+  }
+  const pre = $("wsLcBatchPlanPre");
+  const q = encodeURIComponent(currentPath);
+  const plan = await api(
+    "/api/wavespeed/longcat/batch/plan?template_path=" + q,
+  );
+  if (pre) {
+    pre.hidden = false;
+    pre.textContent = JSON.stringify(plan, null, 2);
+  }
+  const od = $("wsLcBatchOutDir");
+  if (od && plan && plan.stem && !String(od.value || "").trim())
+    od.value = "material/longcat_batch/" + plan.stem;
+  wsLcBatchRefreshUi();
+
+  const errors = Array.isArray(plan.errors) ? plan.errors : [];
+  if (errors.length) {
+    const msg = "声音文件未全部落盘，已停止提交：\n" + errors.join("\n");
+    wsLcBatchSetJobLine("预检失败：声音文件未全部落盘", false);
+    await showSiteAlert(msg, "声音文件预检失败");
+    return null;
+  }
+
+  const needAudio = Array.isArray(plan.segments)
+    ? plan.segments.filter((s) => {
+        const kind = String((s && s.kind) || "");
+        return kind === "scene" || kind === "bridge";
+      })
+    : [];
+  const missing = needAudio.filter((s) => !s || s.audio_exists !== true);
+  if (missing.length) {
+    const names = missing
+      .map((s) => String((s && s.audio_rel) || (s && s.id) || "未知音频"))
+      .filter(Boolean);
+    const msg =
+      "声音文件未全部落盘，已停止提交：\n" +
+      (names.length ? names.join("\n") : "存在未落盘的分镜声音文件");
+    wsLcBatchSetJobLine("预检失败：声音文件未全部落盘", false);
+    await showSiteAlert(msg, "声音文件预检失败");
+    return null;
+  }
+
+  return plan;
 }
 
 async function wsLcBatchPollOnce(opts = {}) {
@@ -2317,7 +2453,7 @@ async function wsLcBatchPollOnce(opts = {}) {
       wsLcBatchJobId = "";
       const err = st.error ? String(st.error) : "失败";
       wsLcBatchSetJobLine("失败：" + err, false);
-      if (!silentFail) alert(err);
+      if (!silentFail) await showSiteAlert(err, "批量渲染失败");
       return "failed";
     }
     return null;
@@ -2335,16 +2471,14 @@ async function wsLcBatchPollOnce(opts = {}) {
   }
 }
 
-async function wsLcBatchStart() {
-  const img = wsLcBatchEffectiveImageUrl();
-  if (!/^https?:\/\//i.test(img)) {
-    alert("请先在上方上传参考图，或使用云端直链");
-    return;
-  }
+async function wsLcBatchStart(submitMode = "serial") {
+  const mode = String(submitMode || "serial") === "async" ? "async" : "serial";
   if (!currentPath) {
-    alert("请先加载模版");
+    await showSiteAlert("请先加载模版");
     return;
   }
+  const img = await wsLcBatchRequireImageUrlForStart();
+  if (!img) return;
   const resEl = $("wsInfResolution");
   const resolution = resEl ? String(resEl.value || "720p").trim() : "720p";
   const ta = $("wsInfPrompt");
@@ -2358,18 +2492,32 @@ async function wsLcBatchStart() {
   }
   const odInp = $("wsLcBatchOutDir");
   const outExtra = odInp && odInp.value ? String(odInp.value).trim() : "";
-  if (
-    !confirm(
-      [
-        "确认开始 LongCat 批量渲染？",
-        "模版：" + currentPath,
-        "参考图直链：" + img.slice(0, 72) + (img.length > 72 ? "…" : ""),
-        "分辨率：" + resolution,
-        "将按 voice 片段依次提交（耗时较长）",
-      ].join("\n"),
-    )
-  )
+  try {
+    wsLcBatchSetJobLine("预检 voice 文件…", true);
+    const plan = await wsLcBatchPreflightVoiceFiles();
+    if (!plan) return;
+    wsLcBatchSetJobLine("", false);
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    wsLcBatchSetJobLine("预检失败：" + msg, false);
+    await showSiteAlert(msg, "声音文件预检失败");
     return;
+  }
+  const ok = await showSiteConfirm(
+    [
+      "模版：" + currentPath,
+      "参考图直链：" + img.slice(0, 72) + (img.length > 72 ? "…" : ""),
+      "分辨率：" + resolution,
+      mode === "async"
+        ? "将先提交所有未落盘片段到 WaveSpeed，再并行等待远端成片并下载"
+        : "将按 voice 片段依次提交（耗时较长）",
+    ].join("\n"),
+    {
+      title: mode === "async" ? "确认异步批量提交" : "确认开始批量渲染",
+      okText: mode === "async" ? "异步批量提交" : "开始批量渲染",
+    },
+  );
+  if (!ok) return;
 
   wsLcBatchStopPoll();
   wsLcBatchJobId = "";
@@ -2381,6 +2529,7 @@ async function wsLcBatchStart() {
       resolution,
       prompt,
       seed: seedNum,
+      submit_mode: mode,
     };
     if (outExtra) body.out_dir_rel = outExtra;
     const j = await api("/api/wavespeed/longcat/batch/start", {
@@ -2394,7 +2543,7 @@ async function wsLcBatchStart() {
     wsLcBatchPollTimer = setInterval(() => void wsLcBatchPollOnce(), 1300);
     void wsLcBatchPollOnce();
   } catch (e) {
-    alert(e.message || e);
+    await showSiteAlert(e.message || e, "启动失败");
     wsLcBatchSetJobLine("", false);
     wsLcBatchPersistJobId("");
   }
@@ -2402,21 +2551,20 @@ async function wsLcBatchStart() {
 
 async function wsLcBatchStitch() {
   if (!currentPath) {
-    alert("请先加载模版");
+    await showSiteAlert("请先加载模版");
     return;
   }
   const odInp = $("wsLcBatchOutDir");
   const dirRel = odInp ? String(odInp.value || "").trim() : "";
   if (!dirRel) {
-    alert("请填写输出目录");
+    await showSiteAlert("请填写输出目录");
     return;
   }
-  if (
-    !confirm(
-      "将目录内各段 mp4 与垫片拼接为 longcat_stitched.mp4？\n" + dirRel,
-    )
-  )
-    return;
+  const ok = await showSiteConfirm(
+    "将目录内各段 mp4 与垫片拼接为 longcat_stitched.mp4？\n" + dirRel,
+    { title: "确认拼接成片", okText: "拼接成片" },
+  );
+  if (!ok) return;
     try {
       wsLcBatchSetJobLine("拼接中…", true);
       const j = await api("/api/wavespeed/longcat/batch/stitch", {
@@ -2434,10 +2582,10 @@ async function wsLcBatchStitch() {
           : ""),
       false,
     );
-    alert("已写入：\n" + (j.stitched_rel || ""));
+    await showSiteAlert("已写入：\n" + (j.stitched_rel || ""), "拼接完成");
   } catch (e) {
     wsLcBatchSetJobLine("拼接失败：" + (e.message || e), false);
-    alert(e.message || e);
+    await showSiteAlert(e.message || e, "拼接失败");
   }
 }
 
@@ -2446,6 +2594,8 @@ function wireWaveSpeedLongcatBatch() {
   if (bp) bp.addEventListener("click", () => void wsLcBatchFetchPlan());
   const bs = $("btnWsLcBatchStart");
   if (bs) bs.addEventListener("click", () => void wsLcBatchStart());
+  const ba = $("btnWsLcBatchStartAsync");
+  if (ba) ba.addEventListener("click", () => void wsLcBatchStart("async"));
   const bx = $("btnWsLcBatchStitch");
   if (bx) bx.addEventListener("click", () => void wsLcBatchStitch());
   const od = $("wsLcBatchOutDir");
@@ -3176,6 +3326,14 @@ function ensureMinimaxVoiceOption(selectEl, voiceId) {
   selectEl.appendChild(opt);
 }
 
+/** 下拉第三项：第 1 项为 env 默认占位，第 2/3 项起为 minimax.env 音色列表。 */
+function getDefaultMinimaxVoiceSelectValue(selectEl) {
+  if (!selectEl || selectEl.options.length < 3) return "";
+  const opt = selectEl.options[2];
+  const v = opt && opt.value != null ? String(opt.value).trim() : "";
+  return v;
+}
+
 async function refreshMinimaxVoiceOptions() {
   const sel = $("cfgMinimaxVoiceSelect");
   if (!sel) return;
@@ -3217,6 +3375,9 @@ function syncMinimaxVoiceSelectForCurrentTemplate() {
     cfg.minimax.voice_id
   ) {
     want = String(cfg.minimax.voice_id).trim();
+  }
+  if (!want) {
+    want = getDefaultMinimaxVoiceSelectValue(sel);
   }
   ensureMinimaxVoiceOption(sel, want);
   const ok = want && Array.from(sel.options).some((o) => o.value === want);
@@ -13759,6 +13920,7 @@ function init() {
   applyConfigStudioButtonIcons();
   applyConfigStudioHeadingIcons();
   wireCardPanelCollapses();
+  wireAudioRailHorizontalCollapses();
   wireAudioLibraryBrowser();
   wireSystemFontsBrowser();
   wireWaveSpeedInfModeTabs();

@@ -1,12 +1,12 @@
-# wavespeed-ai/longcat-avatar 
+# wavespeed-ai/longcat-avatar-1.5 
 
-> LongCat Avatar produces super-realistic, lip-synchronized long video generation with natural dynamics and consistent identity. Converts one photo &#43; audio into audio-driven talking or singing avatar videos (Image-to-Video), up to 2 minutes, 720p tier $0.40/5s. Ready-to-use REST API, no coldstarts, affordable pricing.
+> LongCat Avatar 1.5 produces sharper lip sync and faster audio-driven talking or singing avatar videos. Converts one photo &#43; audio into an Image-to-Video avatar clip, capped at 64 seconds per clip, 720p tier $0.40/5s. Ready-to-use REST API, no coldstarts, affordable pricing.
 
 
 ## Overview
 
-- **Endpoint**: `https://api.wavespeed.ai/api/v3/wavespeed-ai/longcat-avatar`
-- **Model ID**: `wavespeed-ai/longcat-avatar`
+- **Endpoint**: `https://api.wavespeed.ai/api/v3/wavespeed-ai/longcat-avatar-1.5`
+- **Model ID**: `wavespeed-ai/longcat-avatar-1.5`
 - **Category**: digital-human 
 **Tags**: 
 
@@ -117,7 +117,7 @@ The API returns the following output format:
 
 ```bash
 curl --request POST \
-  --url https://api.wavespeed.ai/api/v3/wavespeed-ai/longcat-avatar \
+  --url https://api.wavespeed.ai/api/v3/wavespeed-ai/longcat-avatar-1.5 \
   --header "Authorization: Bearer ${WAVESPEED_API_KEY}" \
   --header "Content-Type: application/json" \
   --data '{
@@ -130,6 +130,6 @@ curl --request POST \
 
 ### Documentation
 
-- [Model Playground](https://wavespeed.ai/models/wavespeed-ai/longcat-avatar)
-- [API Documentation](https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar)
+- [Model Playground](https://wavespeed.ai/models/wavespeed-ai/longcat-avatar-1.5)
+- [API Documentation](https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar-1.5)
 - [Blog](https://wavespeed.ai/blog)

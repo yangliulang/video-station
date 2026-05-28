@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=137" />
+  <link rel="stylesheet" href="/styles.css?v=139" />
 </head>
 <body>
   <header class="top">
@@ -454,7 +454,7 @@
             </label>
           </div>
           <div class="hw-fld-row">
-            <label class="hw-fld hw-fld--half">
+            <label class="hw-fld hw-fld--half background-media-playback-speed-field">
               <span class="hw-lbl">媒体播放倍速 <code>media_playback_speed</code></span>
               <input type="number" id="backgroundMediaPlaybackSpeed" step="any" min="0" max="20" placeholder="0.3" title="0 表示默认倍速 1.0（与管线一致）" />
             </label>
@@ -558,7 +558,7 @@
         </div>
         <div class="card__body" id="cardBodyWsInfiniteTalk">
           <p id="wsInfIntroLc" class="hint ws-inf-intro-hint">
-            LongCat Avatar（<a href="https://wavespeed.ai/zh-CN/models/wavespeed-ai/longcat-avatar" target="_blank" rel="noopener">说明</a>）：单张参考图 + 口播音频生成对口型视频。本地文件选中后经 <code>media/upload/binary</code> 上传为直链，估价与提交共用。API Key 见 <code>account/wavespeed.env</code> 中 <code>WAVESPEED_API_KEY</code>。分镜区「WaveSpeed GPT Image 2 编辑」亦使用该 Key。单次音频建议 <strong>≤120 秒</strong>。
+            LongCat Avatar 1.5（<a href="https://wavespeed.ai/zh-CN/models/wavespeed-ai/longcat-avatar-1.5" target="_blank" rel="noopener">说明</a>）：单张参考图 + 口播音频生成对口型视频。本地文件选中后经 <code>media/upload/binary</code> 上传为直链，估价与提交共用。API Key 见 <code>account/wavespeed.env</code> 中 <code>WAVESPEED_API_KEY</code>。分镜区「WaveSpeed GPT Image 2 编辑」亦使用该 Key。单次音频建议 <strong>≤64 秒</strong>。
           </p>
           <fieldset class="hw-fs inf-fs">
             <legend>素材（必选：口播音频与参考图）</legend>
@@ -645,6 +645,9 @@
                     同一输出目录下再次「开始批量渲染」时，已落盘且校验通过的 <code>&lt;sid&gt;.mp4</code> 会跳过，不会再次上传口播或提交
                     WaveSpeed；需重渲某镜请删除对应 mp4。
                   </li>
+                  <li>
+                    「异步批量提交」会先把未落盘片段全部提交到 WaveSpeed，再并行等待远端成片并逐个下载；适合多分镜长任务。
+                  </li>
                   <li>垫片时长依据 <code>gap_after_sec</code>、<code>bridge_after</code> 等与成片一致的规则估算。</li>
                   <li><strong>拼接成片</strong>时，静音与 gap 垫片为<strong>紧邻上一段成片（口播镜或桥接镜）的最后一帧</strong>定格；若无前段可引用则仍为深色底。</li>
                   <li><strong>拼接成片</strong>只读输出目录内的 <code>manifest.json</code> 与已下载 <code>sNNN/brNNN.mp4</code>，与模版 <code>render_continue</code> 是否跳过成片的设置无关。</li>
@@ -653,6 +656,7 @@
               <div class="row ws-lc-batch-row" role="group" aria-label="批量 LongCat 操作">
                 <button type="button" class="btn-mini" id="btnWsLcBatchPlan">刷新计划</button>
                 <button type="button" class="primary" id="btnWsLcBatchStart" disabled>开始批量渲染</button>
+                <button type="button" class="btn-mini" id="btnWsLcBatchStartAsync" disabled>异步批量提交</button>
                 <button type="button" class="btn-mini" id="btnWsLcBatchStitch" disabled>拼接成片</button>
               </div>
               <label class="grow ws-lc-batch-out-dir">
@@ -741,6 +745,13 @@
           <h2 id="headingAudioLib">音效库检索</h2>
           <button
             type="button"
+            class="card-rail-collapse-btn"
+            aria-pressed="false"
+            data-rail-collapse-card="audioLibraryCard"
+            title="横向收起侧栏面板"
+          ></button>
+          <button
+            type="button"
             class="card-collapse-btn"
             aria-expanded="false"
             aria-controls="cardBodyAudioLib"
@@ -788,6 +799,13 @@
       <section class="card card--collapsed system-fonts-card" id="systemFontsCard">
         <div class="card__head">
           <h2 id="headingSystemFonts">本机字体</h2>
+          <button
+            type="button"
+            class="card-rail-collapse-btn"
+            aria-pressed="false"
+            data-rail-collapse-card="systemFontsCard"
+            title="横向收起侧栏面板"
+          ></button>
           <button
             type="button"
             class="card-collapse-btn"
@@ -1602,6 +1620,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=180"></script>
+  <script src="/app.js?v=186"></script>
 </body>
 </html>

@@ -208,6 +208,9 @@ main.layout-studio {
   margin: 0 auto;
   box-sizing: border-box;
 }
+main.layout-studio.layout-studio--audio-rail-narrow {
+  grid-template-columns: minmax(520px, 1.7fr) minmax(360px, 1fr) 4.25rem;
+}
 .layout-studio__edit {
   display: flex;
   flex-direction: column;
@@ -891,9 +894,15 @@ html[data-theme="light"] .system-fonts-search-prefix {
   main.layout-studio {
     grid-template-columns: minmax(460px, 1.6fr) minmax(340px, 1fr) minmax(360px, 1fr);
   }
+  main.layout-studio.layout-studio--audio-rail-narrow {
+    grid-template-columns: minmax(460px, 1.6fr) minmax(340px, 1fr) 4.25rem;
+  }
 }
 @media (max-width: 1460px) {
   main.layout-studio {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+  main.layout-studio.layout-studio--audio-rail-narrow {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   }
   .layout-studio__preview {
@@ -978,7 +987,8 @@ html[data-theme="light"] .system-fonts-search-prefix {
 .card--collapsed .card__body {
   display: none;
 }
-.card-collapse-btn {
+.card-collapse-btn,
+.card-rail-collapse-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -994,29 +1004,64 @@ html[data-theme="light"] .system-fonts-search-prefix {
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
-.card-collapse-btn:hover {
+.card-collapse-btn:hover,
+.card-rail-collapse-btn:hover {
   color: #c9d1d9;
   border-color: #484f58;
   background: #131820;
 }
-.card-collapse-btn:focus-visible {
+.card-collapse-btn:focus-visible,
+.card-rail-collapse-btn:focus-visible {
   outline: none;
   box-shadow: var(--textarea-focus-ring);
 }
-.card-collapse-ico {
+.card-collapse-ico,
+.card-rail-collapse-ico {
   display: flex;
   align-items: center;
   justify-content: center;
   line-height: 0;
   transition: transform 0.18s ease;
 }
-.card-collapse-ico svg {
+.card-collapse-ico svg,
+.card-rail-collapse-ico svg {
   width: 1.1rem;
   height: 1.1rem;
   display: block;
 }
 .card--collapsed .card-collapse-ico {
   transform: rotate(-90deg);
+}
+.card--rail-collapsed .card-rail-collapse-ico {
+  transform: rotate(180deg);
+}
+.layout-studio__audio-rail .card--rail-collapsed {
+  width: 3.45rem;
+  min-width: 3.45rem;
+  align-self: flex-end;
+  padding: 0.75rem 0.55rem;
+  box-sizing: border-box;
+}
+.layout-studio__audio-rail .card--rail-collapsed .card__head {
+  flex-direction: column;
+  justify-content: flex-start;
+  margin-bottom: 0;
+  gap: 0.55rem;
+}
+.layout-studio__audio-rail .card--rail-collapsed .card__head h2 {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  align-items: center;
+  flex: 0 1 auto;
+  max-height: 10rem;
+  overflow: hidden;
+}
+.layout-studio__audio-rail .card--rail-collapsed .card__body,
+.layout-studio__audio-rail .card--rail-collapsed .card-collapse-btn {
+  display: none;
+}
+.layout-studio__audio-rail .card--rail-collapsed .card-heading-ico {
+  margin-bottom: 0.25rem;
 }
 .card-heading-ico {
   display: inline-flex;
@@ -3589,6 +3634,10 @@ dialog.hw-dlg:not(.hw-dlg--frame) .hw-dlg-form {
   margin-bottom: 0.55rem;
 }
 
+#cardBodyBackground .background-media-playback-speed-field {
+  margin-bottom: 1rem;
+}
+
 .hw-fld--third {
   flex: 1 1 calc(33.333% - 0.5rem);
   min-width: 120px;
@@ -4173,12 +4222,14 @@ html[data-theme="light"] .card h3 {
 html[data-theme="light"] .card-heading-ico {
   color: #0969da;
 }
-html[data-theme="light"] .card-collapse-btn {
+html[data-theme="light"] .card-collapse-btn,
+html[data-theme="light"] .card-rail-collapse-btn {
   background: #f6f8fa;
   color: #57606a;
   border-color: #d0d7de;
 }
-html[data-theme="light"] .card-collapse-btn:hover {
+html[data-theme="light"] .card-collapse-btn:hover,
+html[data-theme="light"] .card-rail-collapse-btn:hover {
   background: #ffffff;
   color: #24292f;
   border-color: #8c959f;

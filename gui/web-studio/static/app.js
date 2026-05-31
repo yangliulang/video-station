@@ -1153,8 +1153,8 @@ function wireSystemFontsBrowser() {
 
 const WS_INF_MAX_AUDIO_SEC = 600;
 /** LongCat Avatar 单次建议上限（秒），与服务端及产品页一致 */
-const WS_LONGCAT_MAX_AUDIO_SEC = 64;
-const WS_MODEL_UUID_LONGCAT = "wavespeed-ai/longcat-avatar-1.5";
+const WS_LONGCAT_MAX_AUDIO_SEC = 120;
+const WS_MODEL_UUID_LONGCAT = "wavespeed-ai/longcat-avatar";
 /** 云接口仅 LongCat；变量保留以兼容零散引用 */
 let wsInfMode = "longcat";
 
@@ -1506,7 +1506,7 @@ const WS_INF_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.03, "720p": 0.06 });
 
 /** LongCat 公开定价口径（参见 wavespeed.ai 模型页），用于说明展示 */
 const WS_LONGCAT_DOC_MIN_BILL_SEC = 5;
-const WS_LONGCAT_DOC_MAX_BILL_SEC = 64;
+const WS_LONGCAT_DOC_MAX_BILL_SEC = 120;
 const WS_LONGCAT_DOC_USD_PER_SEC = Object.freeze({ "480p": 0.04, "720p": 0.08 });
 
 function wsInfFormatDocBillingBreakdown(durationSec, resolution) {
@@ -1551,7 +1551,7 @@ function wsInfFormatDocBillingBreakdownLongcat(durationSec, resolution) {
     `LongCat 文档口径（最短按 ${WS_LONGCAT_DOC_MIN_BILL_SEC}s、最长按 ${WS_LONGCAT_DOC_MAX_BILL_SEC}s 封顶）：` +
     `上传校验时长约 ${durationSec.toFixed(2)} s · ${res} $${rate.toFixed(2)}/s → ` +
     `计费时长 ${billed.toFixed(1)} s × $${rate.toFixed(2)} ≈ $${approxUsd.toFixed(2)}；` +
-    `与控制台估价选同一模型时应接近`
+    `与官网 Playground 选同一分辨率时应接近上方控制台估价`
   );
 }
 
@@ -7283,9 +7283,9 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (bc) bc.value = d.boxcolor != null ? String(d.boxcolor) : "";
   if (bbw) bbw.value = d.boxborderw != null ? String(d.boxborderw) : "";
   if (boxEl) boxEl.checked = hookDrawtextBoxTruthy(d.box);
-  if (cl) cl.checked = !!d.is_clear_before_hotwords;
+  if (cl) cl.checked = d.is_clear_before_hotwords !== false;
   const ch = $("hookInsertClearHooks");
-  if (ch) ch.checked = !!d.is_clear_before_hooks;
+  if (ch) ch.checked = d.is_clear_before_hooks !== false;
   const spanIns = $("hookInsertSpanNextScene");
   if (spanIns) spanIns.checked = !!d.span_next_scene;
   const hf = $("hookInsertHookFont");
@@ -7689,8 +7689,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     const hmf = $("hookMgr_media_fill_canvas");
     const bx = $("hookMgrBox");
     if (mx) mx.checked = false;
-    if (cl) cl.checked = false;
-    if (ch) ch.checked = false;
+    if (cl) cl.checked = true;
+    if (ch) ch.checked = true;
     const span0 = $("hookMgrSpanNextScene");
     if (span0) span0.checked = false;
     if (mv) mv.checked = false;
@@ -7891,8 +7891,8 @@ function fillHookMgrForm(sceneIdx, hid) {
       x != null && !Number.isNaN(Number(x)) ? String(x) : "";
   }
   if (mx) mx.checked = !!m.is_mixin_timeline;
-  if (cl) cl.checked = !!m.is_clear_before_hotwords;
-  if (chHooks) chHooks.checked = !!m.is_clear_before_hooks;
+  if (cl) cl.checked = m.is_clear_before_hotwords !== false;
+  if (chHooks) chHooks.checked = m.is_clear_before_hooks !== false;
   const spanMgr = $("hookMgrSpanNextScene");
   if (spanMgr) spanMgr.checked = !!m.span_next_scene;
   if (mv) mv.checked = !!m.mute_video;

@@ -81,6 +81,14 @@
     "mute_video": true,
     "motion": "static"
   },
+  "hooks_defaults": {
+    "media_fill_canvas": false,
+    "is_mute_bgm": true,
+    "narration_pip": {
+      "inner_offset_x": 45,
+      "inner_offset_y": -60
+    }
+  },
   "scenes": [
     {
       "text": "<hook id=\"hook_1\"></hook>就在上周，我第一次近距离感受到：AI不是新闻标题，也不是朋友圈里的焦虑文，是真走进了办公室，走进了组织架构。我们部门裁了三分之一，设计砍了一半。那一刻我很清楚，过去半年大家还在问AI会不会替代设计和前端，这个问题已经不是未来时。今天我想讲清楚，这背后到底在变什么，普通人该怎么应对。",
@@ -133,9 +141,5 @@
       },
       "render_continue": true
     }
-  ],
-  "hooks_defaults": {
-    "media_fill_canvas": false,
-    "is_mute_bgm": true
-  }
+  ]
 }

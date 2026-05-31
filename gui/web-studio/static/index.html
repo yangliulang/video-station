@@ -558,7 +558,7 @@
         </div>
         <div class="card__body" id="cardBodyWsInfiniteTalk">
           <p id="wsInfIntroLc" class="hint ws-inf-intro-hint">
-            LongCat Avatar 1.5（<a href="https://wavespeed.ai/zh-CN/models/wavespeed-ai/longcat-avatar-1.5" target="_blank" rel="noopener">说明</a>）：单张参考图 + 口播音频生成对口型视频。本地文件选中后经 <code>media/upload/binary</code> 上传为直链，估价与提交共用。API Key 见 <code>account/wavespeed.env</code> 中 <code>WAVESPEED_API_KEY</code>。分镜区「WaveSpeed GPT Image 2 编辑」亦使用该 Key。单次音频建议 <strong>≤64 秒</strong>。
+            LongCat Avatar（<a href="https://wavespeed.ai/zh-CN/models/wavespeed-ai/longcat-avatar" target="_blank" rel="noopener">说明</a>）：单张参考图 + 口播音频生成对口型视频。本地文件选中后经 <code>media/upload/binary</code> 上传为直链，估价与提交共用。API Key 见 <code>account/wavespeed.env</code> 中 <code>WAVESPEED_API_KEY</code>。分镜区「WaveSpeed GPT Image 2 编辑」亦使用该 Key。单次音频建议 <strong>≤120 秒</strong>。
           </p>
           <fieldset class="hw-fs inf-fs">
             <legend>素材（必选：口播音频与参考图）</legend>
@@ -1117,7 +1117,7 @@
           </label>
         </div>
         <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertBox" /> <code>box</code> 绘制文字底色盒（与合并默认不一致时才写入本条）</label>
-        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertClearHw" /> <code>is_clear_before_hotwords</code> 叠入前截断仍在显示的热词窗</label>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertClearHw" checked /> <code>is_clear_before_hotwords</code> 叠入前截断仍在显示的热词窗</label>
       </fieldset>
       <fieldset id="hookInsertRowMedia" class="hw-fs hook-insert-media-fieldset">
         <legend>素材与画幅 · media</legend>
@@ -1238,7 +1238,7 @@
             <input type="number" id="hookInsertSfxExitGainDb" step="1" placeholder="默认 -10" />
           </label>
         </div>
-        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertClearHooks" /> <code>is_clear_before_hooks</code> 叠入时结束此前仍显示的钩子，且不播其离场音效</label>
+        <label class="hw-fld hw-inline"><input type="checkbox" id="hookInsertClearHooks" checked /> <code>is_clear_before_hooks</code> 叠入时结束此前仍显示的钩子，且不播其离场音效</label>
       </fieldset>
       <fieldset class="hw-fs hook-insert-fs-narration-pip">
         <legend>口播小窗（小窗模式）<code>narration_pip</code></legend>
@@ -1569,14 +1569,14 @@
         </div>
         <div class="hook-mgr-bools hook-mgr-bools--clear-hw">
           <label class="hook-mgr-bool">
-            <input type="checkbox" id="hookMgrClearHw" />
+            <input type="checkbox" id="hookMgrClearHw" checked />
             <span class="hook-mgr-bool-txt">
               <code>is_clear_before_hotwords</code>
               <span class="hook-mgr-bool-cn">叠入本钩前截断仍在显示的热词窗。</span>
             </span>
           </label>
           <label class="hook-mgr-bool">
-            <input type="checkbox" id="hookMgrClearHooks" />
+            <input type="checkbox" id="hookMgrClearHooks" checked />
             <span class="hook-mgr-bool-txt">
               <code>is_clear_before_hooks</code>
               <span class="hook-mgr-bool-cn">叠入本钩时结束此前仍显示的钩子，且不播其离场音效。</span>

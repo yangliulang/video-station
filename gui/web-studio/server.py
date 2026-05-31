@@ -651,7 +651,7 @@ class WaveSpeedCalculateBody(BaseModel):
     inputs: dict[str, Any] = Field(..., description="与 model_product/calculate 的 inputs 字段一致")
     model_uuid: str | None = Field(
         None,
-        description="wavespeed-ai/infinitetalk（默认）或 wavespeed-ai/longcat-avatar-1.5",
+        description="wavespeed-ai/infinitetalk（默认）或 wavespeed-ai/longcat-avatar",
     )
 
 
@@ -4278,7 +4278,7 @@ def api_fonts_file(
 
 # --- WaveSpeed 口播视频 API：InfiniteTalk、LongCat Avatar ---
 # https://wavespeed.ai/docs/docs-api/wavespeed-ai/infinitetalk
-# https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar-1.5 （见 gui/web-studio/longCat.md）
+# https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar （见 gui/web-studio/longCat.md）
 
 WAVESPEED_API_V3 = "https://api.wavespeed.ai/api/v3"
 WAVESPEED_GPT_IMAGE_2_EDIT_PATH = "openai/gpt-image-2/edit"
@@ -4306,12 +4306,12 @@ WAVESPEED_CENTER_CALCULATE_URL = (
     "https://wavespeed.ai/center/default/api/v1/model_product/calculate"
 )
 WAVESPEED_INF_MODEL_UUID = "wavespeed-ai/infinitetalk"
-WAVESPEED_LONGCAT_MODEL_UUID = "wavespeed-ai/longcat-avatar-1.5"
+WAVESPEED_LONGCAT_MODEL_UUID = "wavespeed-ai/longcat-avatar"
 _WAVESPEED_CALC_MODEL_UUIDS = frozenset(
     {WAVESPEED_INF_MODEL_UUID, WAVESPEED_LONGCAT_MODEL_UUID}
 )
 _WAVESPEED_INF_MAX_AUDIO_SEC = 600.0
-_WAVESPEED_LONGCAT_MAX_AUDIO_SEC = 64.0
+_WAVESPEED_LONGCAT_MAX_AUDIO_SEC = 120.0
 _WS_INF_AUDIO_EXT = {
     ".wav",
     ".mp3",
@@ -4926,8 +4926,8 @@ async def wavespeed_longcat_submit(
 ) -> dict[str, Any]:
     """
     LongCat Avatar：图 + 音频 → 对口型数字人视频（不含 mask）。
-    文档：https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar-1.5
-    单次任务音频建议 ≤64s（与产品页计费封顶一致）。
+    文档：https://wavespeed.ai/docs/docs-api/wavespeed-ai/longcat-avatar
+    单次任务音频建议 ≤120s（与产品页计费封顶一致）。
     """
     api_key = _wavespeed_api_key()
 

@@ -600,6 +600,8 @@
                   <option value="office_balanced_v3">首轮保留预设（办公室·自然光 · seed 123）</option>
                   <option value="office_gesture_v1">手势版（C+手势响应 · seed 123）</option>
                   <option value="study_talkhead_clasped_v1">书房口播（交叠手·稳态 · seed 123）</option>
+                  <option value="study_talkhead_clasped_v2">书房口播 v2（净齿·表情丰富·利落手势·眼部稳定 · seed 123）</option>
+                  <option value="study_talkhead_clasped_v3">书房口播 v3（强化闭嘴无牙·手势更快更利落 · seed 123）</option>
                 </select>
               </label>
             </div>
@@ -647,6 +649,11 @@
                   </li>
                   <li>
                     「异步批量提交」会先把未落盘片段全部提交到 WaveSpeed，再并行等待远端成片并逐个下载；适合多分镜长任务。
+                  </li>
+                  <li>
+                    已提交的远端任务 id 会即时记录到输出目录的 <code>predictions.json</code>。若远端余额不足或中途失败，
+                    <strong>下次提交会优先复用这些已提交任务</strong>（不重新上传口播、不重复提交、不重复扣费），仅对失败或未提交的分镜重新提交；
+                    改了口播/参考图/分辨率/种子的分镜会自动识别为新任务并重新提交。
                   </li>
                   <li>垫片时长依据 <code>gap_after_sec</code>、<code>bridge_after</code> 等与成片一致的规则估算。</li>
                   <li><strong>拼接成片</strong>时，静音与 gap 垫片为<strong>紧邻上一段成片（口播镜或桥接镜）的最后一帧</strong>定格；若无前段可引用则仍为深色底。</li>

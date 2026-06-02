@@ -61,10 +61,6 @@
       "export_sidecars": true
     }
   },
-  "scene_transition": {
-    "crossfade_seconds": 0,
-    "inter_scene_gap_seconds": 0
-  },
   "preview": {
     "enabled": true,
     "image": "brand/poster.png",

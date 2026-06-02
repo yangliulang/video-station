@@ -1,6 +1,6 @@
 ---
 name: trending-topic-scene-script
-description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes an oral script (typically ~6–10 minutes, cap ~10 minutes when read aloud) and project-compatible JSON5 scene file directly under scene/. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
+description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes an oral script (typically ~6–10 minutes, cap ~10 minutes when read aloud) and project-compatible JSON5 scene file directly under scene/. Scenes are ≤20s each (more mirrors for longer episodes); only first and final scenes carry bridge_after. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
 ---
 
 # Trending Topic Scene Script
@@ -60,19 +60,21 @@ Operational requirement:
    - The JSON5 should be a ready-to-use topic config or a clearly usable `scenes[]` document, depending on the user's request. Default to a full topic config when enough template context is available.
    - Do not copy or generate the standard template's hotword or hook configuration. Exclude root-level `hotwords_defaults`, `hooks_defaults`, scene-level `hotwords`, scene-level `hooks`, and inline `<hook>` tags unless the user explicitly asks for them.
    - When referencing the standard template, only use it for root-level rendering, subtitle, background, BGM, disclaimer, brand, and TTS settings.
-   - Do not copy the template's root-level `scene_transition` block. Scene pacing should be controlled by each generated scene's `gap_after_sec`.
-   - Do not copy fields from the template's existing sample scenes. Normal generated `scenes[]` objects should only contain the new narration `text` and a context-aware `gap_after_sec` pause.
-   - Exception: the first scene and final scene must include the standard `bridge_after` block defined in "Bridge Rules".
-   - **Per scene:** narration must stay **under 2 minutes** when read aloud—this is the hard limit. Do **not** default to very short (~30s) slices unless the user asks; merge related sentences or beats into fewer, longer scenes when it improves flow.
-   - Character count is only a helper for that 2-minute cap (pace varies). Typical range is often roughly **300–600 Chinese characters** per `scenes[].text`; if unsure, read-timing beats counting.
-   - For an episode up to ~10 minutes total, expect **fewer, longer** scenes than ultra-short cuts—often **about 5–10 narration scenes** plus an optional closing scene (not a fixed count).
+   - Do not copy the template's root-level `scene_transition` block.
+   - Do not add `gap_after_sec` to generated scenes. Scene pacing should be handled by the narration text and renderer defaults.
+   - Do not copy fields from the template's existing sample scenes. Normal generated `scenes[]` objects should only contain the new narration `text` (and optional `tts_text` when TTS pronunciation must differ from on-screen subtitles).
+   - **Per scene:** each mirror's narration must stay **within 20 seconds** when read aloud—this is the hard limit. Split beats across more scenes rather than stuffing long paragraphs into one mirror.
+   - Character count is only a helper for the 20-second cap (pace varies). At a natural Chinese pace (~280–320 characters/minute), aim for roughly **80–110 Chinese characters** per `scenes[].text`; if unsure, read-timing beats counting.
+   - **Scene count scales with total duration:** longer episodes use **more mirrors**, not longer individual mirrors. Example bands at natural pace: ~5 minutes ≈ **15–18** narration mirrors; ~8 minutes ≈ **24–28**; cap ~10 minutes total and split until every mirror is ≤20s.
+   - Do **not** merge multiple beats into one mirror just to reduce scene count when that would exceed 20s.
+   - **Mandatory `bridge_after`:** only the **first scene** (index 0) and **final scene** must include the standard `bridge_after` block defined in [Bridge Rules](#bridge-rules). Middle scenes do **not** get `bridge_after`.
 
 ## Scene Writing Rules
 
 - First scene must carry the hook and the full-story gist. The first 5 seconds should summarize the whole episode's core story in a high-attention way, not just mention the topic.
 - First scene should quickly answer: "这期到底讲什么？冲突在哪里？看完能得到什么判断？"
 - Put the strongest contradiction, consequence, or conclusion in the first 1-2 sentences, then use the rest of the first scene to preview the main arc.
-- Each scene advances **one main beat** (background, positive evidence, criticism, market reaction, stakeholder angle, hidden variable, future risk, or final judgment). Tightly related sub-points may live in the **same** scene when merging avoids choppy ~30s pacing.
+- Each scene advances **one main beat** (background, positive evidence, criticism, market reaction, stakeholder angle, hidden variable, future risk, or final judgment). If a beat would exceed 20s, split it into adjacent mirrors at a natural pause.
 - The final scene must sound like the video is approaching its ending. Do not end abruptly after the last argument.
 - After the main conclusion, add a natural closing line thanking viewers and prompting follow, repost/share, comments, and "下期再见".
 - Do not make narration sound like reading a source ledger. Avoid phrases such as "据某某媒体报道", "某媒体提到", "外媒报道称", "CNBC提到", "BBC报道里也提到" unless attribution is legally or contextually necessary. Prefer direct oral phrasing: "现在能确认的是...", "更关键的是...", "市场真正关心的是...".
@@ -81,30 +83,18 @@ Operational requirement:
 
 ## Bridge Rules
 
-Add this `bridge_after` block to both the first scene and the final scene:
+Add this `bridge_after` block to the **first scene** and the **final scene** only (middle scenes omit it):
 
 ```json5
 "bridge_after": {
   "video": "brand/poster_video.mp4",
   "mix_video_gain_db": 1,
   "fit_mode": "contain",
-  "motion": "none",
-  "pause_before_sec": 0.2
+  "motion": "none"
 }
 ```
 
-Keep `pause_before_sec` at `0.2` unless the user explicitly asks to change it.
-
-## Pause Rules
-
-Generate `gap_after_sec` for each scene according to natural conversational rhythm:
-
-- `0.08-0.12`: tight continuation, same argument continues, or the next scene answers the previous question.
-- `0.14-0.18`: normal spoken transition between related points.
-- `0.20-0.28`: clear turn, contrast, "but/however", or moving from fact to interpretation.
-- `0.30-0.45`: major section break, conclusion setup, emotional landing, or final closing pause.
-
-Avoid using one fixed value for every scene. The pause should match the local context and how a person would naturally breathe between paragraphs.
+Do not add `pause_before_sec` inside `bridge_after`.
 
 ## Source Balance
 
@@ -141,23 +131,20 @@ Normal scenes:
 
 ```json5
 {
-  "text": "口语化口播内容，单个分镜控制在2分钟内。",
-  "gap_after_sec": 0.16
+  "text": "口语化口播内容，单镜控制在 20 秒以内。"
 }
 ```
 
-First and final scenes:
+First and final scenes only:
 
 ```json5
 {
-  "text": "口语化口播内容，单个分镜控制在2分钟内。",
-  "gap_after_sec": 0.28,
+  "text": "口语化口播内容，单镜控制在 20 秒以内。",
   "bridge_after": {
     "video": "brand/poster_video.mp4",
     "mix_video_gain_db": 1,
     "fit_mode": "contain",
-    "motion": "none",
-    "pause_before_sec": 0.2
+    "motion": "none"
   }
 }
 ```
@@ -171,12 +158,13 @@ Before finalizing:
 - Verify positive and negative reporting are both represented.
 - Verify the opening 5 seconds has a clear hook.
 - Verify the whole script stays **within ~10 minutes** when read aloud (and meets any shorter target the user gave).
-- Verify no single scene exceeds the **2-minute** limit when read aloud.
+- Verify **no single scene exceeds 20 seconds** when read aloud; split long mirrors instead of stretching one scene.
+- Verify scene count scales with episode length (more total narration → more mirrors, not longer mirrors).
 - Verify no hotword or hook fields were copied from the standard template unless explicitly requested.
 - Verify the generated JSON5 does not include the root-level `scene_transition` block unless explicitly requested.
 - Verify generated normal scenes do not copy template sample-scene fields such as `scene_title`, `assets`, `hooks`, `hotwords`, or `render_continue` unless explicitly requested.
-- Verify the first scene and final scene include the required `bridge_after` block with `pause_before_sec: 0.2`.
+- Verify the **first scene** and **final scene** include the required `bridge_after` block without `pause_before_sec`; verify middle scenes do **not** include `bridge_after`.
 - Verify the final scene includes a non-abrupt ending, thanks viewers, asks for follow/share/comment, and says "下期再见".
-- Verify `gap_after_sec` values vary with conversational context instead of using one fixed pause everywhere.
+- Verify generated scenes do not include `gap_after_sec`.
 - Verify the oral script file and JSON5 file were created under `scene/`.
 - Verify the output follows `scene/pipeline_scene_template.json5` conventions.

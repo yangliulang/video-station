@@ -10,8 +10,7 @@
   - 分镜主素材：推荐 `scenes[].assets.image` / `assets.video`（或 `assets.primary`）；仍兼容顶层 `image`/`video`/`media`（解析时以 assets 优先）
   - `disclaimer`：根级全局免责声明（FFmpeg drawtext，默认全程、左上小字）；在 ass 烧录字幕之后叠加，见模板示例
   - `global_brand`：根级全片频道角标（默认左下叠字）；`text` 或 `image`/`path`（含圆形视频角标、边缘羽化）在成片最后一遍叠加
-  - `scene_transition.inter_scene_gap_seconds`（旧名 `animation.scene_gap_seconds`）：非尾场景在配音结束后追加静音，形成分镜间停顿（默认约 0.48s，0 关闭）
-  - `scene_transition.crossfade_seconds`（旧名 `animation.fade_seconds`）：每镜片尾淡出；**仅第二镜及以后**加片头淡入，与上一镜衔接。**首镜**不切片头淡入，成片从第一帧直接进入（不必为修首帧把本值改为 0，否则会连镜尾淡出也关掉）
+  - 分镜间默认**硬切**（无镜尾淡出/片头淡入、无全局镜间静音）；单镜仍可用 `scenes[].gap_after_sec` 或 `bridge_after.pause_before_sec` 控制本镜后停顿
   - `subtitles.min_display_units`：合并过短的字幕行，减少「一个字一行」（默认约 10）
   - `subtitles.max_chars`：单行字幕显示宽度预算（不传则按画布与字号自动推算）
   - `subtitles.bridge_font_name` / `bridge_font_size` / `bridge_margin_v` / `bridge_italic` / `bridge_underline`：`bridge_after` 过渡段烧录字幕的 ASS 样式（与主字幕 Main 区分；默认 PingFang SC、略小字号、底边距略抬、默认非斜体、默认无下划线）
@@ -23,9 +22,9 @@
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
   - `scenes[].bridge_after`：写在**哪一镜**就在**该镜片尾**（口播与主画面段结束后）接一段过渡视频，再进入下一镜；**最后一镜**也可写，过渡接在全片末尾。`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段；最后一镜时即为全片末尾黑场）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
   - `scenes[].scene_title`：可选，在画面上叠加分镜标题或短时金句（drawtext + enable 时间窗）。对象内可写 `sfx`（或 `sfx_path`/`audio`）及 `sfx_gain_db`、`sfx_max_duration_sec`，在标题出现时刻（默认 `start`，可用 `sfx_start_sec` 覆盖）叠短音效。另可设 `speak_before_body`（或 `narrate_title_first`）为 true：先按同一 TTS 合成朗读 `text`，再 `pause_after_title_sec`（默认约 1.5s， clamp 0.5～3）静音，可选 `pause_before_body_extra_sec` 追加静音，最后合成 `scenes[].text` 正文口播；打字机可调 `typewriter_anim_fraction` 等。字幕与热词时间轴相对正文段平移。`hold_assets_until_body`（默认 true）：该段时长内仅铺全局 `background` 底色/底图，不展示本分镜 `assets` 主轨与 broll，正文开始后再按原逻辑展示素材，见 docs/SHORT_VIDEO_STYLE_RESEARCH.md 第三节。（旧键 `overlay_text` 仍兼容读取，新稿请只用 `scene_title`。）
-  - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade，时长受 `scene_transition.crossfade_seconds` 约束）
+  - `scenes[].assets.broll[].transition`：相邻素材衔接，`cut`（默认）或 `fade`（xfade；全局硬切时 fade 等效于 cut）
   - `scenes[].assets.mute_video`：默认 true；主轨与 broll 中的**视频**素材是否静音（false 时抽取素材音轨与口播时间线 amix）。`assets.broll[]` 单项可写 `mute_video` 覆盖。多段素材且衔接为 fade 时暂不支持混入素材音轨
-  - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切（仍受根级 `scene_transition.crossfade_seconds` 与镜尾淡出等影响）
+  - `scenes[].assets.motion`：主轨画面动效，`pan`（默认）为随时间平移裁切；`static` / `none` / `still` 为**无动画**、全程居中裁切
   - `background.media_playback_speed`（可选，默认 **1**，常量 ``DEFAULT_MEDIA_PLAYBACK_SPEED``；同义 `playback_speed`）：根级 `background.media` 为**视频**时调节底片相对倍速（`>1` 加快、`<1` 放慢）；`0`/非正数与热词同义键一致，按默认值 **1**；静图/纯色底忽略。钩子叠层视频写 ``hooks.<id>.media_playback_speed`` 时，未写 ``duration_sec`` 的叠层时间窗按 **源时长÷倍速** 钉在时间轴上（倍速播完即关，不循环到原片长）
   - `default_assets`：分镜**未**提供主素材（无 `assets.image` / `assets.video` 等）时，与 `scenes[].assets` 合并，分镜字段覆盖根级；至少须含 `image` 或 `video`（或同义 **`path`**）之一，供全片缺素材分镜共用
   - `scene_title_defaults`（根级；旧名 `overlay_text_defaults` 仍可读）：全片分镜叠字默认（与 `scenes[].scene_title` 同字段，**不含**每镜必异的 `text`）；并入各镜 `scene_title`，**分镜覆盖根级**。未写分镜 `scene_title` 时不注入。（仅存旧键 `overlay_text` 的分镜仍会对该键合并。）
@@ -1140,6 +1139,29 @@ def derive_subtitle_max_chars(width: int, font_size: int, side_margin: int) -> i
     return max(12, min(40, raw))
 
 
+def _finalize_subtitle_timeline(entries: list[dict]) -> list[dict]:
+    """消除相邻字幕条目的时间重叠。
+
+    libass 在 ``{\\an2}`` 底中居中对齐时若两条 Dialogue 同时有效，会把两行叠在一起，
+    新行首字与同行后续字的垂直位置不一致（分镜切换处最常见，约十余毫秒）。
+    """
+    out: list[dict] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        st = float(entry.get("start", 0.0))
+        en = float(entry.get("end", st))
+        if en <= st + 1e-6:
+            continue
+        e = dict(entry)
+        e["start"] = st
+        e["end"] = en
+        if out and st < float(out[-1]["end"]) - 1e-6:
+            out[-1]["end"] = st
+        out.append(e)
+    return out
+
+
 def build_subtitle_entries(
     scene_entries: list[dict],
     max_chars: int = 26,
@@ -1161,12 +1183,18 @@ def build_subtitle_entries(
         if isinstance(local, list) and len(local) > 0:
             scene_start = float(scene["start"])
             speech_end = float(scene.get("speech_end", scene["end"]))
+            scene_timeline_end = float(scene.get("end", speech_end))
             ass_style = str(scene.get("ass_style", "main")).strip() or "main"
             for entry in local:
+                st = scene_start + float(entry["start"])
+                en = scene_start + float(entry["end"])
+                en = min(en, speech_end, scene_timeline_end)
+                if en <= st + 1e-6:
+                    continue
                 out.append(
                     {
-                        "start": scene_start + float(entry["start"]),
-                        "end": scene_start + float(entry["end"]),
+                        "start": st,
+                        "end": en,
                         "text": str(entry.get("text", "")),
                         "ass_style": ass_style,
                         **sub_hw_meta,
@@ -1184,6 +1212,7 @@ def build_subtitle_entries(
         total_units = sum(max(1.0, subtitle_timing_units(chunk["spoken"])) for chunk in chunks)
         cursor = scene["start"]
         speech_end = float(scene.get("speech_end", scene["end"]))
+        scene_timeline_end = float(scene.get("end", speech_end))
         scene_duration = speech_end - scene["start"]
         if scene_duration <= 0:
             continue
@@ -1191,9 +1220,12 @@ def build_subtitle_entries(
         for idx, chunk in enumerate(chunks):
             units = max(1.0, subtitle_timing_units(chunk["spoken"]))
             if idx == len(chunks) - 1:
-                end = speech_end
+                end = min(speech_end, scene_timeline_end)
             else:
                 end = cursor + scene_duration * (units / total_units)
+            end = min(end, scene_timeline_end)
+            if end <= cursor + 1e-6:
+                continue
             out.append(
                 {
                     "start": cursor,
@@ -1204,7 +1236,7 @@ def build_subtitle_entries(
                 }
             )
             cursor = end
-    return out
+    return _finalize_subtitle_timeline(out)
 
 
 def build_scene_subtitle_entries_local(
@@ -5248,7 +5280,7 @@ def write_ass(
         ]
     )
     for entry in entries:
-        plain = str(entry.get("text", "")).strip()
+        plain = re.sub(r" +", " ", str(entry.get("text", "")).strip())
         ix = entry.get("_hw_scene_idx")
         hw_dur = float(entry.get("_hotword_resolve_duration_sec") or 0.0)
         sg = float(entry.get("_scene_global_start") or 0.0)
@@ -12349,10 +12381,16 @@ def _append_background_visual_input(
         cmd.extend(["-loop", "1", "-i", str(media_path)])
     else:
         vlen = ffprobe_duration(media_path)
-        if vlen + 0.05 < scene_duration:
+        # ``source_start_sec`` 为**全片累计**位置（见 apply_background_source_offset_to_plan），
+        # 可能远超底视频自身时长。先按底视频长度取模回绕，避免 ``-ss`` 越过文件末尾导致
+        # 解码 0 帧、产出空容器（nb_streams=0）。回绕后再判定是否需要循环铺满本段时长。
+        eff_start = max(0.0, float(source_start_sec))
+        if vlen > 1e-6:
+            eff_start = math.fmod(eff_start, vlen)
+        if vlen + 0.05 < eff_start + scene_duration:
             cmd.extend(["-stream_loop", "-1"])
-        if source_start_sec > 1e-6:
-            cmd.extend(["-ss", f"{max(0.0, float(source_start_sec)):.4f}"])
+        if eff_start > 1e-6:
+            cmd.extend(["-ss", f"{eff_start:.4f}"])
         cmd.extend(["-i", str(media_path)])
     parts: list[str] = []
     if background_is_video:
@@ -13302,25 +13340,6 @@ def mix_scene_timeline_with_ambient_m4a(
     )
 
 
-def resolve_scene_transition_timing(cfg: dict) -> tuple[float, float]:
-    """根级「分镜过渡」：crossfade 时长与镜间静音。
-
-    新键 `scene_transition` 优先；子键 `crossfade_seconds`、`inter_scene_gap_seconds`。
-    兼容旧键 `animation` 及 `fade_seconds`、`scene_gap_seconds`。
-
-    ``crossfade_seconds`` 用于每镜画面片尾淡出；**仅第二镜及以后**在片头加等量淡入，与上一镜衔接。
-    **首镜**不切片头淡入，避免成片第一帧从黑场起算。
-    """
-    raw = cfg.get("scene_transition")
-    if not isinstance(raw, dict) or not raw:
-        raw = cfg.get("animation", {})
-    if not isinstance(raw, dict):
-        raw = {}
-    fade = float(raw.get("crossfade_seconds", raw.get("fade_seconds", 0.45)))
-    gap = float(raw.get("inter_scene_gap_seconds", raw.get("scene_gap_seconds", 0.48)))
-    return fade, max(0.0, gap)
-
-
 def main() -> None:
     _init_spin = SpinnerThread(
         "成片流水线初始化（配置、缓存与逐镜准备）…",
@@ -13369,7 +13388,7 @@ def main() -> None:
                 derive_subtitle_max_chars(w, subtitle_font_size, subtitle_side_margin),
             )
         )
-        fade_seconds, scene_gap_seconds = resolve_scene_transition_timing(cfg)
+        fade_seconds, scene_gap_seconds = 0.0, 0.0
         subtitle_min_display = float(subtitle_cfg.get("min_display_units", 10.0))
         if subtitle_min_display < 0:
             subtitle_min_display = 0.0
@@ -13649,10 +13668,6 @@ def main() -> None:
                 "spoken_text": spoken_text,
                 "subtitle_for_scene": subtitle_for_scene,
                 "audio_key": str(audio_key) if audio_key else "",
-                "scene_transition": {
-                    "crossfade_seconds": fade_seconds,
-                    "inter_scene_gap_seconds": scene_gap_seconds,
-                },
                 "gap_after": gap_after,
                 "audio_fx": cfg.get("audio_fx"),
                 "audio_fx_parsed": _afp_blob,

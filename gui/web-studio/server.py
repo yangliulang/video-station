@@ -5350,6 +5350,8 @@ def _wavespeed_longcat_submit_and_wait_video_url(
     slow_poll_interval: float = 300.0,
     status_notify_interval: float = 30.0,
     on_status: "Callable[[str, float], None] | None" = None,  # noqa: UP007
+    on_submitted: "Callable[[str], None] | None" = None,  # noqa: UP007
+    existing_prediction_id: str | None = None,
 ) -> str:
     """提交 LongCat 任务并等待成片 URL。
 
@@ -5359,15 +5361,26 @@ def _wavespeed_longcat_submit_and_wait_video_url(
 
     on_status(pid, elapsed_sec) 每隔 status_notify_interval 秒（默认 30 秒）被调用一次，
     供调用方更新 UI 进度；慢速阶段每次探测前也会触发（保证 5 分钟一次可见更新）。
+
+    existing_prediction_id 非空时直接复用该远端任务（跳过提交，不重复扣费）；提交（或复用）
+    后通过 on_submitted(pid) 回调通知调用方落盘任务 id，便于断点续跑。
     """
-    pid_s = _wavespeed_longcat_submit_prediction(
-        api_key=api_key,
-        audio_url=audio_url,
-        image_url=image_url,
-        prompt=prompt,
-        resolution=resolution,
-        seed_int=seed_int,
-    )
+    if existing_prediction_id:
+        pid_s = str(existing_prediction_id)
+    else:
+        pid_s = _wavespeed_longcat_submit_prediction(
+            api_key=api_key,
+            audio_url=audio_url,
+            image_url=image_url,
+            prompt=prompt,
+            resolution=resolution,
+            seed_int=seed_int,
+        )
+    if on_submitted is not None:
+        try:
+            on_submitted(pid_s)
+        except Exception:
+            pass
     t_start = time.monotonic()
     in_slow_phase = False
     last_status_notify = -1.0  # 首次立即触发
@@ -5512,6 +5525,104 @@ def _longcat_batch_write_manifest(
         pass
 
 
+_LONGCAT_PRED_LOCK = threading.Lock()
+
+
+def _longcat_pred_store_path(out_dir: Path) -> Path:
+    """记录每个分镜已提交到 WaveSpeed 的远端任务 id，用于断点续跑、避免重复扣费。"""
+    return out_dir / "predictions.json"
+
+
+def _longcat_seg_signature(
+    *,
+    audio_path: Path,
+    image_url: str,
+    resolution: str,
+    seed_int: int,
+    prompt: str,
+) -> str:
+    """提交参数指纹：音频内容（大小+mtime）与图/分辨率/种子/提示词任一变化即视为新任务，
+    避免改了口播/参考图后仍复用旧的远端成片。"""
+    try:
+        st = audio_path.stat()
+        audio_sig = f"{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        audio_sig = "na"
+    raw = "|".join(
+        [audio_sig, str(image_url), str(resolution), str(seed_int), str(prompt or "")]
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _longcat_pred_load(out_dir: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(_longcat_pred_store_path(out_dir).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _longcat_pred_record(
+    out_dir: Path,
+    sid: str,
+    *,
+    prediction_id: str,
+    signature: str,
+    status: str = "submitted",
+) -> None:
+    with _LONGCAT_PRED_LOCK:
+        data = _longcat_pred_load(out_dir)
+        rec = data.get(sid) if isinstance(data.get(sid), dict) else {}
+        rec.update(
+            {
+                "prediction_id": str(prediction_id),
+                "signature": str(signature),
+                "status": str(status),
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+            }
+        )
+        data[sid] = rec
+        try:
+            _longcat_pred_store_path(out_dir).write_text(
+                json.dumps(data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+
+def _longcat_pred_set_status(out_dir: Path, sid: str, status: str) -> None:
+    with _LONGCAT_PRED_LOCK:
+        data = _longcat_pred_load(out_dir)
+        rec = data.get(sid)
+        if not isinstance(rec, dict):
+            return
+        rec["status"] = str(status)
+        rec["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        try:
+            _longcat_pred_store_path(out_dir).write_text(
+                json.dumps(data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+
+def _longcat_pred_reusable_id(out_dir: Path, sid: str, signature: str) -> str | None:
+    """若该分镜已成功提交过且提交参数未变（且远端未标记失败），返回可复用的远端任务 id。"""
+    rec = _longcat_pred_load(out_dir).get(sid)
+    if not isinstance(rec, dict):
+        return None
+    if str(rec.get("signature")) != str(signature):
+        return None
+    if str(rec.get("status")) == "failed":
+        return None
+    pid = str(rec.get("prediction_id") or "").strip()
+    return pid or None
+
+
 def _longcat_batch_thread_async_submit(
     *,
     jid: str,
@@ -5526,7 +5637,11 @@ def _longcat_batch_thread_async_submit(
     to_render: list[dict[str, Any]],
     resume_done: int,
 ) -> None:
-    """批量异步提交：先创建所有 WaveSpeed 远端任务，再轮询下载已完成片段。"""
+    """批量异步提交：先创建所有 WaveSpeed 远端任务，再轮询下载已完成片段。
+
+    已提交的远端任务 id 会即时落盘到 ``predictions.json``，下次「异步批量提交」时优先复用
+    （不重新上传音频、不重复提交），避免远端余额不足或中途失败后再次全部提交造成重复扣费。
+    """
     total = len(to_render)
     done = resume_done
     records: list[dict[str, Any] | None] = [None] * len(plan["segments"])
@@ -5566,6 +5681,31 @@ def _longcat_batch_thread_async_submit(
             )
             return
 
+        signature = _longcat_seg_signature(
+            audio_path=apath,
+            image_url=image_url,
+            resolution=body.resolution,
+            seed_int=seed_int,
+            prompt=body.prompt or "",
+        )
+        reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
+        if reuse_pid:
+            pending.append(
+                {
+                    "idx": idx,
+                    "seg": seg,
+                    "sid": sid,
+                    "out_mp4": out_mp4,
+                    "prediction_id": reuse_pid,
+                    "signature": signature,
+                }
+            )
+            batch_job_update(
+                jid,
+                current=f"复用已提交远端任务 · {sid} · {reuse_pid[:12]}",
+            )
+            continue
+
         try:
             batch_job_update(
                 jid,
@@ -5587,6 +5727,8 @@ def _longcat_batch_thread_async_submit(
             batch_job_update(jid, status="failed", error=str(e))
             return
 
+        # 提交成功立即落盘：即便后续分镜因余额不足等原因失败，已提交的任务也不会再次提交
+        _longcat_pred_record(out_dir, sid, prediction_id=pid, signature=signature)
         submitted += 1
         pending.append(
             {
@@ -5595,6 +5737,7 @@ def _longcat_batch_thread_async_submit(
                 "sid": sid,
                 "out_mp4": out_mp4,
                 "prediction_id": pid,
+                "signature": signature,
             }
         )
         batch_job_update(
@@ -5633,6 +5776,7 @@ def _longcat_batch_thread_async_submit(
                 except Exception as e:
                     batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
                     return
+                _longcat_pred_set_status(out_dir, sid, "done")
                 done += 1
                 batch_job_update(
                     jid,
@@ -5650,6 +5794,8 @@ def _longcat_batch_thread_async_submit(
                     err_s = str(err)
                 else:
                     err_s = ""
+                # 远端确认失败：清除该任务记录，下次提交时重新创建（而非永久跳过）
+                _longcat_pred_set_status(out_dir, sid, "failed")
                 batch_job_update(
                     jid,
                     status="failed",
@@ -5816,7 +5962,6 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     ),
                 )
                 return
-            audio_bytes = apath.read_bytes()
 
             def _fmt_elapsed(sec: float) -> str:
                 sec = max(0.0, sec)
@@ -5834,8 +5979,32 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     ),
                 )
 
+            signature = _longcat_seg_signature(
+                audio_path=apath,
+                image_url=img,
+                resolution=body.resolution,
+                seed_int=seed_int,
+                prompt=body.prompt or "",
+            )
+            reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
+
+            def _on_submitted(pid_str: str) -> None:
+                _longcat_pred_record(
+                    out_dir, sid, prediction_id=pid_str, signature=signature
+                )
+
             try:
-                audio_url = _wavespeed_upload_media_binary(api_key, audio_bytes, apath.name)
+                # 复用已提交的远端任务时跳过音频上传，避免重复扣费
+                if reuse_pid:
+                    batch_job_update(
+                        jid,
+                        current=f"复用已提交远端任务 · {sid} · {reuse_pid[:12]}",
+                    )
+                    audio_url = ""
+                else:
+                    audio_url = _wavespeed_upload_media_binary(
+                        api_key, apath.read_bytes(), apath.name
+                    )
                 vid_url = _wavespeed_longcat_submit_and_wait_video_url(
                     api_key=api_key,
                     audio_url=audio_url,
@@ -5844,8 +6013,12 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     resolution=body.resolution,
                     seed_int=seed_int,
                     on_status=_on_render_status,
+                    on_submitted=_on_submitted,
+                    existing_prediction_id=reuse_pid,
                 )
             except HTTPException as e:
+                # 远端确认失败：清除记录，下次重新提交
+                _longcat_pred_set_status(out_dir, sid, "failed")
                 batch_job_update(jid, status="failed", error=str(e.detail))
                 return
             try:
@@ -5856,6 +6029,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
             except Exception as e:
                 batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
                 return
+            _longcat_pred_set_status(out_dir, sid, "done")
             done += 1
             batch_job_update(jid, segments_done=done)
             manifest_items.append(

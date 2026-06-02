@@ -1462,6 +1462,56 @@ const WS_INF_PARAM_PRESETS = Object.freeze({
       "high-quality YouTube educator style, cinematic but realistic",
     seed: 123,
   },
+  study_talkhead_clasped_v2: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a calm professional talking-head broadcast; " +
+      "lips relaxed and softly closed over the teeth while articulating words, " +
+      "teeth and gums never exposed, no visible teeth at any moment, clean natural mouth with smooth lip motion; " +
+      "natural conversational lip sync and accurate pronunciation; " +
+      "attentive eyes with natural occasional blinking, steady gaze into the lens, " +
+      "eyes stay sharp, well-defined and identity-consistent for the entire clip, " +
+      "no eye distortion, melting or drift over time, stable temporal consistency throughout; " +
+      "lively yet professional facial micro-expressions, subtle smiles and engaged eyebrow movement, " +
+      "expressive forehead and cheek micro-movements, gentle facial tone variation that follows the speech, " +
+      "relaxed but animated and engaged expression; " +
+      "photorealistic skin texture; " +
+      "hands resting clasped on a light wood desk, occasionally unclasping to make brisk, decisive hand gestures " +
+      "that emphasize key points, crisp and snappy movement tightly synchronized to the speech rhythm and beats, " +
+      "then smoothly returning to rest, no sluggish or slow-motion gestures; " +
+      "organic slight head and upper-body movement synchronized to speech rhythm; " +
+      "medium shot waist-up, centered framing; " +
+      "sophisticated home study background with dark bookshelves and warm wood tones; " +
+      "soft even studio key light on face, shallow depth of field; " +
+      "high-quality YouTube educator style, cinematic but realistic",
+    seed: 123,
+  },
+  study_talkhead_clasped_v3: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a calm professional talking-head broadcast; " +
+      "mouth stays mostly closed-lipped, articulating with soft small lip movements, lips meet gently, " +
+      "mouth never opens wide, interior of the mouth not shown, absolutely no teeth and no gums rendered at any frame, " +
+      "clean smooth lips, no dental detail, no shiny or fake-looking teeth; " +
+      "natural conversational lip sync and accurate pronunciation; " +
+      "attentive eyes with natural occasional blinking, steady gaze into the lens, " +
+      "eyes stay sharp, well-defined and identity-consistent for the entire clip, " +
+      "no eye distortion, melting or drift over time, stable temporal consistency throughout; " +
+      "lively yet professional facial micro-expressions, subtle smiles and engaged eyebrow movement, " +
+      "expressive forehead and cheek micro-movements, gentle facial tone variation that follows the speech, " +
+      "relaxed but animated and engaged expression; " +
+      "photorealistic skin texture; " +
+      "hands resting clasped on a light wood desk, frequently unclasping to make fast, energetic, snappy hand gestures " +
+      "that punctuate key words, quick agile and nimble movement with immediate response and no lag, " +
+      "gestures hit precisely on the speech beats and accents, sharp start-and-stop motion, then quickly returning to rest, " +
+      "never slow, sluggish, floaty or delayed; " +
+      "organic slight head and upper-body movement synchronized to speech rhythm; " +
+      "medium shot waist-up, centered framing; " +
+      "sophisticated home study background with dark bookshelves and warm wood tones; " +
+      "soft even studio key light on face, shallow depth of field; " +
+      "high-quality YouTube educator style, cinematic but realistic",
+    seed: 123,
+  },
 });
 
 function wsInfApplyParamPreset(presetId) {
@@ -9299,6 +9349,10 @@ let hookMgrMediaDurationPlaceholderTimer = 0;
 let hookMgrMediaDurationProbeGen = 0;
 let hookMgrMediaSourceDurationSec = null;
 let hookMgrMediaSourceDurationPath = "";
+let hookInsertMediaDurationPlaceholderTimer = 0;
+let hookInsertMediaDurationProbeGen = 0;
+let hookInsertMediaSourceDurationSec = null;
+let hookInsertMediaSourceDurationPath = "";
 
 /** 与管线 ``_resolve_hook_media_playback_speed`` 一致：空或无效为 1，钳制 0.05–20。 */
 function parseHookMediaPlaybackSpeedInput(el) {
@@ -9314,6 +9368,10 @@ function parseHookMediaPlaybackSpeedInput(el) {
 
 function readHookMgrMediaPlaybackSpeedFromUi() {
   return parseHookMediaPlaybackSpeedInput($("hookMgr_media_playback_speed"));
+}
+
+function readHookInsertMediaPlaybackSpeedFromUi() {
+  return parseHookMediaPlaybackSpeedInput($("hookInsert_media_playback_speed"));
 }
 
 /** 未写 duration_sec 时叠层时间窗：源时长 ÷ media_playback_speed（见 pipeline_07）。 */
@@ -9365,6 +9423,16 @@ function applyHookMgrMediaDurationPlaceholderFromSource(sourceSec) {
   const inp = $("hookMgrMediaDurationSec");
   if (!inp) return;
   const speed = readHookMgrMediaPlaybackSpeedFromUi();
+  inp.placeholder = formatHookMediaVideoDurationPlaceholder(sourceSec, {
+    sourceSec,
+    playbackSpeed: speed,
+  });
+}
+
+function applyHookInsertMediaDurationPlaceholderFromSource(sourceSec) {
+  const inp = $("hookInsertMediaDurationSec");
+  if (!inp) return;
+  const speed = readHookInsertMediaPlaybackSpeedFromUi();
   inp.placeholder = formatHookMediaVideoDurationPlaceholder(sourceSec, {
     sourceSec,
     playbackSpeed: speed,
@@ -9434,6 +9502,72 @@ function scheduleRefreshHookMgrMediaDurationPlaceholder() {
   }, 280);
 }
 
+function clearHookInsertMediaSourceDurationCache() {
+  hookInsertMediaSourceDurationPath = "";
+  hookInsertMediaSourceDurationSec = null;
+  hookInsertMediaDurationProbeGen += 1;
+}
+
+async function refreshHookInsertMediaDurationPlaceholder() {
+  const inp = $("hookInsertMediaDurationSec");
+  if (!inp) return;
+  if (getHookInsertKind() !== "media") {
+    clearHookInsertMediaSourceDurationCache();
+    inp.placeholder = HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT;
+    return;
+  }
+  const pathRaw =
+    ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
+  const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
+  if (!full || !isVideoPath(full)) {
+    clearHookInsertMediaSourceDurationCache();
+    inp.placeholder = HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT;
+    return;
+  }
+  const speed = readHookInsertMediaPlaybackSpeedFromUi();
+  if (
+    full === hookInsertMediaSourceDurationPath &&
+    hookInsertMediaSourceDurationSec != null &&
+    Number.isFinite(hookInsertMediaSourceDurationSec)
+  ) {
+    applyHookInsertMediaDurationPlaceholderFromSource(
+      hookInsertMediaSourceDurationSec
+    );
+    return;
+  }
+  const gen = ++hookInsertMediaDurationProbeGen;
+  inp.placeholder = "读取视频时长…";
+  try {
+    const j = await api(
+      "/api/workspace/media/duration?path=" + encodeURIComponent(full)
+    );
+    if (gen !== hookInsertMediaDurationProbeGen) return;
+    const src =
+      j && typeof j.duration_sec === "number" && j.duration_sec > 0
+        ? j.duration_sec
+        : null;
+    if (src != null) {
+      hookInsertMediaSourceDurationPath = full;
+      hookInsertMediaSourceDurationSec = src;
+    } else {
+      clearHookInsertMediaSourceDurationCache();
+      hookInsertMediaSourceDurationPath = full;
+    }
+    applyHookInsertMediaDurationPlaceholderFromSource(src);
+  } catch (_) {
+    if (gen !== hookInsertMediaDurationProbeGen) return;
+    clearHookInsertMediaSourceDurationCache();
+    inp.placeholder = "视频（未写则取全长）";
+  }
+}
+
+function scheduleRefreshHookInsertMediaDurationPlaceholder() {
+  clearTimeout(hookInsertMediaDurationPlaceholderTimer);
+  hookInsertMediaDurationPlaceholderTimer = setTimeout(() => {
+    void refreshHookInsertMediaDurationPlaceholder();
+  }, 280);
+}
+
 function refreshHookMgrMediaOverlayDurationVisibility() {
   const row = $("hookMgrRowMediaOverlayDuration");
   if (!row) return;
@@ -9460,6 +9594,7 @@ function refreshHookInsertMediaOverlayDurationVisibility() {
   if (getHookInsertKind() !== "media") {
     row.hidden = true;
     row.setAttribute("aria-hidden", "true");
+    scheduleRefreshHookInsertMediaDurationPlaceholder();
     return;
   }
   const pathRaw =
@@ -9471,6 +9606,7 @@ function refreshHookInsertMediaOverlayDurationVisibility() {
   );
   row.hidden = !show;
   row.setAttribute("aria-hidden", show ? "false" : "true");
+  scheduleRefreshHookInsertMediaDurationPlaceholder();
 }
 
 function refreshHotwordMediaPlaybackSpeedVisibility() {
@@ -11259,6 +11395,15 @@ function wireHookPlaybackSpeedUi() {
     };
     pbsMgr.addEventListener("input", onSpeed);
     pbsMgr.addEventListener("change", onSpeed);
+  }
+  const pbsIns = $("hookInsert_media_playback_speed");
+  if (pbsIns) {
+    const onSpeedIns = () => {
+      clearInsVal();
+      scheduleRefreshHookInsertMediaDurationPlaceholder();
+    };
+    pbsIns.addEventListener("input", onSpeedIns);
+    pbsIns.addEventListener("change", onSpeedIns);
   }
 }
 

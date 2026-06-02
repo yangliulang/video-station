@@ -90,7 +90,9 @@
   },
   "background": {
     "enabled": true,
-    "color": "#5c6638"
+    "color": "#5c6638",
+    "media": "material/longcat_batch/2026-06-01_nvidia_rtx_spark_pc_revolution/longcat_stitched.mp4",
+    "media_playback_speed": 1
   },
   "hotwords_defaults": {
     "ink_color": "#FFE066",
@@ -162,7 +164,28 @@
       "render_continue": true
     },
     {
-      "text": "怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。"
+      "text": "<hook id=\"hook_1\"></hook>怎么样？刚才的开场视频是不是还可以？我们接着聊，十分钟带你全面了解石油霸权。我们最近把从脚本到成片的一整条自动化流程跑通了，最大感受是节奏终于能跟稿子走,下面给大家演示下节目的开场。",
+      "hooks": {
+        "hook_1": {
+          "media_fill_canvas": true,
+          "video": "material/navdie/1-发布会2.mov",
+          "is_clear_before_hotwords": true,
+          "is_clear_before_hooks": true,
+          "duration_sec": 5,
+          "hook_enter": "pop_in",
+          "hook_exit": "paste",
+          "hook_anim_duration_sec": 0.5,
+          "sfx_enter": "audio/alert/mixkit-happy-bell-alert-601.wav",
+          "sfx_exit": "audio/click/mixkit-mechanical-typewriter-hit-1365.wav",
+          "sfx_enter_gain_db": 1,
+          "sfx_exit_gain_db": 1,
+          "narration_pip": {
+            "position": "left",
+            "inner_scale": 1.5,
+            "inner_offset_y": -100
+          }
+        }
+      }
     }
   ],
   "hooks_defaults": {
@@ -179,8 +202,7 @@
     "sfx_exit_gain_db": 1,
     "narration_pip": {
       "size_ratio": 0.1,
-      "position": "top_right",
-      "margin_px": 50,
+      "position": "right",
       "inner_scale": 3,
       "inner_offset_y": -10
     }

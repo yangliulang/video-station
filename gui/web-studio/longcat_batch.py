@@ -314,15 +314,8 @@ def compute_bridge_encoded_duration_sec(
 
 
 def scene_gap_seconds_from_cfg(cfg: dict[str, Any]) -> float:
-    st = cfg.get("scene_transition")
-    if not isinstance(st, dict):
-        st = {}
-    try:
-        return float(
-            st.get("inter_scene_gap_seconds", st.get("scene_gap_seconds", 0.48))
-        )
-    except (TypeError, ValueError):
-        return 0.48
+    """分镜间默认硬切，无全局镜间静音；单镜 gap 见 ``gap_after_sec`` / ``bridge_after.pause_before_sec``。"""
+    return 0.0
 
 
 def compute_scene_gap_after(
@@ -611,27 +604,50 @@ def _solid_clip(
 
 
 def _extract_last_video_frame_png(src_video: Path, dest_png: Path) -> None:
-    """从视频中截取接近片尾的一帧为 PNG（用于静音 / gap 定格垫片）。"""
+    """从视频中截取**最后一帧**为 PNG（用于静音 / gap 定格垫片）。
+
+    实现要点：用 ``-sseof -1.0`` 仅回看片尾一小段（极短片段会自动夹到起点），再配合
+    ``-update 1`` 逐帧覆盖写出，最终落盘的就是该段真正的最后一帧。
+
+    历史问题：早先用 ``-ss (d - tail)`` 做**输入定位**取一帧，对 0.48s 这类很短的定格/垫片
+    片段会定位越过末尾、解码 0 帧——ffmpeg 仍以 0 退出且**不产出文件**，导致后续
+    ``参考图不存在`` 报错。改为「回看 + 逐帧覆盖」可彻底规避；并加全解码兜底与产出校验。
+    """
     d = ffprobe_duration(src_video)
     if d <= 1e-6:
         raise RuntimeError(f"视频时长无效，无法取尾帧：{src_video}")
-    tail = min(0.5, max(1.0 / 30.0, d * 0.02))
-    ss = max(0.0, d - tail)
-    run_ffmpeg(
-        [
-            _FFMPEG,
-            "-y",
-            "-ss",
-            f"{ss:.5f}",
+
+    def _try(seek_from_end: bool) -> bool:
+        try:
+            dest_png.unlink(missing_ok=True)
+        except OSError:
+            pass
+        cmd = [_FFMPEG, "-y"]
+        if seek_from_end:
+            # 仅解码片尾约 1s（短于 1s 的片段会夹到起点，等价于整段解码）
+            cmd += ["-sseof", "-1.0"]
+        cmd += [
             "-i",
             str(src_video),
-            "-frames:v",
+            "-an",
+            "-update",
             "1",
             "-q:v",
             "2",
             str(dest_png),
         ]
-    )
+        run_ffmpeg(cmd)
+        try:
+            return dest_png.is_file() and dest_png.stat().st_size > 0
+        except OSError:
+            return False
+
+    # 先快速回看片尾；若仍未产出（极端封装/时间戳异常），整段解码兜底，必得最后一帧
+    if _try(seek_from_end=True):
+        return
+    if _try(seek_from_end=False):
+        return
+    raise RuntimeError(f"无法从视频取尾帧（解码 0 帧）：{src_video}")
 
 
 def _freeze_last_frame_hold_clip(
@@ -643,7 +659,9 @@ def _freeze_last_frame_hold_clip(
     fps: int,
 ) -> None:
     """静音 / gap 垫片：使用上一段已输出视频的最后一帧定格。"""
-    tmp = out.parent / f"._lf_{out.stem}_{uuid.uuid4().hex[:8]}.png"
+    # 注意：勿用 ``._`` 前缀——其与 macOS AppleDouble 资源叉同名，iCloud/同步/dot_clean
+    # 可能在写入与读取之间将其清除，导致「参考图不存在」。用单点隐藏名即可。
+    tmp = out.parent / f".lf_{out.stem}_{uuid.uuid4().hex[:8]}.png"
     try:
         _extract_last_video_frame_png(src_video, tmp)
         _reference_image_hold_clip(tmp, out, duration, width, height, fps)
@@ -736,7 +754,7 @@ def stitch_longcat_batch(
         segments, work_dir, canvas_w, canvas_h, canvas_fps
     )
 
-    norm_dir = work_dir / "._stitch_norm"
+    norm_dir = work_dir / ".stitch_norm"
     norm_dir.mkdir(parents=True, exist_ok=True)
     pieces: list[Path] = []
     try:
@@ -786,7 +804,7 @@ def stitch_longcat_batch(
         if not pieces:
             raise ValueError("无可拼接片段")
 
-        concat_list = work_dir / "._stitch_concat.txt"
+        concat_list = work_dir / ".stitch_concat.txt"
         lines = []
         for p in pieces:
             ap = p.resolve().as_posix().replace("'", "'\\''")
@@ -820,6 +838,12 @@ def stitch_longcat_batch(
         }
     finally:
         shutil.rmtree(norm_dir, ignore_errors=True)
+        try:
+            (work_dir / ".stitch_concat.txt").unlink(missing_ok=True)
+        except OSError:
+            pass
+        # 清理可能残留的旧版 ``._`` 命名工作产物
+        shutil.rmtree(work_dir / "._stitch_norm", ignore_errors=True)
         try:
             (work_dir / "._stitch_concat.txt").unlink(missing_ok=True)
         except OSError:

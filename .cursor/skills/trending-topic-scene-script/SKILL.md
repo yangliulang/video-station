@@ -1,6 +1,6 @@
 ---
 name: trending-topic-scene-script
-description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes an oral script (typically ~6–10 minutes, cap ~10 minutes when read aloud) and project-compatible JSON5 scene file directly under scene/. Scenes are ≤20s each (more mirrors for longer episodes); only first and final scenes carry bridge_after. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
+description: Researches hot topics from the past week, asks the user to confirm a topic, gathers positive and negative coverage, then writes an oral script (typically ~6–10 minutes, cap ~10 minutes when read aloud) and project-compatible JSON5 scene file directly under scene/. Scenes are narrative beats (often ~20–60s each when read aloud; split only for pacing—not a 20s hard cap); only first and final scenes carry bridge_after. Use when the user asks for trending topic selection, current hot-topic commentary, oral scripts, short-video scripts, or scene JSON5 for pipeline_scene_template.json5.
 ---
 
 # Trending Topic Scene Script
@@ -63,10 +63,11 @@ Operational requirement:
    - Do not copy the template's root-level `scene_transition` block.
    - Do not add `gap_after_sec` to generated scenes. Scene pacing should be handled by the narration text and renderer defaults.
    - Do not copy fields from the template's existing sample scenes. Normal generated `scenes[]` objects should only contain the new narration `text` (and optional `tts_text` when TTS pronunciation must differ from on-screen subtitles).
-   - **Per scene:** each mirror's narration must stay **within 20 seconds** when read aloud—this is the hard limit. Split beats across more scenes rather than stuffing long paragraphs into one mirror.
-   - Character count is only a helper for the 20-second cap (pace varies). At a natural Chinese pace (~280–320 characters/minute), aim for roughly **80–110 Chinese characters** per `scenes[].text`; if unsure, read-timing beats counting.
-   - **Scene count scales with total duration:** longer episodes use **more mirrors**, not longer individual mirrors. Example bands at natural pace: ~5 minutes ≈ **15–18** narration mirrors; ~8 minutes ≈ **24–28**; cap ~10 minutes total and split until every mirror is ≤20s.
-   - Do **not** merge multiple beats into one mirror just to reduce scene count when that would exceed 20s.
+   - **Per scene (duration):** each mirror is **one narrative beat**, not one sentence. **Do not hard-cap at 20 seconds.** At a natural Chinese pace (~280–320 characters/minute), a comfortable band is roughly **80–320 characters** per `scenes[].text` (about **15–60 seconds** read aloud). Longer mirrors (**up to ~90 seconds / ~450 characters**) are OK when one beat needs a full argument block—prefer a natural pause over artificial splitting.
+   - **LongCat batch note:** Web Studio 批量 LongCat 每镜在**完整句末**截取对口型：优先 20s 内最后一句（可短于 20s），否则略超 20s（上限约 30s）；按 `tts_text`/`text` 字数比例估时；本地拼接尾帧补齐。不必为对口型碎镜；句末用 `。！？` 便于对齐。
+   - **When to split:** split adjacent mirrors at a natural pause when a beat would exceed ~90s, feel monotonous for viewers, or mix two unrelated beats—not merely because the mirror crossed 20s.
+   - **Scene count scales with total duration:** longer episodes need more total narration, but mirrors may be **fewer and longer** than the old ≤20s rule implied. Example bands at natural pace: ~5 minutes ≈ **8–14** narration mirrors; ~8 minutes ≈ **12–20**; cap ~10 minutes total. Prefer **complete paragraphs per mirror** over fragmenting into many tiny scenes.
+   - Do **not** merge unrelated beats into one mirror just to reduce scene count when that would blur pacing or exceed ~90s without a pause.
    - **Mandatory `bridge_after`:** only the **first scene** (index 0) and **final scene** must include the standard `bridge_after` block defined in [Bridge Rules](#bridge-rules). Middle scenes do **not** get `bridge_after`.
 
 ## Scene Writing Rules
@@ -74,7 +75,7 @@ Operational requirement:
 - First scene must carry the hook and the full-story gist. The first 5 seconds should summarize the whole episode's core story in a high-attention way, not just mention the topic.
 - First scene should quickly answer: "这期到底讲什么？冲突在哪里？看完能得到什么判断？"
 - Put the strongest contradiction, consequence, or conclusion in the first 1-2 sentences, then use the rest of the first scene to preview the main arc.
-- Each scene advances **one main beat** (background, positive evidence, criticism, market reaction, stakeholder angle, hidden variable, future risk, or final judgment). If a beat would exceed 20s, split it into adjacent mirrors at a natural pause.
+- Each scene advances **one main beat** (background, positive evidence, criticism, market reaction, stakeholder angle, hidden variable, future risk, or final judgment). If one beat runs long, keep it in one mirror when it still reads as one thought; split only when there is a clear sub-beat or a natural pause (~90s soft ceiling).
 - The final scene must sound like the video is approaching its ending. Do not end abruptly after the last argument.
 - After the main conclusion, add a natural closing line thanking viewers and prompting follow, repost/share, comments, and "下期再见".
 - Do not make narration sound like reading a source ledger. Avoid phrases such as "据某某媒体报道", "某媒体提到", "外媒报道称", "CNBC提到", "BBC报道里也提到" unless attribution is legally or contextually necessary. Prefer direct oral phrasing: "现在能确认的是...", "更关键的是...", "市场真正关心的是...".
@@ -131,7 +132,7 @@ Normal scenes:
 
 ```json5
 {
-  "text": "口语化口播内容，单镜控制在 20 秒以内。"
+  "text": "口语化口播内容，单镜一个完整叙事 beat，按节奏可约 15–60 秒，不必压到 20 秒内。"
 }
 ```
 
@@ -139,7 +140,7 @@ First and final scenes only:
 
 ```json5
 {
-  "text": "口语化口播内容，单镜控制在 20 秒以内。",
+  "text": "口语化口播内容，单镜一个完整叙事 beat，按节奏可约 15–60 秒，不必压到 20 秒内。",
   "bridge_after": {
     "video": "brand/poster_video.mp4",
     "mix_video_gain_db": 1,
@@ -158,8 +159,8 @@ Before finalizing:
 - Verify positive and negative reporting are both represented.
 - Verify the opening 5 seconds has a clear hook.
 - Verify the whole script stays **within ~10 minutes** when read aloud (and meets any shorter target the user gave).
-- Verify **no single scene exceeds 20 seconds** when read aloud; split long mirrors instead of stretching one scene.
-- Verify scene count scales with episode length (more total narration → more mirrors, not longer mirrors).
+- Verify each scene is **one clear beat**; no mirror should feel like two unrelated topics jammed together. Soft ceiling ~90s read aloud—split only when pacing or clarity needs it, **not** because of a 20s lip-sync limit.
+- Verify scene count fits episode length (longer total narration → more mirrors, but mirrors may be longer than 20s).
 - Verify no hotword or hook fields were copied from the standard template unless explicitly requested.
 - Verify the generated JSON5 does not include the root-level `scene_transition` block unless explicitly requested.
 - Verify generated normal scenes do not copy template sample-scene fields such as `scene_title`, `assets`, `hooks`, `hotwords`, or `render_continue` unless explicitly requested.

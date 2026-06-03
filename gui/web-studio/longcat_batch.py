@@ -1,6 +1,7 @@
 """
-LongCat 批量口播：按模版扫描 voice 下已生成片段，计算与 pipeline_07 一致的 gap/bridge 占位；
-「拼接成片」仅依据批量输出目录 manifest 或已下载 sNNN/brNNN.mp4，与 render_continue 无关。
+LongCat 批量口播：按模版扫描 voice 下已生成片段；提交时在约 20s 内于完整句末截取对口型音频
+（可略超 20s，上限见 LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC），拼接时按源口播总时长补齐留白。
+「拼接成片」仅依据批量输出目录 manifest 或已下载 sNNN/brNNN.mp4。
 """
 from __future__ import annotations
 
@@ -27,13 +28,171 @@ if str(_SCRIPTS_COMMON) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_COMMON))
 
 from common.hook_markers import strip_hook_markers  # noqa: E402
+from longcat_stitch_timeline import (  # noqa: E402
+    resolve_longcat_stitch_segments as _resolve_longcat_stitch_segments,
+    segment_stitch_pad_after_sec as _segment_stitch_pad_after_sec_core,
+)
 from load_json_config import scene_skips_render_continue, truncate_scenes_at_render_break  # noqa: E402
 
 _FFPROBE = shutil.which("ffprobe") or "ffprobe"
 _FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
+# 批量提交远端时目标约 N 秒；在完整句末截断，可略超目标，但不超过 HARD_MAX。
+LONGCAT_BATCH_SUBMIT_AUDIO_SEC = 20.0
+LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC = 30.0
 
-def ffprobe_duration(path: Path) -> float:
+# 句末标点（与 pipeline 字幕分句一致的主句界）
+_SUBMIT_SENTENCE_END_RE = re.compile(r"[^。！？!?]+[。！？!?]?")
+
+
+def scene_narration_text(scene: dict[str, Any]) -> str:
+    """与 TTS 一致：优先 tts_text，去钩后用于估算句末截取。"""
+    if not isinstance(scene, dict):
+        return ""
+    raw = str(scene.get("tts_text") or scene.get("text") or "").strip()
+    return strip_hook_markers(raw).strip()
+
+
+def split_spoken_sentences(text: str) -> list[str]:
+    """按主句标点切分口播稿（保留句末标点）。"""
+    normalized = re.sub(r"\s+", " ", (text or "").strip())
+    if not normalized:
+        return []
+    parts = [
+        m.group(0).strip()
+        for m in _SUBMIT_SENTENCE_END_RE.finditer(normalized)
+        if m.group(0).strip()
+    ]
+    return parts if parts else [normalized]
+
+
+def _spoken_char_weight(sentence: str) -> int:
+    return max(1, len(re.sub(r"\s+", "", sentence)))
+
+
+def estimate_submit_duration_sec(
+    source_duration_sec: float,
+    spoken_text: str | None,
+    *,
+    target_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
+    hard_max_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC,
+) -> float:
+    """在完整句末截断，优先「向下」、必要时「向上」。
+
+    - **向下**：取 ``target_sec`` 内最后一句的句末（可短于 20s）。
+    - **向上**：若 20s 内没有句末，则取不超过 ``hard_max_sec`` 的最早完整句末（可略超 20s）。
+    - 若首句已超过 ``hard_max_sec``，回退硬切 ``target_sec``。
+
+    各句结束时刻按去钩口播字数占全文比例估算。
+    """
+    src = max(0.0, float(source_duration_sec))
+    target = max(0.5, float(target_sec))
+    hard_max = max(target, float(hard_max_sec))
+    if src <= 1e-6:
+        return target
+    if src <= target + 0.05:
+        return src
+
+    text = (spoken_text or "").strip()
+    if not text:
+        return min(src, target)
+
+    sentences = split_spoken_sentences(text)
+    if not sentences:
+        return min(src, target)
+
+    total_weight = sum(_spoken_char_weight(s) for s in sentences)
+    if total_weight <= 0:
+        return min(src, target)
+
+    cumulative = 0.0
+    dur_within_target = 0.0
+    dur_within_hard_max = 0.0
+    for sent in sentences:
+        cumulative += (_spoken_char_weight(sent) / total_weight) * src
+        if cumulative <= target + 1e-4:
+            dur_within_target = cumulative
+        if cumulative <= hard_max + 1e-4:
+            dur_within_hard_max = cumulative
+        else:
+            break
+
+    if dur_within_target > 1e-6:
+        chosen = dur_within_target
+    elif dur_within_hard_max > 1e-6:
+        chosen = dur_within_hard_max
+    else:
+        chosen = min(src, target)
+
+    return min(max(0.12, chosen), src, hard_max)
+
+
+def prepare_batch_submit_audio(
+    source_path: Path,
+    cache_dir: Path,
+    sid: str,
+    *,
+    max_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
+    hard_max_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC,
+    spoken_text: str | None = None,
+) -> tuple[Path, float, float]:
+    """截取源口播供 LongCat 提交（尽量在完整句末）；返回 (提交用路径, 源时长, 提交时长)。"""
+    if not source_path.is_file():
+        raise FileNotFoundError(f"缺少音频：{source_path}")
+    source_dur = ffprobe_duration(source_path)
+    submit_dur = estimate_submit_duration_sec(
+        source_dur,
+        spoken_text,
+        target_sec=max_sec,
+        hard_max_sec=hard_max_sec,
+    )
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out = cache_dir / f"{sid}.mp3"
+    need_rewrite = True
+    if out.is_file():
+        try:
+            src_mtime = source_path.stat().st_mtime
+            out_mtime = out.stat().st_mtime
+            out_dur = ffprobe_duration(out)
+            if (
+                out_mtime >= src_mtime - 0.01
+                and abs(out_dur - submit_dur) <= 0.08
+            ):
+                need_rewrite = False
+        except OSError:
+            pass
+    if need_rewrite:
+        if source_dur <= submit_dur + 0.05:
+            shutil.copy2(source_path, out)
+        else:
+            d = f"{submit_dur:.3f}"
+            run_ffmpeg(
+                [
+                    _FFMPEG,
+                    "-y",
+                    "-i",
+                    str(source_path),
+                    "-t",
+                    d,
+                    "-c:a",
+                    "libmp3lame",
+                    "-q:a",
+                    "2",
+                    str(out),
+                ]
+            )
+            submit_dur = min(source_dur, ffprobe_duration(out) or submit_dur)
+    return out, source_dur, submit_dur
+
+
+def segment_stitch_pad_after_sec(seg: dict[str, Any], video_mp4: Path) -> float:
+    """口播/桥接镜：留白 = 源音频总时长 − 远端成片时长；其余类型沿用 manifest 字段。"""
+    return _segment_stitch_pad_after_sec_core(
+        seg, video_mp4, ffprobe_duration=ffprobe_duration
+    )
+
+
+def ffprobe_duration(path: Path, *, timeout_sec: float = 15.0) -> float:
     r = subprocess.run(
         [
             _FFPROBE,
@@ -47,6 +206,7 @@ def ffprobe_duration(path: Path) -> float:
         ],
         capture_output=True,
         text=True,
+        timeout=max(1.0, float(timeout_sec)),
     )
     if r.returncode != 0:
         raise RuntimeError(
@@ -193,44 +353,6 @@ _STITCH_X264_COLOR_OPTS: list[str] = [
 
 
 _STITCH_OUT_DEFAULT = "longcat_stitched.mp4"
-_MP4_SEGMENT_RE = re.compile(r"^(?P<pre>s|br)(?P<num>\d{3})\.mp4$", re.IGNORECASE)
-
-
-def _resolve_longcat_stitch_segments(work_dir: Path) -> list[dict[str, Any]]:
-    """拼接时间轴只来自批量输出目录：优先 manifest.json（与本次下载顺序一致），否则按 sNNN/brNNN.mp4 推断。
-
-    与模版 render_continue、voice 规划无关。
-    """
-    mp = work_dir / "manifest.json"
-    if mp.is_file():
-        try:
-            data = json.loads(mp.read_text(encoding="utf-8"))
-            items = data.get("items")
-            if isinstance(items, list) and items:
-                return list(items)
-        except (OSError, json.JSONDecodeError, TypeError):
-            pass
-
-    rows: list[tuple[int, int, str]] = []
-    for p in work_dir.iterdir():
-        if not p.is_file():
-            continue
-        name = p.name
-        if name.startswith("._") or name == _STITCH_OUT_DEFAULT:
-            continue
-        m = _MP4_SEGMENT_RE.match(name)
-        if not m:
-            continue
-        num = int(m.group("num"))
-        pre = m.group("pre").lower()
-        kind_order = 0 if pre == "s" else 1
-        sid = f"{pre}{m.group('num')}"
-        rows.append((num, kind_order, sid))
-    rows.sort(key=lambda t: (t[0], t[1]))
-    return [
-        {"id": sid, "kind": "scene" if sid.startswith("s") else "bridge", "pad_after_sec": 0.0}
-        for _, _, sid in rows
-    ]
 
 
 def _norm_rel(v: Any) -> str:
@@ -355,6 +477,7 @@ def build_voice_segments_plan(
     root: Path,
     *,
     longcat_max_sec: float = 120.0,
+    submit_audio_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
 ) -> dict[str, Any]:
     cfg_work = copy.deepcopy(cfg)
     truncate_scenes_at_render_break(cfg_work)
@@ -387,10 +510,12 @@ def build_voice_segments_plan(
         audio_path = (root / audio_rel).resolve()
         audio_exists = audio_path.is_file()
         audio_dur = ffprobe_duration(audio_path) if audio_exists else 0.0
-        if audio_exists and audio_dur > longcat_max_sec + 0.05:
-            errors.append(
-                f"镜 {i + 1}：{audio_rel} 时长 {audio_dur:.1f}s 超过 LongCat 上限 {longcat_max_sec:.0f}s"
-            )
+        spoken = scene_narration_text(sc)
+        submit_dur = (
+            estimate_submit_duration_sec(audio_dur, spoken, target_sec=submit_audio_sec)
+            if audio_exists and audio_dur > 0
+            else 0.0
+        )
         if not audio_exists:
             errors.append(f"镜 {i + 1}：缺少音频 {audio_rel}（请先跑 TTS 生成 voice）")
 
@@ -401,8 +526,12 @@ def build_voice_segments_plan(
                 "scene_index": i,
                 "audio_rel": audio_rel,
                 "audio_exists": audio_exists,
+                "submit_spoken_text": spoken,
+                "source_audio_duration_sec": round(audio_dur, 4),
                 "audio_duration_sec": round(audio_dur, 4),
-                "pad_after_sec": round(float(gap_after), 4),
+                "submit_audio_duration_sec": round(submit_dur, 4),
+                "pad_after_sec": 0.0,
+                "template_gap_after_sec": round(float(gap_after), 4),
             }
         )
 
@@ -430,11 +559,11 @@ def build_voice_segments_plan(
             has_tts = bool(btxt) and tts_path is not None and tts_path.is_file()
             if has_tts and tts_path is not None:
                 tts_dur = ffprobe_duration(tts_path)
-                if tts_dur > longcat_max_sec + 0.05:
-                    errors.append(
-                        f"过渡（镜 {i + 1} 后）：{tts_rel} 时长 {tts_dur:.1f}s 超过 LongCat 上限"
-                    )
-                pad_after_bridge = max(0.0, float(bd_total) - float(tts_dur))
+                tts_submit = (
+                    estimate_submit_duration_sec(tts_dur, btxt, target_sec=submit_audio_sec)
+                    if tts_dur > 0
+                    else 0.0
+                )
                 segments.append(
                     {
                         "id": f"br{i:03d}",
@@ -442,9 +571,12 @@ def build_voice_segments_plan(
                         "scene_index": i,
                         "audio_rel": tts_rel.replace("\\", "/"),
                         "audio_exists": True,
+                        "submit_spoken_text": btxt,
+                        "source_audio_duration_sec": round(tts_dur, 4),
                         "audio_duration_sec": round(tts_dur, 4),
+                        "submit_audio_duration_sec": round(tts_submit, 4),
                         "bridge_timeline_sec": round(bd_total, 4),
-                        "pad_after_sec": round(pad_after_bridge, 4),
+                        "pad_after_sec": 0.0,
                     }
                 )
             else:
@@ -466,6 +598,7 @@ def build_voice_segments_plan(
         "errors": errors,
         "warnings": warnings,
         "longcat_max_audio_sec": longcat_max_sec,
+        "submit_audio_sec": submit_audio_sec,
     }
 
 
@@ -788,7 +921,7 @@ def stitch_longcat_batch(
             else:
                 continue
 
-            pad = float(seg.get("pad_after_sec") or 0.0)
+            pad = segment_stitch_pad_after_sec(seg, work_dir / f"{sid}.mp4")
             if pad > 1e-3:
                 pout = norm_dir / f"n_{idx:04d}.mp4"
                 if last_piece_for_pad and last_piece_for_pad.is_file():

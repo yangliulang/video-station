@@ -105,6 +105,9 @@ const CS_THEME_MODE_KEY = "configStudio.themeMode";
 const CS_CARD_RAIL_COLLAPSE_STATE_PREFIX = "configStudio.cardRailCollapsed:";
 /** LongCat 批量渲染：刷新后恢复轮询的 job_id（服务端进程重启后可失效，轮询到 404 会清除）。 */
 const CS_WS_LC_BATCH_JOB_ID_KEY = "configStudio.wsLcBatchJobId";
+/** 最近一次成功的 batch/plan 响应（避免重复请求；与界面 JSON 预区同步）。 */
+let wsLcBatchCachedPlan = null;
+let wsLcBatchCachedPlanPath = "";
 /** WaveSpeed LongCat 参数持久化 key（参考图直链 / 生成参数） */
 const CS_WS_INF_STATE_KEY = "configStudio.wsInfState";
 /** 素材/音效路径行：用户点「清除」后置位，保存时写入 JSON ``null``，渲染侧不再回落根级合并默认。 */
@@ -1404,9 +1407,8 @@ function wsInfRestoreState() {
     wsInfEchoSet("audio", audioUrl);
   }
 
-  // 只要参考图直链已恢复，就自动勾选「使用已成功上传至 WaveSpeed 的直链」
-  // 批量渲染只需参考图，单次 InfiniteTalk 提交也会在此时读到已恢复的音频直链
-  if (imgUrl) {
+  // 音频与参考图直链齐备时，自动勾选「使用已成功上传至 WaveSpeed 的直链」
+  if (imgUrl && audioUrl) {
     const cb = $("wsInfUseSavedCloud");
     if (cb) cb.checked = true;
     wsInfSetPickersDisabled(true);
@@ -2083,78 +2085,107 @@ function wsInfIsHttpUrl(s) {
   return t.startsWith("https://") || t.startsWith("http://");
 }
 
-async function submitWaveSpeedInfiniteTalkJob() {
-  const vid = $("wsInfResultVideo");
+/** 提交云端渲染时实际使用的直链与时长（兼容刷新后仅有缓存直链、无本地 file 的情况）。 */
+function wsInfEffectiveSubmitMedia() {
   const useSaved = wsInfUseSavedCloudChecked();
+  if (useSaved) {
+    return {
+      useSaved: true,
+      audio: String(wsInfLastCloudUrl.audio || "").trim(),
+      image: String(wsInfLastCloudUrl.image || "").trim(),
+      mask: String(wsInfLastCloudUrl.mask || "").trim(),
+      durationSec: wsInfLastCloudAudioDurationSec,
+      audioFile: null,
+      imageFile: null,
+    };
+  }
   const audioInp = $("wsInfAudioFile");
   const imageInp = $("wsInfImageFile");
   const audioFile = audioInp && audioInp.files ? audioInp.files[0] : null;
   const imageFile = imageInp && imageInp.files ? imageInp.files[0] : null;
+  const audio =
+    String(wsInfRemote.audio || "").trim() ||
+    String(wsInfLastCloudUrl.audio || "").trim();
+  const image =
+    String(wsInfRemote.image || "").trim() ||
+    String(wsInfLastCloudUrl.image || "").trim();
+  const mask = String(wsInfRemote.mask || "").trim();
+  let durationSec = wsInfAudioDurationSec;
+  if (durationSec == null || !Number.isFinite(durationSec)) {
+    durationSec = wsInfLastCloudAudioDurationSec;
+  }
+  return {
+    useSaved: false,
+    audio,
+    image,
+    mask,
+    durationSec,
+    audioFile,
+    imageFile,
+  };
+}
 
-  let audioEff = "";
-  let imageEff = "";
+async function submitWaveSpeedInfiniteTalkJob() {
+  const vid = $("wsInfResultVideo");
+  const media = wsInfEffectiveSubmitMedia();
+  const useSaved = media.useSaved;
+  const audioFile = media.audioFile;
+  const imageFile = media.imageFile;
+
+  let audioEff = media.audio;
+  let imageEff = media.image;
   let maskEff = "";
   let maskPickFileName = "";
 
-  if (useSaved) {
-    audioEff = String(wsInfLastCloudUrl.audio || "").trim();
-    imageEff = String(wsInfLastCloudUrl.image || "").trim();
-    if (!wsInfIsLongcatMode())
-      maskEff = String(wsInfLastCloudUrl.mask || "").trim();
-    if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
-      alert(
-        "已勾选使用云端路径，但音频直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。",
-      );
-      return;
-    }
-    if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
-      alert(
-        "已勾选使用云端路径，但参考图直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。",
-      );
-      return;
-    }
-    if (!wsInfIsLongcatMode() && maskEff && !wsInfIsHttpUrl(maskEff)) {
-      alert("已缓存的 mask 直链无效，请重新上传 mask 或清空后重试");
-      return;
-    }
-  } else {
-    if (!audioFile) {
-      alert("请先选择口播音频文件");
-      return;
-    }
-    if (!imageFile) {
-      alert("请先选择参考图文件");
-      return;
-    }
-    audioEff = String(wsInfRemote.audio || "").trim();
-    imageEff = String(wsInfRemote.image || "").trim();
-    if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
-      alert("音频尚未上传成功或直链无效，请等待上传完成后再提交");
-      return;
-    }
-    if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
-      alert("参考图尚未上传成功或直链无效，请等待上传完成后再提交");
-      return;
-    }
+  if (!audioEff || !wsInfIsHttpUrl(audioEff)) {
+    alert(
+      useSaved
+        ? "已勾选使用云端路径，但音频直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。"
+        : "音频尚未上传成功或直链无效，请等待上传完成后再提交（或勾选「使用已成功上传至 WaveSpeed 的直链」）",
+    );
+    return;
+  }
+  if (!imageEff || !wsInfIsHttpUrl(imageEff)) {
+    alert(
+      useSaved
+        ? "已勾选使用云端路径，但参考图直链无效或未缓存，请先各上传成功一次或取消勾选后再选本地文件。"
+        : "参考图尚未上传成功或直链无效，请等待上传完成后再提交（或勾选「使用已成功上传至 WaveSpeed 的直链」）",
+    );
+    return;
+  }
 
+  if (!wsInfIsLongcatMode()) {
+    maskEff = useSaved
+      ? String(wsInfLastCloudUrl.mask || "").trim()
+      : String(media.mask || "").trim();
     const maskInp = $("wsInfMaskFile");
     const maskFilePick =
-      !wsInfIsLongcatMode() && maskInp && maskInp.files ? maskInp.files[0] : null;
+      !useSaved && maskInp && maskInp.files ? maskInp.files[0] : null;
     if (maskFilePick) {
       maskPickFileName = maskFilePick.name || "";
-      maskEff = String(wsInfRemote.mask || "").trim();
       if (!maskEff || !wsInfIsHttpUrl(maskEff)) {
         alert(
           "mask 尚未上传成功或直链无效，请等待上传完成后再提交，或清除 mask 文件",
         );
         return;
       }
+    } else if (maskEff && !wsInfIsHttpUrl(maskEff)) {
+      alert("已缓存的 mask 直链无效，请重新上传 mask 或清空后重试");
+      return;
     }
   }
 
-  const durCheck = useSaved
-    ? wsInfLastCloudAudioDurationSec
-    : wsInfAudioDurationSec;
+  const durCheck = media.durationSec;
+  if (
+    durCheck == null ||
+    !Number.isFinite(Number(durCheck)) ||
+    Number(durCheck) <= 0
+  ) {
+    alert(
+      "缺少音频时长记录。请重新选择口播文件并等待上传成功后再提交（上传接口会返回 duration_sec）。",
+    );
+    return;
+  }
   if (
     wsInfIsLongcatMode() &&
     durCheck != null &&
@@ -2193,10 +2224,14 @@ async function submitWaveSpeedInfiniteTalkJob() {
   };
   const audioLine = useSaved
     ? "（已缓存 WaveSpeed 直链）" + shortUrlLine(audioEff)
-    : audioFile.name;
+    : audioFile
+      ? audioFile.name
+      : "（WaveSpeed 直链）" + shortUrlLine(audioEff);
   const imageLine = useSaved
     ? "（已缓存 WaveSpeed 直链）" + shortUrlLine(imageEff)
-    : imageFile.name;
+    : imageFile
+      ? imageFile.name
+      : "（WaveSpeed 直链）" + shortUrlLine(imageEff);
 
   const maskLine = "—（LongCat 不提供 mask）";
 
@@ -2229,6 +2264,13 @@ async function submitWaveSpeedInfiniteTalkJob() {
   fd.append("prompt", promptStr);
   fd.append("resolution", resolution);
   fd.append("seed", seedRaw === "" ? "-1" : seedRaw);
+  if (
+    durCheck != null &&
+    Number.isFinite(Number(durCheck)) &&
+    Number(durCheck) > 0
+  ) {
+    fd.append("audio_duration_sec", String(Number(durCheck)));
+  }
 
   setWsInfSubmitBusy(true);
   setWsInfStatusPlain(
@@ -2387,47 +2429,32 @@ function wsLcBatchEnsureDefaultOutDirRel() {
   od.value = "material/longcat_batch/" + stem;
 }
 
-async function wsLcBatchFetchPlan() {
-  if (!currentPath) {
-    await showSiteAlert("请先加载模版");
-    return;
-  }
+function wsLcBatchPlanPathMatches(plan) {
+  if (!plan || typeof plan !== "object") return false;
+  const p = String(currentPath || "").trim();
+  if (!p) return false;
+  const rel = String(plan.template_rel || "").trim();
+  return !rel || rel === p || rel.replace(/\\/g, "/") === p;
+}
+
+function wsLcBatchTryParsePlanFromPre() {
   const pre = $("wsLcBatchPlanPre");
+  if (!pre || pre.hidden) return null;
+  const raw = String(pre.textContent || "").trim();
+  if (!raw.startsWith("{")) return null;
   try {
-    const q = encodeURIComponent(currentPath);
-    const plan = await api(
-      "/api/wavespeed/longcat/batch/plan?template_path=" + q,
-    );
-    if (pre) {
-      pre.hidden = false;
-      pre.textContent = JSON.stringify(plan, null, 2);
-    }
-    const od = $("wsLcBatchOutDir");
-    if (od && plan && plan.stem && !String(od.value || "").trim())
-      od.value = "material/longcat_batch/" + plan.stem;
-    if (plan.errors && plan.errors.length)
-      await showSiteAlert("计划含错误：\n" + plan.errors.join("\n"));
-    wsLcBatchRefreshUi();
-  } catch (e) {
-    if (pre) {
-      pre.hidden = false;
-      pre.textContent = String(e.message || e);
-    }
-    await showSiteAlert(e.message || e);
+    const plan = JSON.parse(raw);
+    if (!wsLcBatchPlanPathMatches(plan)) return null;
+    if (!Array.isArray(plan.segments)) return null;
+    return plan;
+  } catch (_) {
+    return null;
   }
 }
 
-async function wsLcBatchPreflightVoiceFiles() {
-  if (!currentPath) {
-    await showSiteAlert("请先加载模版");
-    return null;
-  }
+function wsLcBatchApplyPlanToUi(plan) {
   const pre = $("wsLcBatchPlanPre");
-  const q = encodeURIComponent(currentPath);
-  const plan = await api(
-    "/api/wavespeed/longcat/batch/plan?template_path=" + q,
-  );
-  if (pre) {
+  if (pre && plan) {
     pre.hidden = false;
     pre.textContent = JSON.stringify(plan, null, 2);
   }
@@ -2435,15 +2462,49 @@ async function wsLcBatchPreflightVoiceFiles() {
   if (od && plan && plan.stem && !String(od.value || "").trim())
     od.value = "material/longcat_batch/" + plan.stem;
   wsLcBatchRefreshUi();
+}
 
-  const errors = Array.isArray(plan.errors) ? plan.errors : [];
-  if (errors.length) {
-    const msg = "声音文件未全部落盘，已停止提交：\n" + errors.join("\n");
-    wsLcBatchSetJobLine("预检失败：声音文件未全部落盘", false);
-    await showSiteAlert(msg, "声音文件预检失败");
-    return null;
+async function wsLcBatchLoadPlan(opts = {}) {
+  const force = !!opts.force;
+  const path = String(currentPath || "").trim();
+  if (!path) throw new Error("请先加载模版");
+
+  if (!force) {
+    if (
+      wsLcBatchCachedPlan &&
+      wsLcBatchCachedPlanPath === path &&
+      Array.isArray(wsLcBatchCachedPlan.segments)
+    ) {
+      return wsLcBatchCachedPlan;
+    }
+    const fromPre = wsLcBatchTryParsePlanFromPre();
+    if (fromPre) {
+      wsLcBatchCachedPlan = fromPre;
+      wsLcBatchCachedPlanPath = path;
+      return fromPre;
+    }
   }
 
+  const q = encodeURIComponent(path);
+  const plan = await api(
+    "/api/wavespeed/longcat/batch/plan?template_path=" + q,
+  );
+  wsLcBatchCachedPlan = plan;
+  wsLcBatchCachedPlanPath = path;
+  wsLcBatchApplyPlanToUi(plan);
+  return plan;
+}
+
+/** @returns {{ ok: true, plan: object } | { ok: false, title: string, message: string }} */
+function wsLcBatchValidatePlan(plan) {
+  const errors = Array.isArray(plan.errors) ? plan.errors : [];
+  if (errors.length) {
+    return {
+      ok: false,
+      title: "声音文件预检失败",
+      message: "声音文件未全部落盘，已停止提交：\n" + errors.join("\n"),
+    };
+  }
   const needAudio = Array.isArray(plan.segments)
     ? plan.segments.filter((s) => {
         const kind = String((s && s.kind) || "");
@@ -2455,15 +2516,105 @@ async function wsLcBatchPreflightVoiceFiles() {
     const names = missing
       .map((s) => String((s && s.audio_rel) || (s && s.id) || "未知音频"))
       .filter(Boolean);
-    const msg =
-      "声音文件未全部落盘，已停止提交：\n" +
-      (names.length ? names.join("\n") : "存在未落盘的分镜声音文件");
-    wsLcBatchSetJobLine("预检失败：声音文件未全部落盘", false);
-    await showSiteAlert(msg, "声音文件预检失败");
-    return null;
+    return {
+      ok: false,
+      title: "声音文件预检失败",
+      message:
+        "声音文件未全部落盘，已停止提交：\n" +
+        (names.length ? names.join("\n") : "存在未落盘的分镜声音文件"),
+    };
   }
+  return { ok: true, plan };
+}
 
-  return plan;
+async function wsLcBatchFetchPlan() {
+  if (!currentPath) {
+    await showSiteAlert("请先加载模版");
+    return;
+  }
+  const pre = $("wsLcBatchPlanPre");
+  try {
+    const plan = await wsLcBatchLoadPlan({ force: true });
+    if (plan.errors && plan.errors.length)
+      await showSiteAlert("计划含错误：\n" + plan.errors.join("\n"));
+  } catch (e) {
+    if (pre) {
+      pre.hidden = false;
+      pre.textContent = String(e.message || e);
+    }
+    await showSiteAlert(e.message || e);
+  }
+}
+
+async function wsLcBatchPreflightVoiceFiles() {
+  const plan = await wsLcBatchLoadPlan({ force: false });
+  const v = wsLcBatchValidatePlan(plan);
+  if (!v.ok) return v;
+  return { ok: true, plan: v.plan };
+}
+
+/** 批量提交前确认弹窗：各镜源口播 vs 句末截取时长（与 build_voice_segments_plan 一致）。 */
+function formatWsLcBatchSubmitClipSummary(plan) {
+  if (!plan || !Array.isArray(plan.segments)) return "";
+  const target = Number(plan.submit_audio_sec);
+  const targetLabel = Number.isFinite(target) ? target : 20;
+  const lines = [
+    "远程提交音频（按完整句末截取，目标约 " +
+      targetLabel +
+      "s，必要时略超；硬上限约 30s）",
+    "",
+    "镜号       源口播   提交截取   约留白",
+  ];
+  let totalSrc = 0;
+  let totalSub = 0;
+  let totalPad = 0;
+  for (const seg of plan.segments) {
+    if (!seg || typeof seg !== "object") continue;
+    const kind = String(seg.kind || "");
+    const id = String(seg.id || "");
+    if (kind === "scene") {
+      const src = Number(seg.source_audio_duration_sec) || 0;
+      const sub = Number(seg.submit_audio_duration_sec) || 0;
+      const pad = Math.max(0, src - sub);
+      totalSrc += src;
+      totalSub += sub;
+      totalPad += pad;
+      const idx =
+        seg.scene_index != null && Number.isInteger(seg.scene_index)
+          ? seg.scene_index + 1
+          : id;
+      const label = ("分镜 " + idx).padEnd(8, " ");
+      const srcS = (src.toFixed(2) + "s").padStart(8, " ");
+      const subS = (sub.toFixed(2) + "s").padStart(9, " ");
+      const padS = (pad.toFixed(2) + "s").padStart(8, " ");
+      let note = "";
+      if (src > 0 && sub / src < 0.35) note = "  ← 对口型段较短";
+      lines.push(label + srcS + subS + padS + note);
+    } else if (kind === "silent") {
+      const d = Number(seg.silent_duration_sec) || 0;
+      const idx =
+        seg.scene_index != null && Number.isInteger(seg.scene_index)
+          ? "镜" + (seg.scene_index + 1) + " 后"
+          : id;
+      lines.push(
+        ("过渡 " + idx).padEnd(8, " ") +
+          (d.toFixed(2) + "s").padStart(8, " ") +
+          "   —        —     （bridge 垫片，不提交远程）",
+      );
+    }
+  }
+  lines.push("");
+  lines.push(
+    "合计：口播 " +
+      totalSrc.toFixed(2) +
+      "s · 远程截取 " +
+      totalSub.toFixed(2) +
+      "s · 拼接预估定格 " +
+      totalPad.toFixed(2) +
+      "s",
+  );
+  lines.push("说明：拼接后每镜「截取+留白」仍等于源口播时长，与全流程 TTS 对齐。");
+  return lines.join("\n");
 }
 
 async function wsLcBatchPollOnce(opts = {}) {
@@ -2542,17 +2693,43 @@ async function wsLcBatchStart(submitMode = "serial") {
   }
   const odInp = $("wsLcBatchOutDir");
   const outExtra = odInp && odInp.value ? String(odInp.value).trim() : "";
+  let plan = null;
+  wsLcBatchSetJobLine("预检 voice 文件…", true);
   try {
-    wsLcBatchSetJobLine("预检 voice 文件…", true);
-    const plan = await wsLcBatchPreflightVoiceFiles();
-    if (!plan) return;
-    wsLcBatchSetJobLine("", false);
+    const pre = await wsLcBatchPreflightVoiceFiles();
+    if (!pre || !pre.ok) {
+      if (pre && pre.message) {
+        await showSiteAlert(pre.message, pre.title || "声音文件预检失败");
+      }
+      return;
+    }
+    plan = pre.plan;
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
-    wsLcBatchSetJobLine("预检失败：" + msg, false);
     await showSiteAlert(msg, "声音文件预检失败");
     return;
+  } finally {
+    wsLcBatchSetJobLine("", false);
   }
+
+  let clipSummary = "";
+  try {
+    clipSummary = formatWsLcBatchSubmitClipSummary(plan);
+  } catch (e) {
+    await showSiteAlert(
+      "截取时长表生成失败：" + (e && e.message ? e.message : String(e)),
+      "无法确认提交",
+    );
+    return;
+  }
+  if (!clipSummary.trim()) {
+    await showSiteAlert(
+      "未能生成截取时长表（计划数据不完整）。请先点「刷新计划」再试。",
+      "无法确认提交",
+    );
+    return;
+  }
+
   const ok = await showSiteConfirm(
     [
       "模版：" + currentPath,
@@ -2561,6 +2738,8 @@ async function wsLcBatchStart(submitMode = "serial") {
       mode === "async"
         ? "将先提交所有未落盘片段到 WaveSpeed，再并行等待远端成片并下载"
         : "将按 voice 片段依次提交（耗时较长）",
+      "",
+      clipSummary,
     ].join("\n"),
     {
       title: mode === "async" ? "确认异步批量提交" : "确认开始批量渲染",
@@ -13968,6 +14147,8 @@ async function loadTemplate() {
   if (!path) return;
   const data = await api("/api/config?path=" + encodeURIComponent(path));
   currentPath = data.path != null ? String(data.path) : path;
+  wsLcBatchCachedPlan = null;
+  wsLcBatchCachedPlanPath = "";
   let raw = data.config;
   if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {
     raw = {};

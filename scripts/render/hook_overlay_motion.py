@@ -25,7 +25,7 @@
 
 媒体轨在 ``overlay`` 前对辅助视频链追加 ``fade`` / ``scale``（离场 ``fade`` 仅 ``fade_out``）；文字轨用 ``drawtext`` 的 ``alpha``（入场淡入等；离场渐隐仅 ``fade_out``）与 ``x``/``y`` 表达式。
 
-**与前序钩子时间重叠时错位**：若某钩在画面上的结束时刻晚于后一钩的开始时刻，后一钩整体在垂直方向叠加像素偏移，减少与仍在显示的前序叠层挤在同一中心点。默认开启；可写 ``hook_stack_avoid_overlap: false`` 关闭。可选 ``hook_stack_step_px``（像素，约 24～200）覆盖默认步长（随画布高度估算）。
+**与前序钩子时间重叠时错位**：若某钩在画面上的结束时刻晚于后一钩的开始时刻，后一钩整体在垂直方向叠加像素偏移，减少与仍在显示的前序叠层挤在同一中心点。默认开启；可写 ``hook_stack_avoid_overlap: false`` 关闭。可选 ``hook_stack_step_px``（像素，约 24～200）覆盖默认步长（随画布高度估算）。``media_fill_canvas: true`` 的全幅钩**不做**垂直错位（须贴 ``(0,0)`` 盖住下层，图片窗结束后前序钩可继续显示）。
 """
 
 from __future__ import annotations
@@ -350,6 +350,7 @@ def hook_media_chain_suffix(
     pe = plan.enter
     px = plan.exit_p
     slide_ent = _slide_kind_active(pe)
+    # ``fill_canvas`` 全幅叠层须保持不透明，否则 fade_in 会透出下层仍在时间轴上的旧钩视频。
     need_fade_in = (not fill_canvas) and (
         slide_ent
         or pe
@@ -368,8 +369,6 @@ def hook_media_chain_suffix(
     # zoom_in：入场的「出现感」主要靠缩放，不对入场叠 fade
     if pe == "zoom_in":
         need_fade_in = False
-    if pe == "fade_in":
-        need_fade_in = True
     if pe == "none" and px == "none":
         return ""
     zoom_chain: list[str] = []

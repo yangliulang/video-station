@@ -43,11 +43,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from longcat_batch import (
+    LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
     batch_job_get,
     batch_job_new,
     batch_job_update,
     build_voice_segments_plan,
     default_batch_dir_rel,
+    prepare_batch_submit_audio,
     stitch_longcat_batch,
 )
 
@@ -4663,6 +4665,50 @@ def _wavespeed_parse_seed(raw: str) -> int:
     return v
 
 
+def _parse_optional_form_float(raw: str) -> float | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return None
+    if v <= 0 or v >= 1e7:
+        return None
+    return v
+
+
+def _audio_duration_for_url_submit(
+    audio_remote: str,
+    client_duration_sec: str,
+    *,
+    max_sec: float,
+) -> float:
+    """``audio_url`` 提交：优先用客户端上传时记录的时长，避免本机重复下载 WaveSpeed CDN。"""
+    client_dur = _parse_optional_form_float(client_duration_sec)
+    if client_dur is not None:
+        dur = client_dur
+    else:
+        try:
+            dur = _ffprobe_duration_seconds_any(audio_remote)
+        except HTTPException as e:
+            detail = str(getattr(e, "detail", e) or "").strip()
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "无法校验远程音频时长（直链可能已过期，或本机无法访问 WaveSpeed CDN）。"
+                    "请重新选择本地文件上传后再提交。"
+                    + (f"（{detail}）" if detail else "")
+                ),
+            ) from e
+    if dur > max_sec + 0.05:
+        raise HTTPException(
+            status_code=400,
+            detail=f"音频时长约 {dur:.1f}s，超过允许的 {max_sec:.0f}s",
+        )
+    return dur
+
+
 def _wavespeed_optional_media_url(label: str, raw: str) -> str | None:
     s = (raw or "").strip()
     if not s:
@@ -4782,6 +4828,10 @@ async def wavespeed_infinitetalk_submit(
     prompt: str = Form(""),
     resolution: str = Form("720p"),
     seed: str = Form("-1"),
+    audio_duration_sec: str = Form(
+        "",
+        description="客户端已知音频时长（秒）；audio_url 模式建议必传，避免服务端重复下载 CDN",
+    ),
 ) -> dict[str, Any]:
     """
     InfiniteTalk 请求体里的 audio/image 必须是 URL（见官方文档）。
@@ -4849,14 +4899,18 @@ async def wavespeed_infinitetalk_submit(
                 tf.write(audio_bytes)
                 tmp_audio = Path(tf.name)
             dur = _ffprobe_duration_seconds(tmp_audio)
+            if dur > _WAVESPEED_INF_MAX_AUDIO_SEC + 0.05:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"音频时长约 {dur:.1f}s，超过允许的 {_WAVESPEED_INF_MAX_AUDIO_SEC:.0f}s（10 分钟）",
+                )
         else:
             if audio_remote is None:
                 raise HTTPException(status_code=500, detail="内部错误：缺少音频 URL")
-            dur = _ffprobe_duration_seconds_any(audio_remote)
-        if dur > _WAVESPEED_INF_MAX_AUDIO_SEC + 0.05:
-            raise HTTPException(
-                status_code=400,
-                detail=f"音频时长约 {dur:.1f}s，超过允许的 {_WAVESPEED_INF_MAX_AUDIO_SEC:.0f}s（10 分钟）",
+            _audio_duration_for_url_submit(
+                audio_remote,
+                audio_duration_sec,
+                max_sec=_WAVESPEED_INF_MAX_AUDIO_SEC,
             )
     finally:
         if tmp_audio is not None:
@@ -4923,6 +4977,10 @@ async def wavespeed_longcat_submit(
     prompt: str = Form(""),
     resolution: str = Form("720p"),
     seed: str = Form("-1"),
+    audio_duration_sec: str = Form(
+        "",
+        description="客户端已知音频时长（秒）；audio_url 模式建议必传，避免服务端重复下载 CDN",
+    ),
 ) -> dict[str, Any]:
     """
     LongCat Avatar：图 + 音频 → 对口型数字人视频（不含 mask）。
@@ -4979,17 +5037,21 @@ async def wavespeed_longcat_submit(
                 tf.write(audio_bytes)
                 tmp_audio = Path(tf.name)
             dur = _ffprobe_duration_seconds(tmp_audio)
+            if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"音频时长约 {dur:.1f}s，超过 LongCat 允许的 "
+                        f"{_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s（与产品页单次/计费上限一致）"
+                    ),
+                )
         else:
             if audio_remote is None:
                 raise HTTPException(status_code=500, detail="内部错误：缺少音频 URL")
-            dur = _ffprobe_duration_seconds_any(audio_remote)
-        if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"音频时长约 {dur:.1f}s，超过 LongCat 允许的 "
-                    f"{_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s（与产品页单次/计费上限一致）"
-                ),
+            _audio_duration_for_url_submit(
+                audio_remote,
+                audio_duration_sec,
+                max_sec=_WAVESPEED_LONGCAT_MAX_AUDIO_SEC,
             )
     finally:
         if tmp_audio is not None:
@@ -5487,11 +5549,16 @@ def _longcat_batch_manifest_video(
     out_mp4: Path,
     root: Path,
 ) -> dict[str, Any]:
+    src_dur = seg.get("source_audio_duration_sec")
+    if src_dur is None:
+        src_dur = seg.get("audio_duration_sec")
     return {
         "id": str(seg.get("id", "")),
         "kind": str(seg.get("kind", "")),
         "video_rel": out_mp4.relative_to(root).as_posix(),
-        "pad_after_sec": seg.get("pad_after_sec"),
+        "source_audio_duration_sec": src_dur,
+        "audio_duration_sec": seg.get("audio_duration_sec"),
+        "pad_after_sec": 0.0,
     }
 
 
@@ -5540,16 +5607,29 @@ def _longcat_seg_signature(
     resolution: str,
     seed_int: int,
     prompt: str,
+    submit_trunc_sec: float | None = None,
 ) -> str:
-    """提交参数指纹：音频内容（大小+mtime）与图/分辨率/种子/提示词任一变化即视为新任务，
-    避免改了口播/参考图后仍复用旧的远端成片。"""
+    """提交参数指纹：源音频、句末截取时长与图/分辨率/种子/提示词任一变化即视为新任务。"""
     try:
         st = audio_path.stat()
         audio_sig = f"{st.st_size}:{int(st.st_mtime)}"
     except OSError:
         audio_sig = "na"
+    trunc_key = (
+        f"trunc:{float(submit_trunc_sec):.3f}"
+        if submit_trunc_sec is not None
+        else f"trunc:target:{LONGCAT_BATCH_SUBMIT_AUDIO_SEC:.2f}"
+    )
     raw = "|".join(
-        [audio_sig, str(image_url), str(resolution), str(seed_int), str(prompt or "")]
+        [
+            audio_sig,
+            trunc_key,
+            "trunc_mode:sentence",
+            str(image_url),
+            str(resolution),
+            str(seed_int),
+            str(prompt or ""),
+        ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
@@ -5623,6 +5703,29 @@ def _longcat_pred_reusable_id(out_dir: Path, sid: str, signature: str) -> str | 
     return pid or None
 
 
+def _longcat_batch_audio_for_submit(
+    source_path: Path,
+    out_dir: Path,
+    sid: str,
+    *,
+    spoken_text: str | None = None,
+) -> tuple[Path, float, float]:
+    """在约 20s 内于完整句末截取源口播供 WaveSpeed 提交；返回 (提交路径, 源时长, 提交时长)。"""
+    cache = out_dir / ".submit_audio"
+    return prepare_batch_submit_audio(
+        source_path,
+        cache,
+        sid,
+        max_sec=LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
+        spoken_text=spoken_text,
+    )
+
+
+def _longcat_segment_spoken_text(seg: dict[str, Any]) -> str | None:
+    raw = str(seg.get("submit_spoken_text") or "").strip()
+    return raw or None
+
+
 def _longcat_batch_thread_async_submit(
     *,
     jid: str,
@@ -5669,16 +5772,15 @@ def _longcat_batch_thread_async_submit(
         if not apath.is_file():
             batch_job_update(jid, status="failed", error=f"缺少音频：{seg.get('audio_rel')}")
             return
-        dur = _ffprobe_duration_seconds(apath)
-        if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
-            batch_job_update(
-                jid,
-                status="failed",
-                error=(
-                    f"{seg.get('audio_rel')} 时长 {dur:.1f}s "
-                    f"超过 LongCat 上限 {_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s"
-                ),
+        try:
+            submit_path, _source_dur, _submit_dur = _longcat_batch_audio_for_submit(
+                apath,
+                out_dir,
+                sid,
+                spoken_text=_longcat_segment_spoken_text(seg),
             )
+        except Exception as e:
+            batch_job_update(jid, status="failed", error=str(e))
             return
 
         signature = _longcat_seg_signature(
@@ -5687,6 +5789,7 @@ def _longcat_batch_thread_async_submit(
             resolution=body.resolution,
             seed_int=seed_int,
             prompt=body.prompt or "",
+            submit_trunc_sec=_submit_dur,
         )
         reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
         if reuse_pid:
@@ -5711,7 +5814,9 @@ def _longcat_batch_thread_async_submit(
                 jid,
                 current=f"异步提交 {submitted + 1}/{max(1, total - resume_done)} · {sid}",
             )
-            audio_url = _wavespeed_upload_media_binary(api_key, apath.read_bytes(), apath.name)
+            audio_url = _wavespeed_upload_media_binary(
+                api_key, submit_path.read_bytes(), submit_path.name
+            )
             pid = _wavespeed_longcat_submit_prediction(
                 api_key=api_key,
                 audio_url=audio_url,
@@ -5934,14 +6039,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     segments_done=done,
                     current=f"跳过已存在 · {sid}",
                 )
-                manifest_items.append(
-                    {
-                        "id": sid,
-                        "kind": kind,
-                        "video_rel": out_mp4.relative_to(root).as_posix(),
-                        "pad_after_sec": seg.get("pad_after_sec"),
-                    }
-                )
+                manifest_items.append(_longcat_batch_manifest_video(seg, out_mp4, root))
                 continue
             apath = (root / str(seg.get("audio_rel", ""))).resolve()
             if not apath.is_file():
@@ -5951,17 +6049,19 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     error=f"缺少音频：{seg.get('audio_rel')}",
                 )
                 return
-            dur = _ffprobe_duration_seconds(apath)
-            if dur > _WAVESPEED_LONGCAT_MAX_AUDIO_SEC + 0.05:
-                batch_job_update(
-                    jid,
-                    status="failed",
-                    error=(
-                        f"{seg.get('audio_rel')} 时长 {dur:.1f}s "
-                        f"超过 LongCat 上限 {_WAVESPEED_LONGCAT_MAX_AUDIO_SEC:.0f}s"
-                    ),
+            try:
+                submit_path, source_dur, submit_dur = _longcat_batch_audio_for_submit(
+                    apath,
+                    out_dir,
+                    sid,
+                    spoken_text=_longcat_segment_spoken_text(seg),
                 )
+            except Exception as e:
+                batch_job_update(jid, status="failed", error=str(e))
                 return
+            seg = dict(seg)
+            seg["source_audio_duration_sec"] = round(source_dur, 4)
+            seg["submit_audio_duration_sec"] = round(submit_dur, 4)
 
             def _fmt_elapsed(sec: float) -> str:
                 sec = max(0.0, sec)
@@ -5985,6 +6085,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                 resolution=body.resolution,
                 seed_int=seed_int,
                 prompt=body.prompt or "",
+                submit_trunc_sec=submit_dur,
             )
             reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
 
@@ -6003,7 +6104,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     audio_url = ""
                 else:
                     audio_url = _wavespeed_upload_media_binary(
-                        api_key, apath.read_bytes(), apath.name
+                        api_key, submit_path.read_bytes(), submit_path.name
                     )
                 vid_url = _wavespeed_longcat_submit_and_wait_video_url(
                     api_key=api_key,
@@ -6032,14 +6133,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
             _longcat_pred_set_status(out_dir, sid, "done")
             done += 1
             batch_job_update(jid, segments_done=done)
-            manifest_items.append(
-                {
-                    "id": sid,
-                    "kind": kind,
-                    "video_rel": out_mp4.relative_to(root).as_posix(),
-                    "pad_after_sec": seg.get("pad_after_sec"),
-                }
-            )
+            manifest_items.append(_longcat_batch_manifest_video(seg, out_mp4, root))
     except Exception as e:
         batch_job_update(jid, status="failed", error=str(e))
         return

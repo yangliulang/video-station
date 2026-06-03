@@ -34,7 +34,7 @@
   - `scenes[].bgm_segment`：根级 `bgm.enabled` 时，可仅用分镜 `path` 铺 bed（可无全局曲）；可选 `gain_db`、`loop`、`crossfade_in_sec`/`crossfade_out_sec`。根级 `bgm.segment_crossfade_sec` 控制镜间 acrossfade 默认时长
   - `render.audio_tracks`：可选分轨输出；`enabled: true` 时默认仅导出 `*_spoken.*`（口播），可用 `sidecar_scope: all` 额外导出 `*_full_mix.*` 与 `*_other.*`；`mux_multi_track` 控制是否写入同一 mp4 多音轨（默认 false）；`sidecar_format` 可选 `m4a`（默认）/`wav`
   - `scenes[].hooks.<id>`：纯文本叠层为 FFmpeg `drawtext`，**默认不画** `box` 半透明底（仅描边字）；根级 `hooks_defaults` 里写 `box: true` 可统一开启底；单钩可再覆盖。`boxcolor` / `boxborderw` 仅在 `box` 为真时生效。`hooks_defaults` 顶层可与 `hook_1` 等并列写 `font_size`、`box` 等标量，会并入每个 hook id 的合并配置。可选 **`font`**（或 **`font_family`** / **`font_name`**）：**系统字库中的字体名**（如 ``PingFang SC``、``Source Han Sans SC``），由 ``fc-match``（fontconfig）或常见目录扫描解析为 `fontfile`；解析失败时回退 `find_font_file()`。另可写 **`fontfile`** 为**本机绝对路径**作覆盖（不推荐模版内写死路径）。**叠层动效**（文案与图视频均适用）：`hook_enter` / `hook_exit` 为预设 id（同义 `enter_preset` / `exit_preset`、`hook_enter_preset` / `hook_exit_preset`），`hook_anim_duration_sec` 为入/出场时长（可选 `hook_enter_duration_sec` / `hook_exit_duration_sec`）；预设含 `none`、`fade_in`、`fade_out`、`slide_up` / `slide_down` / `slide_left` / `slide_right`、`zoom_in`（媒体为主）、`pop_in`、`paste` 等，见 ``scripts/render/hook_overlay_motion.py``。**多段递进叠画**：同一钩无显式可选 ``text``、无解析到的图/视频素材、``overlay_segments`` 至少 2 条且（可选）``overlay_stack_preset`` 指明集中叠画风格时，各段顺序入画、同框保留，见 ``scripts/render/hook_overlay_segments.py``；未写 ``duration_sec`` 时总长按字数/预设推断。**时间重叠错位**：前序钩仍显示时后序钩默认垂直错位以免挤在同一中心，可 `hook_stack_avoid_overlap: false` 关闭，或 `hook_stack_step_px` 调步长。**钩子音效**（与热词 SFX 同轨混入）：`sfx_enter` / `sfx_exit`（或 `hook_sfx_enter` / `hook_sfx_exit`，或嵌套 `hook_sfx: { enter: { path, gain_db, max_duration_sec, offset_sec }, exit: {…} }`）为相对项目根或 `audio` 库的路径；可选 `sfx_enter_gain_db` / `sfx_exit_gain_db`（默认约 -10）、`sfx_enter_max_duration_sec` / `sfx_exit_max_duration_sec`（默认约 0.8s）、`sfx_enter_offset_sec` / `sfx_exit_offset_sec`（相对叠层开始/结束时刻的秒偏移）。**跨镜叠层**（仅图/视频）：单钩 ``span_next_scene: true`` 时，本镜内叠层可拉长至镜尾，未播完的素材在**紧邻下一镜**正文段从 t=0 接续（``bridge_after`` 为独立拼接段，接续落在下一镜 ``part_*_v`` 上，不经过过渡片）；仅支持相邻镜，可链式延续多镜；接续段不重复叠 ``drawtext`` 文案、不播入场音效，离场音效在素材真正结束时播放
-  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**小窗**（默认与根级 ``background.media`` **视频底**同源并按**全片累计时间**取帧，与 ``background.media_playback_speed`` 一致；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。外形由 ``shape`` 控制：**方形**（默认，同义 ``square`` / ``rect`` / ``rectangle``）或 **圆形**（``circle`` / ``round`` / ``circular``）。对象内 ``enabled: true`` 时生效；内置默认几何见 ``DEFAULT_HOOK_NARRATION_PIP``（``margin_top_px`` **60**、``margin_left_px`` **22**、``margin_right_px`` **22**、``inner_scale`` **1.5**、``inner_offset_x`` **20**、``inner_offset_y`` **-40**、``shape`` **square**；可与根级 ``hooks_defaults.narration_pip`` 及单钩浅合并覆盖）。另可选 ``size_ratio``（方形为边长、圆形为直径，相对画布宽，默认 **0.2**）、``position``（仅 ``left`` / ``center`` / ``right``，默认 **left**；旧写法 ``top_left`` / ``top_right`` / 四角等会规范到此三者）、``margin_px``（未单独写的边暂缺时用，默认 **22**）、``margin_bottom_px``、``overlay_offset_x`` / ``overlay_offset_y``、圆形时 ``circle_feather_px`` 等。几何：**left** / **right** 为上沿 ``margin_top_px``（默认距顶 60px）、左右距边 ``margin_left_px`` / ``margin_right_px``（默认各 22px）；**center** 为**水平居中**，垂直方向与左右一致，取 ``margin_top_px``（默认距顶 60px；仍可加 ``overlay_offset_*`` 微调）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
+  - **`scenes[].hooks.<id>.narration_pip`**：全局口播视频**小窗**（默认与根级 ``background.media`` **视频底**同源；无视频底时可回退主轨 ``assets`` / ``default_assets`` 的 **video/media**；可写 ``video`` 覆盖为其它文件）。底片为 ``material/longcat_batch/.../longcat_stitched.mp4`` 时，**每镜**按拼接轴 ``sNNN`` 起点 seek（与单镜试跑一致），**不**用成片 ``t_cursor`` 累计（后者含 bridge/钩子静音等，与 LongCat 片段轴易漂移）。字幕/混音仍按成片时间线。外形由 ``shape`` 控制：**方形**（默认，同义 ``square`` / ``rect`` / ``rectangle``）或 **圆形**（``circle`` / ``round`` / ``circular``）。对象内 ``enabled: true`` 时生效；内置默认几何见 ``DEFAULT_HOOK_NARRATION_PIP``（``margin_top_px`` **60**、``margin_left_px`` **22**、``margin_right_px`` **22**、``inner_scale`` **1.5**、``inner_offset_x`` **20**、``inner_offset_y`` **-40**、``shape`` **square**；可与根级 ``hooks_defaults.narration_pip`` 及单钩浅合并覆盖）。另可选 ``size_ratio``（方形为边长、圆形为直径，相对画布宽，默认 **0.2**）、``position``（仅 ``left`` / ``center`` / ``right``，默认 **left**；旧写法 ``top_left`` / ``top_right`` / 四角等会规范到此三者）、``margin_px``（未单独写的边暂缺时用，默认 **22**）、``margin_bottom_px``、``overlay_offset_x`` / ``overlay_offset_y``、圆形时 ``circle_feather_px`` 等。几何：**left** / **right** 为上沿 ``margin_top_px``（默认距顶 60px）、左右距边 ``margin_left_px`` / ``margin_right_px``（默认各 22px）；**center** 为**水平居中**，垂直方向与左右一致，取 ``margin_top_px``（默认距顶 60px；仍可加 ``overlay_offset_*`` 微调）。启用时合成顺序为：钩子图/视频 + 热词 **media** → 小窗 → 钩子 **drawtext** + 热词 **text**（烧录字幕仍在更后），故小窗不被热词媒体或钩子媒体遮挡。
   - `bgm.global`：`gain_db` 为全局 bed 音量（dB，越大越响，如 -12 比 -20 更响）；可选 `boost_db`（同义 `gain_boost_db`）叠加到 `gain_db` 上，便于在保留基准电平时单独加大/减小配乐。钩子 ``is_mixin_timeline`` 为真时默认在叠层时段压低 BGM，显式 ``is_mute_bgm`` 可覆盖；钩后恢复
   - 钩子 ``is_mixin_timeline``：成片会按钩位把**正文口播分段重算**（插入与视频等长的静音）。分段配音若存在 ``minimax._pipeline_resolved_voice_id``（由 ``pipeline_06`` 写入）、或根级 ``minimax.voice_id``、或环境变量 ``MINIMAX_TTS_VOICE_ID``，则走 **MiniMax T2A**；否则回退根级 ``tts``（默认易为 ``say``）。标题轨仍用 ``*_title.mp3``。分段 T2A 与 ``pipeline_06`` 共用 **``minimax.cache``** 与 ``--no-minimax-cache`` / ``MINIMAX_VOICE_CACHE`` 开关，缓存文件在 ``<cache.dir>/mixin_t2a/<指纹>.mp3`` + 同目录 ``*.minimax.meta.json``（与整段 T2A sidecar 规则一致）。
   - `render.cache`：增量渲染缓存（`enabled`、`dir`，默认 `.render_cache`）；指纹命中则跳过同配置下的分镜时间线音频、分镜画面编码与 bridge 重算。`--no-cache` 或环境变量 `RENDER_CACHE=0` 强制全量重跑；根级 `render_debug: true` 时也不走缓存（等同关缓存），且指纹 stamp 带 `-rd` 后缀。分镜指纹里口播正文以**去钩稿**为准，另含 `hook_layout`（仅钩 id、在去钩稿中的起点，**不含**钩内字）；改钩内展示文案不使缓存失效
@@ -109,6 +109,11 @@ from load_json_config import (
     load_json_config,
     scene_skips_render_continue,
     truncate_scenes_at_render_break,
+)
+from longcat_stitch_timeline import (
+    attach_longcat_scene_align,
+    map_scene_local_to_stitch_media_sec,
+    resolve_background_timeline_base_sec,
 )
 from term_style import (
     SpinnerThread,
@@ -3232,9 +3237,15 @@ def append_narration_pip_to_bundle(
             continue
         win_dur = max(0.05, en - st)
         if use_bg_timeline:
-            G = float(scene.get("_scene_global_start_sec", 0.0) or 0.0)
-            src_start = max(0.0, G + st * bg_spd)
-            trim_dur_src = max(0.05, win_dur * bg_spd)
+            align = scene.get("_longcat_align")
+            if isinstance(align, dict):
+                src_start = map_scene_local_to_stitch_media_sec(align, st)
+                end_src = map_scene_local_to_stitch_media_sec(align, en)
+                trim_dur_src = max(0.05, end_src - src_start)
+            else:
+                G = float(scene.get("_scene_global_start_sec", 0.0) or 0.0)
+                src_start = max(0.0, G + st * bg_spd)
+                trim_dur_src = max(0.05, win_dur * bg_spd)
         else:
             trim_dur_src = win_dur
             src_start = _narration_pip_source_time_at_scene_t(plan, st, fb)
@@ -3439,8 +3450,12 @@ def append_scene_hooks_to_visual_bundle(
         img_p = (root / ikey).resolve() if ikey else None
         enable = f"between(t\\,{st:.3f}\\,{en:.3f})"
         win_dur = max(0.12, en - st)
+        _hk_fill = _hook_media_fill_canvas(cfg_h)
         _hk_stack_dep = hook_overlay_stack_depth(plan, j, st, float(duration), root)
         _hk_stack_dy = hook_stack_vertical_shift_px(_hk_stack_dep, int(height), cfg_h)
+        # 全幅铺底须贴 (0,0)；与前序钩时间重叠时默认垂直错位会下移/上移叠层，露出下层全幅视频。
+        if _hk_fill:
+            _hk_stack_dy = 0.0
         do_media = hook_phase in ("all", "media")
         do_drawtext = hook_phase in ("all", "drawtext")
 
@@ -3455,7 +3470,6 @@ def append_scene_hooks_to_visual_bundle(
                 vid_p, True, _hk_spd, canvas_fps
             )
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
-            _hk_fill = _hook_media_fill_canvas(cfg_h)
             _hk_msfx = hook_media_chain_suffix(
                 st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
             )
@@ -3493,7 +3507,6 @@ def append_scene_hooks_to_visual_bundle(
             nxt = f"hk{scene_idx}_{j}out"
             vf_scale = _hook_overlay_media_scale_filters(cfg_h, width, height)
             _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
-            _hk_fill = _hook_media_fill_canvas(cfg_h)
             _hk_msfx = hook_media_chain_suffix(
                 st, en, win_dur, _hk_mot, fill_canvas=_hk_fill
             )
@@ -12385,8 +12398,11 @@ def _append_background_visual_input(
         # 可能远超底视频自身时长。先按底视频长度取模回绕，避免 ``-ss`` 越过文件末尾导致
         # 解码 0 帧、产出空容器（nb_streams=0）。回绕后再判定是否需要循环铺满本段时长。
         eff_start = max(0.0, float(source_start_sec))
-        if vlen > 1e-6:
+        # longcat_stitched 为全片轴：禁止 fmod 回绕到片头，否则中后段口型错位
+        if vlen > 1e-6 and "longcat_batch" not in media_path.as_posix():
             eff_start = math.fmod(eff_start, vlen)
+        elif vlen > 1e-6:
+            eff_start = min(eff_start, max(0.0, vlen - 0.05))
         if vlen + 0.05 < eff_start + scene_duration:
             cmd.extend(["-stream_loop", "-1"])
         if eff_start > 1e-6:
@@ -12418,18 +12434,23 @@ def _append_background_visual_input(
     fc_parts.append(f"[0:v]{','.join(parts)}[{filter_out_label}]")
 
 
-def apply_background_source_offset_to_plan(plan: list[dict], scene_start_sec: float) -> list[dict]:
-    """让 background-only / intro-hold 分段按全片累计时间取 background.media。"""
-    base = max(0.0, float(scene_start_sec))
+def apply_background_source_offset_to_plan(
+    plan: list[dict], scene: dict[str, Any]
+) -> list[dict]:
+    """让 background-only / intro-hold 分段按 LongCat 口型轴（或回退成片累计）取 background.media。"""
+    align = scene.get("_longcat_align")
+    base = max(0.0, float(scene.get("_scene_global_start_sec", 0.0) or 0.0))
     out: list[dict] = []
     for item in plan:
         copied = dict(item)
         if copied.get("background_only") or copied.get("intro_hold"):
             rel = float(copied.get("timeline_start_sec", 0.0) or 0.0)
-            copied["source_start_sec"] = max(
-                0.0,
-                base + rel,
-            )
+            if isinstance(align, dict):
+                copied["source_start_sec"] = map_scene_local_to_stitch_media_sec(
+                    align, rel
+                )
+            else:
+                copied["source_start_sec"] = max(0.0, base + rel)
         out.append(copied)
     return out
 
@@ -13352,6 +13373,7 @@ def main() -> None:
         positional = [a for a in sys.argv[1:] if not str(a).startswith("-")]
         cfg_name = positional[0] if positional else "scene/pipeline_scene_template.json5"
         cfg_path = root / cfg_name
+        voice_stem = cfg_path.stem
         cfg = load_json_config(cfg_path)
         rb = truncate_scenes_at_render_break(cfg)
         if rb:
@@ -13515,7 +13537,16 @@ def main() -> None:
             skipped_render_continue.add(i)
             sc.pop("render_continue", None)
             continue
-        sc["_scene_global_start_sec"] = float(t_cursor)
+        timeline_base, _bg_align_hint = resolve_background_timeline_base_sec(
+            i,
+            t_cursor,
+            background_cfg,
+            root,
+            ffprobe_duration=ffprobe_duration,
+        )
+        if _bg_align_hint:
+            print(f"场景 {i + 1}: {_bg_align_hint}", file=sys.stderr)
+        sc["_scene_global_start_sec"] = float(timeline_base)
         sc["_pip_background_cfg"] = background_cfg
         _raw_scene_text = str(sc.get("text", "")).strip()
         _stripped_hooks, _hook_metas = parse_hook_markers(_raw_scene_text)
@@ -14128,7 +14159,26 @@ def main() -> None:
             raise SystemExit(f"场景 {i + 1}: 音轨生成失败")
         if visual_plan is None:
             raise SystemExit(f"场景 {i + 1}: 画面计划生成失败")
-        visual_plan = apply_background_source_offset_to_plan(visual_plan, t_cursor)
+        _align_speech = float(
+            sc.get("_body_narration_duration_sec")
+            or sc.get("_scene_speech_body_sec")
+            or speech_dur
+            or 0.0
+        )
+        _align_intro = float(sc.get("_scene_speech_intro_sec", 0.0) or 0.0)
+        _lc_hint = attach_longcat_scene_align(
+            sc,
+            i,
+            background_cfg=background_cfg,
+            root=root,
+            voice_stem=voice_stem,
+            align_speech_sec=_align_speech,
+            speech_intro_sec=_align_intro,
+            ffprobe_duration=ffprobe_duration,
+        )
+        if _lc_hint:
+            print(f"场景 {i + 1}: {_lc_hint}", file=sys.stderr)
+        visual_plan = apply_background_source_offset_to_plan(visual_plan, sc)
         v_payload = {
             "stamp": pipeline_cache_stamp(cfg),
             "schema": CACHE_SCHEMA_VERSION,

@@ -70,8 +70,9 @@
   "background": {
     "enabled": true,
     "color": "#081018",
-    "media": "material/longcat_batch/2026-05-21_ai-agents-front-end-design-layoffs/longcat_stitched.mp4",
-    "media_playback_speed": 1
+    "media": "material/longcat_batch/2026-06-03_korea_ai_chip_stock_boom/s000.mp4",
+    "media_playback_speed": 1,
+    "crop_offset_y": -20
   },
   "default_assets": {
     "mute_video": true,
@@ -79,6 +80,11 @@
   },
   "hooks_defaults": {
     "media_fill_canvas": false,
+    "mute_video": false,
+    "is_mixin_timeline": false,
+    "is_clear_before_hotwords": false,
+    "is_clear_before_hooks": false,
+    "span_next_scene": false,
     "is_mute_bgm": true,
     "narration_pip": {
       "inner_offset_x": 45,
@@ -87,7 +93,7 @@
   },
   "scenes": [
     {
-      "text": "<hook id=\"hook_1\"></hook>就在上周，我第一次近距离感受到：AI不是新闻标题，也不是朋友圈里的焦虑文，是真走进了办公室，走进了组织架构。我们部门裁了三分之一，设计砍了一半。那一刻我很清楚，过去半年大家还在问AI会不会替代设计和前端，这个问题已经不是未来时。今天我想讲清楚，这背后到底在变什么，普通人该怎么应对。",
+      "text": "就在<hook id=\"hook_1\">上周怎么了</hook>上周，<hook id=\"hook_2\"></hook>我第一次近距离感受到",
       "bridge_after": {
         "video": "brand/poster_video.mp4",
         "mix_video_gain_db": 1,
@@ -96,14 +102,22 @@
       },
       "hooks": {
         "hook_1": {
-          "media_fill_canvas": true,
-          "video": "material/1-2AI变革.mp4",
+          "text": "上周|怎|么了",
+          "duration_sec": 10,
+          "font_size": 150,
+          "font_color": "orange",
+          "border_w": 0,
           "is_clear_before_hotwords": true,
-          "mute_video": true,
-          "narration_pip": {
-            "size_ratio": 0.15,
-            "inner_offset_x": 45
-          }
+          "is_clear_before_hooks": true,
+          "hook_enter": "slide_down_wide",
+          "hook_exit": "slide_down",
+          "hook_anim_duration_sec": 1
+        },
+        "hook_2": {
+          "media_fill_canvas": true,
+          "video": "material/korea/1-1全球视角.mp4",
+          "is_clear_before_hotwords": true,
+          "is_clear_before_hooks": true
         }
       }
     },
@@ -137,5 +151,6 @@
       },
       "render_continue": true
     }
-  ]
+  ],
+  "render_debug": true
 }

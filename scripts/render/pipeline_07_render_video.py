@@ -3119,6 +3119,33 @@ def _narration_pip_video_decode_normalize_vf(canvas_w: int, canvas_h: int, canva
     )
 
 
+def _join_filter_complex_segments(
+    base_fc: str | None, parts: list[str]
+) -> str:
+    """拼接 filter_complex 片段，避免空前缀产生 ``;[label]``（ffmpeg: No such filter: ''）。"""
+    base = str(base_fc or "").strip().rstrip(";")
+    chunks = [str(p).strip().rstrip(";") for p in parts if p and str(p).strip()]
+    if not base:
+        return ";".join(chunks)
+    if not chunks:
+        return base
+    return base + ";" + ";".join(chunks)
+
+
+def _bootstrap_filter_complex_from_vf_line(bundle: dict[str, Any]) -> None:
+    """仅有 ``-vf`` 链、尚无 filter_complex 时，生成 ``[0:v]…[outfc]`` 供后续 overlay 引用。"""
+    fc = bundle.get("filter_complex")
+    vf_line = bundle.get("vf")
+    if fc or not vf_line:
+        return
+    vf_s = str(vf_line).strip()
+    if not vf_s:
+        return
+    bundle["filter_complex"] = f"[0:v]{vf_s}[outfc]"
+    bundle["vf"] = None
+    bundle.setdefault("filter_complex_out_label", "outfc")
+
+
 def append_narration_pip_to_bundle(
     bundle: dict[str, Any],
     scene: dict,
@@ -3160,12 +3187,8 @@ def append_narration_pip_to_bundle(
     clip_mask_vin: int | None = None
 
     vf_aux = list(bundle.get("vf_aux_inputs") or [])
+    _bootstrap_filter_complex_from_vf_line(bundle)
     fc = bundle.get("filter_complex")
-    vf_line = bundle.get("vf")
-    if vf_aux and not fc and vf_line:
-        fc = f"[0:v]{vf_line}[outfc]"
-        vf_line = None
-        bundle["vf"] = None
     cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     extra: list[str] = []
     if shell_path is not None:
@@ -3347,8 +3370,7 @@ def append_narration_pip_to_bundle(
 
     if not extra:
         return
-    fc_merged = str(fc or "").rstrip().rstrip(";") + ";" + ";".join(extra)
-    bundle["filter_complex"] = fc_merged
+    bundle["filter_complex"] = _join_filter_complex_segments(fc, extra)
     bundle["vf"] = None
     bundle["vf_aux_inputs"] = vf_aux
     bundle["filter_complex_out_label"] = cur
@@ -3419,12 +3441,9 @@ def append_scene_hooks_to_visual_bundle(
     ff = find_font_file()
     vf_aux = list(bundle.get("vf_aux_inputs") or [])
     next_in = 1 + len(vf_aux)
+    _bootstrap_filter_complex_from_vf_line(bundle)
     fc = bundle.get("filter_complex")
     vf_line = bundle.get("vf")
-    if need_aux and not fc and vf_line:
-        fc = f"[0:v]{vf_line}[outfc]"
-        vf_line = None
-        bundle["vf"] = None
     cur = str(bundle.get("filter_complex_out_label") or "outfc").strip() or "outfc"
     extra_parts: list[str] = []
     vf_draw_parts: list[str] = []
@@ -3562,8 +3581,7 @@ def append_scene_hooks_to_visual_bundle(
             vf_draw_parts.append(dt)
 
     if extra_parts:
-        fc_merged = str(fc).rstrip().rstrip(";") + ";" + ";".join(extra_parts)
-        bundle["filter_complex"] = fc_merged
+        bundle["filter_complex"] = _join_filter_complex_segments(fc, extra_parts)
         bundle["vf"] = None
         bundle["vf_aux_inputs"] = vf_aux
         bundle["filter_complex_out_label"] = cur

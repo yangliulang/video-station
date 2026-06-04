@@ -2895,6 +2895,9 @@ function wireStaticDetailsOpenPersistence() {
     "hookMgrMediaModPath",
     "hookMgrMediaModTiming",
     "hookMgrMediaModSize",
+    "hookInsertMediaModPath",
+    "hookInsertMediaModTiming",
+    "hookInsertMediaModSize",
     "hwDlgExtra",
   ];
   ids.forEach((id) => {
@@ -6108,7 +6111,7 @@ function fillHooksDefaultsFormFromCfg() {
     // 媒体钩子默认
     mediaFillCanvasEl.checked = !!defaults.media_fill_canvas;
     mediaSizeScaleEl.value = defaults.media_size?.scale != null ? String(defaults.media_size.scale) : "";
-    muteVideoEl.checked = defaults.mute_video !== false;
+    muteVideoEl.checked = hookCfgPipelineFlag(defaults.mute_video);
     lowVolumeEl.value = defaults.low_volume != null ? String(defaults.low_volume) : "";
     mediaPlaybackSpeedEl.value = defaults.media_playback_speed != null ? String(defaults.media_playback_speed) : "";
     mixinTimelineEl.checked = !!defaults.is_mixin_timeline;
@@ -6116,7 +6119,7 @@ function fillHooksDefaultsFormFromCfg() {
     clearHooksEl.checked = !!defaults.is_clear_before_hooks;
     const spanNextDefEl = $("hooksDefaultsSpanNextScene");
     if (spanNextDefEl) spanNextDefEl.checked = !!defaults.span_next_scene;
-    muteBgmEl.checked = defaults.is_mute_bgm !== false;
+    muteBgmEl.checked = hookCfgPipelineFlag(defaults.is_mute_bgm);
 
     setHookMotionSelectValue(hookEnterDefEl, hookMotionEnterFromCfg(defaults));
     setHookMotionSelectValue(hookExitDefEl, hookMotionExitFromCfg(defaults));
@@ -6213,7 +6216,7 @@ function collectHooksDefaultsIntoCfg() {
       defaults.media_size = { scale };
     }
   }
-  if (!muteVideoEl.checked) defaults.mute_video = false;
+  defaults.mute_video = !!muteVideoEl.checked;
   if (lowVolumeEl.value.trim()) {
     const vol = parseFloat(lowVolumeEl.value);
     if (!isNaN(vol) && vol >= 0 && vol <= 1) {
@@ -6226,12 +6229,12 @@ function collectHooksDefaultsIntoCfg() {
       defaults.media_playback_speed = speed;
     }
   }
-  if (mixinTimelineEl.checked) defaults.is_mixin_timeline = true;
-  if (clearHotwordsEl.checked) defaults.is_clear_before_hotwords = true;
-  if (clearHooksEl.checked) defaults.is_clear_before_hooks = true;
+  defaults.is_mixin_timeline = !!mixinTimelineEl.checked;
+  defaults.is_clear_before_hotwords = !!clearHotwordsEl.checked;
+  defaults.is_clear_before_hooks = !!clearHooksEl.checked;
   const spanNextDefEl = $("hooksDefaultsSpanNextScene");
-  if (spanNextDefEl && spanNextDefEl.checked) defaults.span_next_scene = true;
-  if (muteBgmEl.checked) defaults.is_mute_bgm = true;
+  if (spanNextDefEl) defaults.span_next_scene = !!spanNextDefEl.checked;
+  defaults.is_mute_bgm = !!muteBgmEl.checked;
 
   const hEn = hookMotionReadSelect(hookEnterDefEl);
   const hEx = hookMotionReadSelect(hookExitDefEl);
@@ -6756,69 +6759,63 @@ function hookDrawtextBoxTruthy(v) {
   return false;
 }
 
-/** 多段 overlay_segments 集中叠画：与 scripts/render/hook_overlay_segments.py 预设 id 一致。 */
-const HOOK_OVERLAY_STACK_PRESET_ENTRIES = [
-  ["stack_fade_center", "经典居中 · 递进淡入（默认）"],
-  ["stack_slide_lower_third", "下三分之一 · 上移递进"],
-  ["stack_pop_highlight", "强调弹入 · 略偏中下"],
-  ["stack_paste_cards", "贴纸拍下 · 轻描边盒"],
-  ["stack_slide_banner_left", "左侧条幅 · 横滑入画"],
-  ["stack_minimal_corner", "右上轻量 · 小字简报"],
-  ["stack_kinetic_title", "动感大字 · 强弹跳"],
-  ["stack_soft_upper", "画面上部 · 柔和渐入"],
-];
-
-function ensureHookOverlayStackPresetSelectOptions(selectEl) {
-  if (
-    !selectEl ||
-    String(selectEl.getAttribute("data-overlay-stack-options") || "") === "1"
-  )
-    return;
-  selectEl.setAttribute("data-overlay-stack-options", "1");
-  selectEl.innerHTML = "";
-  const z = document.createElement("option");
-  z.value = "";
-  z.textContent = "默认（stack_fade_center）";
-  selectEl.appendChild(z);
-  for (const [val, lab] of HOOK_OVERLAY_STACK_PRESET_ENTRIES) {
-    const o = document.createElement("option");
-    o.value = val;
-    o.textContent = lab;
-    selectEl.appendChild(o);
-  }
+/** 与 pipeline `_hook_is_clear_before_hotwords_flag` / `_hook_is_clear_before_hooks_flag` 一致。 */
+function hookCfgPipelineFlag(v) {
+  if (v === true) return true;
+  if (v === false || v === null || v === undefined) return false;
+  if (typeof v === "number") return v !== 0;
+  if (typeof v === "string") return /^(1|true|yes|on)$/i.test(v.trim());
+  return false;
 }
 
-function overlayStackPresetValueFromMerged(m) {
-  if (!m || typeof m !== "object") return "";
-  const raw = m.overlay_stack_preset;
-  const s =
-    raw != null && String(raw).trim() !== ""
-      ? String(raw).trim().toLowerCase()
-      : "";
-  if (
-    HOOK_OVERLAY_STACK_PRESET_ENTRIES.some(function (pair) {
-      return pair[0] === s;
-    })
-  )
-    return s;
-  return "";
+/** 本分镜 `scenes[i].hooks[id]`（管理窗展示本条 JSON，不掺 hooks_defaults）。 */
+function getPerHookCfg(sceneIdx, hid) {
+  if (!cfg || sceneIdx < 0) return {};
+  const sc = cfg.scenes[sceneIdx];
+  const h = sc && sc.hooks && sc.hooks[hid];
+  return h && typeof h === "object" && !Array.isArray(h) ? { ...h } : {};
 }
 
-/** 插入钩子时：从 textarea + 下拉写入 <code>overlay_segments</code> / <code>overlay_stack_preset</code>（与「管理 hooks」一致）。 */
-function applyHookInsertOverlaySegmentsAndPreset(cfgObj) {
-  if (!cfgObj || typeof cfgObj !== "object") return;
-  const ta = $("hookInsertOverlaySegments");
-  if (ta) {
-    const lines = String(ta.value || "")
-      .split(/\r?\n/)
-      .map((x) => String(x != null ? x : "").trim())
-      .filter(Boolean);
-    if (lines.length) cfgObj.overlay_segments = lines;
+function perHookHasKey(per, key) {
+  return !!(per && Object.prototype.hasOwnProperty.call(per, key));
+}
+
+function perHookFormBool(per, key) {
+  if (!perHookHasKey(per, key)) return false;
+  return hookCfgPipelineFlag(per[key]);
+}
+
+function perHookFormNumberStr(per, key) {
+  if (!perHookHasKey(per, key)) return "";
+  const x = per[key];
+  return x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
+}
+
+function perHookFormStr(per, key) {
+  if (!perHookHasKey(per, key)) return "";
+  return per[key] != null ? String(per[key]) : "";
+}
+
+/** 管理窗「保留 BGM」：仅本条显式 `is_mute_bgm: false` 时勾选。 */
+function perHookKeepBgmChecked(per) {
+  return perHookHasKey(per, "is_mute_bgm") && per.is_mute_bgm === false;
+}
+
+/** 与 pipeline `_hook_media_fill_canvas` 展示：本条显式键优先，否则有素材且无 media_size 小框时默认铺满。 */
+function perHookMediaFillCanvasChecked(per) {
+  if (perHookHasKey(per, "media_fill_canvas")) {
+    return hookCfgPipelineFlag(per.media_fill_canvas);
   }
-  ensureHookOverlayStackPresetSelectOptions($("hookInsertOverlayStackPreset"));
-  const sel = $("hookInsertOverlayStackPreset");
-  const pr = sel != null && sel.value != null ? String(sel.value).trim() : "";
-  if (pr) cfgObj.overlay_stack_preset = pr;
+  const ms =
+    per.media_size && typeof per.media_size === "object" ? per.media_size : {};
+  if (Object.keys(ms).length > 0) return false;
+  const vk = (x) => x != null && String(x).trim() !== "";
+  return !!(
+    vk(per.video) ||
+    vk(per.path) ||
+    vk(per.image) ||
+    vk(per.img)
+  );
 }
 
 /** 与 `scripts/render/hook_overlay_motion.py` 中预设 id 一致（供 Web 下拉框）。 */
@@ -7104,6 +7101,10 @@ function fillHookInsertSfxFromCfg(d) {
   const gx = $("hookInsertSfxExitGainDb");
   if (ge) ge.value = hookSfxGainFromCfg(d, "enter");
   if (gx) gx.value = hookSfxGainFromCfg(d, "exit");
+  if ($("hookInsertSfxEnterMaxDur"))
+    $("hookInsertSfxEnterMaxDur").value = hookSfxMaxDurFromCfg(d, "enter");
+  if ($("hookInsertSfxExitMaxDur"))
+    $("hookInsertSfxExitMaxDur").value = hookSfxMaxDurFromCfg(d, "exit");
 }
 
 function fillHookMgrSfxFromCfg(m) {
@@ -7317,6 +7318,86 @@ function formatHookMgrOptionLabel(id, innerRaw) {
   return id + " — " + short;
 }
 
+/** hooks 管理弹窗打开时优先读口播 textarea（尚未 collect 的编辑也在内）。 */
+function sceneTextForHookMgrScene(sceneIdx) {
+  if (!cfg || sceneIdx < 0) return "";
+  const row = document.querySelector("#sceneEditor .scene-row");
+  if (row && String(row.dataset.index || "") === String(sceneIdx)) {
+    const ta = row.querySelector("textarea.scene-text");
+    if (ta) return ta.value;
+  }
+  const sc = cfg.scenes[sceneIdx];
+  return sc && sc.text != null ? String(sc.text) : "";
+}
+
+function isHookMgrDialogOpen() {
+  const dlg = $("hookMgrDlg");
+  return !!(dlg && dlg.open);
+}
+
+/**
+ * 管理窗「叠层文案 text」：本条显式写了 hooks[id].text 则用配置；
+ * 否则无根级默认叠字时展示并跟随正文钩内（dataset.hookTextFollowsInner）。
+ */
+function resolveHookMgrTextFieldValue(sceneIdx, hid) {
+  const sceneText = sceneTextForHookMgrScene(sceneIdx);
+  const inner = extractHookInnerById(sceneText, hid);
+  const sc = cfg && cfg.scenes[sceneIdx];
+  const per =
+    sc && sc.hooks && typeof sc.hooks === "object" ? sc.hooks[hid] : null;
+  if (per && Object.prototype.hasOwnProperty.call(per, "text")) {
+    return {
+      value: per.text != null ? String(per.text) : "",
+      followsInner: false,
+    };
+  }
+  const m = getMergedHookCfg(sceneIdx, hid);
+  const defText =
+    m && m.text != null && String(m.text).trim() !== ""
+      ? String(m.text)
+      : "";
+  if (defText) {
+    return { value: defText, followsInner: false };
+  }
+  return { value: inner, followsInner: true };
+}
+
+function applyHookMgrTextFieldUi(sceneIdx, hid) {
+  const tt = $("hookMgrText");
+  if (!tt) return;
+  const { value, followsInner } = resolveHookMgrTextFieldValue(sceneIdx, hid);
+  tt.value = value;
+  if (followsInner) tt.dataset.hookTextFollowsInner = "1";
+  else delete tt.dataset.hookTextFollowsInner;
+}
+
+function refreshHookMgrSelectLabelsFromSceneText(sceneIdx) {
+  const sel = $("hookMgrSelect");
+  if (!sel) return;
+  const text = sceneTextForHookMgrScene(sceneIdx);
+  for (const opt of sel.options) {
+    if (!opt.value) continue;
+    opt.textContent = formatHookMgrOptionLabel(
+      opt.value,
+      extractHookInnerById(text, opt.value)
+    );
+  }
+}
+
+/** 口播正文变更时刷新管理窗下拉摘要与「跟随钩内」的叠层文案输入框。 */
+function refreshHookMgrLiveFromSceneText() {
+  if (!isHookMgrDialogOpen() || hookMgrSceneIdx < 0) return;
+  const sceneIdx = hookMgrSceneIdx;
+  refreshHookMgrSelectLabelsFromSceneText(sceneIdx);
+  const sel = $("hookMgrSelect");
+  const hid = sel && sel.value;
+  if (!hid) return;
+  const tt = $("hookMgrText");
+  if (!tt || tt.dataset.hookTextFollowsInner !== "1") return;
+  const inner = extractHookInnerById(sceneTextForHookMgrScene(sceneIdx), hid);
+  tt.value = inner;
+}
+
 let hookInsertTa = null;
 let hookInsertSceneIdx = -1;
 /** 打开插入钩子弹窗瞬间的选区；失焦后 selectionStart/End 不可靠，插入时必须用这个。 */
@@ -7341,36 +7422,39 @@ function hookMediaFieldKeyFromPath(p) {
 
 function syncHookInsertKindUI() {
   const kind = getHookInsertKind();
-  const isText = kind === "text";
-  const rowMedia = $("hookInsertRowMedia");
-  const rowText = $("hookInsertRowText");
+  const showText = kind === "text";
+  const showMedia = kind === "media";
+  const bt = $("hookInsertBlockText");
+  const bm = $("hookInsertBlockMedia");
+  if (bt) {
+    bt.hidden = !showText;
+    bt.setAttribute("aria-hidden", showText ? "false" : "true");
+  }
+  if (bm) {
+    bm.hidden = !showMedia;
+    bm.setAttribute("aria-hidden", showMedia ? "false" : "true");
+  }
   const lbl = $("hookInsertInnerLbl");
-  const hintT = $("hookInsertHintText");
-  const hintM = $("hookInsertHintMedia");
-  if (rowText) {
-    rowText.hidden = !isText;
-    rowText.setAttribute("aria-hidden", isText ? "false" : "true");
-  }
-  if (rowMedia) {
-    rowMedia.hidden = isText;
-    rowMedia.setAttribute("aria-hidden", isText ? "true" : "false");
-  }
   if (lbl) {
-    lbl.textContent = isText
-      ? "叠层文案（必填；写入钩内，成片 drawtext）"
+    lbl.textContent = showText
+      ? "钩内展示文案（写入正文标记，必填）"
       : "钩内展示文案（可选；叠层画面以素材为准）";
   }
-  if (hintT) hintT.hidden = !isText;
-  if (hintM) hintM.hidden = isText;
-  const insOvlFs = $("hookInsertFsOverlayStack");
-  if (insOvlFs) {
-    insOvlFs.hidden = !isText;
-    insOvlFs.setAttribute("aria-hidden", isText ? "false" : "true");
+  const mhFs = $("hookInsertFsMaterialHint");
+  if (mhFs) {
+    mhFs.hidden = !showMedia;
+    mhFs.setAttribute("aria-hidden", showMedia ? "false" : "true");
   }
-  refreshHookInsertPlaybackSpeedVisibility();
-  refreshHookInsertMediaFillCanvasVisibility();
-  refreshHookInsertMediaOverlayDurationVisibility();
+  refreshHookFormMediaVideoOnlyUI("hookInsert");
+  refreshHookFormMediaFillCanvasVisibility("hookInsert");
+  refreshHookFormMediaOverlayDurationVisibility("hookInsert");
+  refreshHookFormTimelineBgmFieldsetLegend("hookInsert");
+  syncHookInsertMsModeUI();
   syncHookInsertNarrationPipOptsVisibility();
+}
+
+function syncHookInsertMsModeUI() {
+  syncHookFormMsModeUI("hookInsert");
 }
 
 /** 合并后的 hooks 配置推断管理窗「文案 / 素材」 */
@@ -7400,50 +7484,60 @@ function syncHookMgrKindUI() {
     bm.hidden = !showMedia;
     bm.setAttribute("aria-hidden", showMedia ? "false" : "true");
   }
-  const ovlFs = $("hookMgrFsOverlayStack");
-  if (ovlFs) {
-    ovlFs.hidden = !showText;
-    ovlFs.setAttribute("aria-hidden", showText ? "false" : "true");
-  }
   const mhFs = $("hookMgrFsMaterialHint");
   if (mhFs) {
     mhFs.hidden = !showMedia;
     mhFs.setAttribute("aria-hidden", showMedia ? "false" : "true");
   }
-  refreshHookMgrMediaVideoOnlyUI();
-  refreshHookMgrMediaFillCanvasVisibility();
-  refreshHookMgrMediaOverlayDurationVisibility();
-  refreshHookMgrTimelineBgmFieldsetLegend();
+  refreshHookFormMediaVideoOnlyUI("hookMgr");
+  refreshHookFormMediaFillCanvasVisibility("hookMgr");
+  refreshHookFormMediaOverlayDurationVisibility("hookMgr");
+  refreshHookFormTimelineBgmFieldsetLegend("hookMgr");
   syncHookMgrMsModeUI();
   syncHookMgrNarrationPipOptsVisibility();
 }
 
+function hookFormGetKind(prefix) {
+  return prefix === "hookMgr" ? getHookMgrKind() : getHookInsertKind();
+}
+
+function hookFormGetMaterialBase(prefix) {
+  return prefix === "hookMgr"
+    ? getHookMgrMaterialBaseFromUi()
+    : getHookInsertMaterialBaseFromUi();
+}
+
 /**
- * 纯文案：仅 is_clear_before_hotwords 有意义 →「与热词叠层」。
+ * 纯文案：仅 is_clear_before_hotwords 有意义 →「与前一个热词 、钩子的叠层关系」。
  * 图/视频素材：按拼接路径判断；仅视频时显示口播时间线 / mixin BGM 项，Legend 用全标题。
  */
-function refreshHookMgrTimelineBgmFieldsetLegend() {
-  const fs = $("hookMgrFieldsetTimelineBgmHw");
+function refreshHookFormTimelineBgmFieldsetLegend(prefix) {
+  const fs = $(`${prefix}FieldsetTimelineBgmHw`);
   if (!fs) return;
   const leg = fs.querySelector("legend");
   if (!leg) return;
-  const kind = getHookMgrKind();
+  const kind = hookFormGetKind(prefix);
   if (kind === "text") {
-    leg.textContent = "与热词叠层";
+    leg.textContent = "与前一个热词 、钩子的叠层关系";
     return;
   }
-  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
-  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const pathRaw = ($(`${prefix}Video`) && $(`${prefix}Video`).value || "").trim();
+  const full = materialJoin(hookFormGetMaterialBase(prefix), pathRaw);
   const isVid = !!(full && isVideoPath(full));
-  leg.textContent = isVid ? "口播时间线 · BGM · 热词" : "与热词叠层";
+  leg.textContent = isVid ? "口播时间线 · BGM · 热词" : "与前一个热词 、钩子的叠层关系";
 }
 
-function syncHookMgrMsModeUI() {
+function refreshHookMgrTimelineBgmFieldsetLegend() {
+  refreshHookFormTimelineBgmFieldsetLegend("hookMgr");
+}
+
+function syncHookFormMsModeUI(prefix) {
   const mode =
-    document.querySelector('input[name="hookMgrMsMode"]:checked')?.value ||
-    "scale";
-  const rs = $("hookMgrRowMsScale");
-  const rw = $("hookMgrRowMsWh");
+    document.querySelector(
+      `input[name="${prefix}MsMode"]:checked`
+    )?.value || "scale";
+  const rs = $(`${prefix}RowMsScale`);
+  const rw = $(`${prefix}RowMsWh`);
   const hideScale = mode !== "scale";
   const hideWh = mode !== "wh";
   if (rs) {
@@ -7456,12 +7550,16 @@ function syncHookMgrMsModeUI() {
   }
 }
 
-/** 插入钩子：勾选「铺满画布」时隐藏 scale，保存时不写 media_size。 */
-function refreshHookInsertMediaFillCanvasVisibility() {
-  const wrap = $("hookInsertMediaSizeWrap");
-  const cb = $("hookInsert_media_fill_canvas");
+function syncHookMgrMsModeUI() {
+  syncHookFormMsModeUI("hookMgr");
+}
+
+/** 勾选「铺满画布」时隐藏 media_size 模式与数值行。 */
+function refreshHookFormMediaFillCanvasVisibility(prefix) {
+  const wrap = $(`${prefix}MediaSizeWrap`);
+  const cb = $(`${prefix}_media_fill_canvas`);
   if (!wrap || !cb) return;
-  if (getHookInsertKind() !== "media") {
+  if (hookFormGetKind(prefix) !== "media") {
     wrap.hidden = true;
     wrap.setAttribute("aria-hidden", "true");
     return;
@@ -7471,19 +7569,12 @@ function refreshHookInsertMediaFillCanvasVisibility() {
   wrap.setAttribute("aria-hidden", hide ? "true" : "false");
 }
 
-/** 管理 hooks：勾选「铺满画布」时隐藏 media_size 模式与数值行。 */
+function refreshHookInsertMediaFillCanvasVisibility() {
+  refreshHookFormMediaFillCanvasVisibility("hookInsert");
+}
+
 function refreshHookMgrMediaFillCanvasVisibility() {
-  const wrap = $("hookMgrMediaSizeWrap");
-  const cb = $("hookMgr_media_fill_canvas");
-  if (!wrap || !cb) return;
-  if (getHookMgrKind() !== "media") {
-    wrap.hidden = true;
-    wrap.setAttribute("aria-hidden", "true");
-    return;
-  }
-  const hide = !!cb.checked;
-  wrap.hidden = hide;
-  wrap.setAttribute("aria-hidden", hide ? "true" : "false");
+  refreshHookFormMediaFillCanvasVisibility("hookMgr");
 }
 
 /** 插入钩子弹窗：纯文案选项用根级 hooks_defaults 预填（与 hooks 卡片一致）。 */
@@ -7512,31 +7603,168 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (bc) bc.value = d.boxcolor != null ? String(d.boxcolor) : "";
   if (bbw) bbw.value = d.boxborderw != null ? String(d.boxborderw) : "";
   if (boxEl) boxEl.checked = hookDrawtextBoxTruthy(d.box);
-  if (cl) cl.checked = d.is_clear_before_hotwords !== false;
+  if (cl) cl.checked = hookCfgPipelineFlag(d.is_clear_before_hotwords);
   const ch = $("hookInsertClearHooks");
-  if (ch) ch.checked = d.is_clear_before_hooks !== false;
+  if (ch) ch.checked = hookCfgPipelineFlag(d.is_clear_before_hooks);
   const spanIns = $("hookInsertSpanNextScene");
   if (spanIns) spanIns.checked = !!d.span_next_scene;
+  const txIns = $("hookInsertText");
+  if (txIns) txIns.value = "";
+  const lvIns = $("hookInsertLowVol");
+  if (lvIns) {
+    const lv = d.low_volume;
+    lvIns.value =
+      lv != null && !Number.isNaN(Number(lv)) ? String(lv) : "";
+  }
+  const mxIns = $("hookInsertMixin");
+  if (mxIns) mxIns.checked = !!d.is_mixin_timeline;
+  const kbIns = $("hookInsertKeepBgm");
+  if (kbIns) kbIns.checked = d.is_mute_bgm === false;
+  const mhIns = $("hookInsertMaterialHintAi");
+  if (mhIns) mhIns.value = "";
+  const scM = document.querySelector(
+    'input[name="hookInsertMsMode"][value="scale"]'
+  );
+  if (scM) scM.checked = true;
+  const mwIns = $("hookInsertMsW");
+  const mhIns2 = $("hookInsertMsH");
+  const scIns = $("hookInsertScale");
+  if (mwIns) mwIns.value = "";
+  if (mhIns2) mhIns2.value = "";
+  if (scIns) scIns.value = "";
+  const insMediaRow = $("hookInsertMediaPathRow");
+  if (insMediaRow) pathRowSetExplicitOff(insMediaRow, false);
   const hf = $("hookInsertHookFont");
   if (hf) hf.value = d.font != null ? String(d.font) : "";
-  const osTa = $("hookInsertOverlaySegments");
-  if (osTa) {
-    const arr = normalizeHookOverlaySegmentsArray(d.overlay_segments);
-    osTa.value = arr.length ? arr.join("\n") : "";
-  }
-  const osSel = $("hookInsertOverlayStackPreset");
-  ensureHookOverlayStackPresetSelectOptions(osSel);
-  if (osSel) {
-    const pv = overlayStackPresetValueFromMerged(d);
-    osSel.value =
-      pv && [...osSel.options].some((op) => op.value === pv) ? pv : "";
-  }
   fillHookMotionFieldsFromCfg(d);
+}
+
+/** 从钩子表单（插入 / 管理）收集图·视频 media 配置。 */
+function buildHookMediaCfgFromForm(prefix) {
+  const o = {};
+  const mediaRow = $(`${prefix}MediaPathRow`);
+  const explicitNoMedia = mediaRow && pathRowIsExplicitOff(mediaRow);
+  const fullBleed =
+    $(`${prefix}_media_fill_canvas`) &&
+    $(`${prefix}_media_fill_canvas`).checked;
+  if (fullBleed) {
+    o.media_fill_canvas = true;
+  } else {
+    o.media_fill_canvas = false;
+    const msMode =
+      document.querySelector(`input[name="${prefix}MsMode"]:checked`)
+        ?.value || "scale";
+    if (msMode === "wh") {
+      const wRaw = ($(`${prefix}MsW`) && $(`${prefix}MsW`).value || "").trim();
+      const hRaw = ($(`${prefix}MsH`) && $(`${prefix}MsH`).value || "").trim();
+      const w = parseFloat(wRaw);
+      const h = parseFloat(hRaw);
+      o.media_size = {};
+      if (!Number.isNaN(w) && w > 0) o.media_size.width = w;
+      if (!Number.isNaN(h) && h > 0) o.media_size.height = h;
+      if (
+        o.media_size.width == null &&
+        o.media_size.height == null
+      ) {
+        const scaleRaw = ($(`${prefix}Scale`) && $(`${prefix}Scale`).value) || "";
+        const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
+        o.media_size = {
+          scale: Number.isNaN(scale) ? 100 : scale,
+        };
+      }
+    } else {
+      const scaleRaw = ($(`${prefix}Scale`) && $(`${prefix}Scale`).value) || "";
+      const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
+      o.media_size = {
+        scale: Number.isNaN(scale) ? 100 : scale,
+      };
+    }
+  }
+  const pathRaw = (($(`${prefix}Video`) && $(`${prefix}Video`).value) || "").trim();
+  const pathFinal = materialJoin(hookFormGetMaterialBase(prefix), pathRaw);
+  if (explicitNoMedia && !pathFinal) {
+    o.video = null;
+    o.image = null;
+  } else if (pathFinal) {
+    o[hookMediaFieldKeyFromPath(pathFinal)] = pathFinal;
+  }
+  if (fullBleed) {
+    o.is_clear_before_hotwords = true;
+  } else if ($(`${prefix}ClearHw`)) {
+    o.is_clear_before_hotwords = !!$(`${prefix}ClearHw`).checked;
+  }
+  if ($(`${prefix}ClearHooks`)) {
+    o.is_clear_before_hooks = !!$(`${prefix}ClearHooks`).checked;
+  }
+  if ($(`${prefix}SpanNextScene`)) {
+    o.span_next_scene = !!$(`${prefix}SpanNextScene`).checked;
+  }
+  if (pathFinal && isVideoPath(pathFinal)) {
+    const lvRaw = ($(`${prefix}LowVol`) && $(`${prefix}LowVol`).value) || "";
+    if (lvRaw.trim() !== "") {
+      const lv = parseFloat(lvRaw);
+      if (!Number.isNaN(lv)) o.low_volume = lv;
+    }
+    if ($(`${prefix}MuteVideo`)) {
+      o.mute_video = !!$(`${prefix}MuteVideo`).checked;
+    }
+    if ($(`${prefix}Mixin`)) {
+      o.is_mixin_timeline = !!$(`${prefix}Mixin`).checked;
+    }
+    if ($(`${prefix}KeepBgm`)) {
+      o.is_mute_bgm = !$(`${prefix}KeepBgm`).checked;
+    }
+    const pbsEl = $(`${prefix}_media_playback_speed`);
+    const spdRaw =
+      pbsEl && pbsEl.value != null ? String(pbsEl.value).trim() : "";
+    if (spdRaw !== "") {
+      const n = parseFloat(spdRaw);
+      if (!Number.isNaN(n)) o.media_playback_speed = n;
+    }
+  }
+  if (pathFinal) {
+    const mdRaw =
+      $(`${prefix}MediaDurationSec`) &&
+      String($(`${prefix}MediaDurationSec`).value || "").trim();
+    if (mdRaw !== "") {
+      const x = parseFloat(mdRaw);
+      if (!Number.isNaN(x)) o.duration_sec = x;
+    }
+  }
+  applyHookMotionToCfgObject(
+    o,
+    `${prefix}HookEnter`,
+    `${prefix}HookExit`,
+    `${prefix}HookAnimDur`
+  );
+  applyHookSfxToCfgObject(o, {
+    sfxEnterBase: `${prefix}SfxEnterBase`,
+    sfxExitBase: `${prefix}SfxExitBase`,
+    enter: `${prefix}SfxEnter`,
+    exit: `${prefix}SfxExit`,
+    enterGain: `${prefix}SfxEnterGainDb`,
+    exitGain: `${prefix}SfxExitGainDb`,
+    enterMax: `${prefix}SfxEnterMaxDur`,
+    exitMax: `${prefix}SfxExitMaxDur`,
+    sfxEnterRowId: `${prefix}SfxEnterPathRow`,
+    sfxExitRowId: `${prefix}SfxExitPathRow`,
+  });
+  const pipKey = prefix === "hookMgr" ? "hookMgr" : "hookInsert";
+  const pipCollected = collectHookLevelNarrationPipFromForm(
+    `${prefix}NarrationPip`,
+    pipKey
+  );
+  if (pipCollected !== undefined) o.narration_pip = pipCollected;
+  const mhEl = $(`${prefix}MaterialHintAi`);
+  applyMaterialHintToObject(o, mhEl && mhEl.value != null ? mhEl.value : "");
+  return o;
 }
 
 /** 从插入弹窗收集纯文案 hook 配置（与 pipeline drawtext 一致）。 */
 function buildHookInsertTextCfgObject(sceneIdx, hid) {
   const o = {};
+  const tx = ($("hookInsertText") && $("hookInsertText").value || "").trim();
+  if (tx) o.text = tx;
   const ds = (
     $("hookInsertDurationSec") &&
     String($("hookInsertDurationSec").value || "")
@@ -7586,11 +7814,11 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     const defBox = hookDrawtextBoxTruthy(m?.box);
     if (!!boxEl.checked !== defBox) o.box = !!boxEl.checked;
   }
-  if ($("hookInsertClearHw") && $("hookInsertClearHw").checked) {
-    o.is_clear_before_hotwords = true;
+  if ($("hookInsertClearHw")) {
+    o.is_clear_before_hotwords = !!$("hookInsertClearHw").checked;
   }
-  if ($("hookInsertClearHooks") && $("hookInsertClearHooks").checked) {
-    o.is_clear_before_hooks = true;
+  if ($("hookInsertClearHooks")) {
+    o.is_clear_before_hooks = !!$("hookInsertClearHooks").checked;
   }
   applyHookMotionToCfgObject(
     o,
@@ -7605,6 +7833,8 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     exit: "hookInsertSfxExit",
     enterGain: "hookInsertSfxEnterGainDb",
     exitGain: "hookInsertSfxExitGainDb",
+    enterMax: "hookInsertSfxEnterMaxDur",
+    exitMax: "hookInsertSfxExitMaxDur",
     sfxEnterRowId: "hookInsertSfxEnterPathRow",
     sfxExitRowId: "hookInsertSfxExitPathRow",
   });
@@ -7613,7 +7843,6 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     "hookInsert"
   );
   if (pipIns !== undefined) o.narration_pip = pipIns;
-  applyHookInsertOverlaySegmentsAndPreset(o);
   return o;
 }
 
@@ -7644,6 +7873,26 @@ function openHookInsertDialog(ta, sceneIdx) {
   if (durIns) durIns.value = "";
   const muteIns = $("hookInsertMuteVideo");
   if (muteIns) muteIns.checked = false;
+  const pbsIns2 = $("hookInsert_media_playback_speed");
+  if (pbsIns2) pbsIns2.value = "";
+  const lvOpen = $("hookInsertLowVol");
+  if (lvOpen) lvOpen.value = "";
+  const mxOpen = $("hookInsertMixin");
+  const kbOpen = $("hookInsertKeepBgm");
+  if (mxOpen) mxOpen.checked = false;
+  if (kbOpen) kbOpen.checked = false;
+  const mhOpen = $("hookInsertMaterialHintAi");
+  if (mhOpen) mhOpen.value = "";
+  const txOpen = $("hookInsertText");
+  if (txOpen) txOpen.value = "";
+  const scaleMOpen = document.querySelector(
+    'input[name="hookInsertMsMode"][value="scale"]'
+  );
+  if (scaleMOpen) scaleMOpen.checked = true;
+  const mwOpen = $("hookInsertMsW");
+  const msHOpen = $("hookInsertMsH");
+  if (mwOpen) mwOpen.value = "";
+  if (msHOpen) msHOpen.value = "";
   const baseInp = $("hookInsert_material_base");
   if (baseInp) applyStoredMaterialBaseIfEmpty(baseInp);
   fillHookInsertTextOptionsFromDefaults();
@@ -7768,86 +8017,7 @@ async function commitHookInsert() {
     if (kind === "text") {
       sc.hooks[id] = buildHookInsertTextCfgObject(sceneIdx, id);
     } else {
-      const pathRaw =
-        ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
-      const pathFinal = materialJoin(
-        getHookInsertMaterialBaseFromUi(),
-        pathRaw
-      );
-      const insRow = $("hookInsertMediaPathRow");
-      const explicitNoMedia = insRow && pathRowIsExplicitOff(insRow);
-      const fullBleed =
-        $("hookInsert_media_fill_canvas") &&
-        $("hookInsert_media_fill_canvas").checked;
-      const mediaKey = pathFinal ? hookMediaFieldKeyFromPath(pathFinal) : "video";
-      const o = {};
-      if (fullBleed) {
-        o.media_fill_canvas = true;
-      } else {
-        o.media_fill_canvas = false;
-        const scaleRaw =
-          ($("hookInsertScale") && $("hookInsertScale").value) || "";
-        const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
-        o.media_size = {
-          scale: Number.isNaN(scale) ? 100 : scale,
-        };
-      }
-      if (explicitNoMedia && !pathFinal) {
-        o.video = null;
-        o.image = null;
-      } else if (pathFinal) {
-        o[mediaKey] = pathFinal;
-      }
-      if (pathFinal && isVideoPath(pathFinal)) {
-        const spdInp = $("hookInsert_media_playback_speed");
-        const spdRaw =
-          spdInp && spdInp.value != null
-            ? String(spdInp.value).trim()
-            : "";
-        if (spdRaw !== "") {
-          const nSp = parseFloat(spdRaw);
-          if (!Number.isNaN(nSp)) o.media_playback_speed = nSp;
-        }
-        if ($("hookInsertMuteVideo") && $("hookInsertMuteVideo").checked) {
-          o.mute_video = true;
-        }
-      }
-      if (pathFinal) {
-        const mdRaw =
-          $("hookInsertMediaDurationSec") &&
-          String($("hookInsertMediaDurationSec").value || "").trim();
-        if (mdRaw !== "") {
-          const x = parseFloat(mdRaw);
-          if (!Number.isNaN(x)) o.duration_sec = x;
-        }
-      }
-      if (fullBleed) {
-        o.is_clear_before_hotwords = true;
-      }
-      if ($("hookInsertClearHooks") && $("hookInsertClearHooks").checked) {
-        o.is_clear_before_hooks = true;
-      }
-      if ($("hookInsertSpanNextScene") && $("hookInsertSpanNextScene").checked) {
-        o.span_next_scene = true;
-      }
-      applyHookMotionToCfgObject(
-        o,
-        "hookInsertHookEnter",
-        "hookInsertHookExit",
-        "hookInsertHookAnimDur"
-      );
-      applyHookSfxToCfgObject(o, {
-        sfxEnterBase: "hookInsertSfxEnterBase",
-        sfxExitBase: "hookInsertSfxExitBase",
-        enter: "hookInsertSfxEnter",
-        exit: "hookInsertSfxExit",
-        enterGain: "hookInsertSfxEnterGainDb",
-        exitGain: "hookInsertSfxExitGainDb",
-        sfxEnterRowId: "hookInsertSfxEnterPathRow",
-        sfxExitRowId: "hookInsertSfxExitPathRow",
-      });
-      if (pipInsCollected !== undefined) o.narration_pip = pipInsCollected;
-      sc.hooks[id] = o;
+      sc.hooks[id] = buildHookMediaCfgFromForm("hookInsert");
     }
   } else if (pipInsCollected !== undefined) {
     const prev =
@@ -7910,6 +8080,8 @@ function fillHookMgrForm(sceneIdx, hid) {
       const el = $(id);
       if (el) el.value = "";
     });
+    const ttClear = $("hookMgrText");
+    if (ttClear) delete ttClear.dataset.hookTextFollowsInner;
     const mx = $("hookMgrMixin");
     const cl = $("hookMgrClearHw");
     const ch = $("hookMgrClearHooks");
@@ -7918,8 +8090,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     const hmf = $("hookMgr_media_fill_canvas");
     const bx = $("hookMgrBox");
     if (mx) mx.checked = false;
-    if (cl) cl.checked = true;
-    if (ch) ch.checked = true;
+    if (cl) cl.checked = false;
+    if (ch) ch.checked = false;
     const span0 = $("hookMgrSpanNextScene");
     if (span0) span0.checked = false;
     if (mv) mv.checked = false;
@@ -7949,89 +8121,47 @@ function fillHookMgrForm(sceneIdx, hid) {
     if (scaleM) scaleM.checked = true;
     const mhAiClear = $("hookMgrMaterialHintAi");
     if (mhAiClear) mhAiClear.value = "";
-    const ovlSg = $("hookMgrOverlaySegments");
-    if (ovlSg) ovlSg.value = "";
-    const ovlPr = $("hookMgrOverlayStackPreset");
-    ensureHookOverlayStackPresetSelectOptions(ovlPr);
-    if (ovlPr) ovlPr.value = "";
     syncHookMgrKindUI();
     return;
   }
-  const m = getMergedHookCfg(sceneIdx, hid);
+  const per = getPerHookCfg(sceneIdx, hid);
   const mhAiLoad = $("hookMgrMaterialHintAi");
-  if (mhAiLoad) mhAiLoad.value = readMaterialHintFromObject(m);
-  const kind = inferHookMgrKind(m);
+  if (mhAiLoad) mhAiLoad.value = readMaterialHintFromObject(per);
+  const kind = inferHookMgrKind(per);
   const kindEl = document.querySelector(
     `input[name="hookMgrKind"][value="${kind}"]`
   );
   if (kindEl) kindEl.checked = true;
 
-  const tt = $("hookMgrText");
-  if (tt) tt.value = m.text != null ? String(m.text) : "";
-  const ovlSegTa = $("hookMgrOverlaySegments");
-  if (ovlSegTa) {
-    const ln = normalizeHookOverlaySegmentsArray(m.overlay_segments);
-    ovlSegTa.value = ln.length ? ln.join("\n") : "";
-  }
-  const ovlPrSel = $("hookMgrOverlayStackPreset");
-  ensureHookOverlayStackPresetSelectOptions(ovlPrSel);
-  if (ovlPrSel) {
-    const pv = overlayStackPresetValueFromMerged(m);
-    ovlPrSel.value =
-      pv && [...ovlPrSel.options].some((op) => op.value === pv) ? pv : "";
-  }
+  applyHookMgrTextFieldUi(sceneIdx, hid);
   const fs = $("hookMgrFontSize");
-  if (fs) {
-    const x = m.font_size;
-    fs.value =
-      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
-  }
+  if (fs) fs.value = perHookFormNumberStr(per, "font_size");
   const yy = $("hookMgrY");
-  if (yy) yy.value = m.y != null ? String(m.y) : "";
-
+  if (yy) yy.value = perHookFormStr(per, "y");
   const hkf = $("hookMgrHookFont");
-  if (hkf) hkf.value = m.font != null ? String(m.font) : "";
-
+  if (hkf) hkf.value = perHookFormStr(per, "font");
   const fco = $("hookMgrFontColor");
-  if (fco) fco.value = m.font_color != null ? String(m.font_color) : "";
+  if (fco) fco.value = perHookFormStr(per, "font_color");
   const brw = $("hookMgrBorderW");
-  if (brw) {
-    const x = m.border_w;
-    brw.value =
-      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
-  }
+  if (brw) brw.value = perHookFormNumberStr(per, "border_w");
   const bxc = $("hookMgrBoxcolor");
-  if (bxc) bxc.value = m.boxcolor != null ? String(m.boxcolor) : "";
+  if (bxc) bxc.value = perHookFormStr(per, "boxcolor");
   const bbw = $("hookMgrBoxborderw");
-  if (bbw) {
-    const x = m.boxborderw;
-    bbw.value =
-      x != null && x !== "" && !Number.isNaN(Number(x)) ? String(x) : "";
-  }
+  if (bbw) bbw.value = perHookFormNumberStr(per, "boxborderw");
   const boxCh = $("hookMgrBox");
-  if (boxCh) boxCh.checked = hookDrawtextBoxTruthy(m.box);
+  if (boxCh) boxCh.checked = perHookFormBool(per, "box");
 
-  setHookMotionSelectValue($("hookMgrHookEnter"), hookMotionEnterFromCfg(m));
-  setHookMotionSelectValue($("hookMgrHookExit"), hookMotionExitFromCfg(m));
+  setHookMotionSelectValue($("hookMgrHookEnter"), hookMotionEnterFromCfg(per));
+  setHookMotionSelectValue($("hookMgrHookExit"), hookMotionExitFromCfg(per));
   const hmad = $("hookMgrHookAnimDur");
-  if (hmad) {
-    const hd = m.hook_anim_duration_sec;
-    hmad.value =
-      hd != null && hd !== "" && !Number.isNaN(Number(hd)) ? String(hd) : "";
-  }
-  fillHookMgrSfxFromCfg(m);
+  if (hmad) hmad.value = perHookFormNumberStr(per, "hook_anim_duration_sec");
+  fillHookMgrSfxFromCfg(per);
 
-  const ms = m.media_size && typeof m.media_size === "object" ? m.media_size : {};
+  const ms =
+    per.media_size && typeof per.media_size === "object" ? per.media_size : {};
   const hasMs = Object.keys(ms).length > 0;
   const hmf = $("hookMgr_media_fill_canvas");
-  const mfc = m.media_fill_canvas;
-  const fillTrue = mfc === true || mfc === "true" || mfc === 1;
-  const fillFalse = mfc === false || mfc === "false" || mfc === 0;
-  if (hmf) {
-    if (fillTrue) hmf.checked = true;
-    else if (fillFalse) hmf.checked = false;
-    else hmf.checked = !hasMs;
-  }
+  if (hmf) hmf.checked = perHookMediaFillCanvasChecked(per);
 
   if (!hasMs) {
     const scM = document.querySelector(
@@ -8087,18 +8217,18 @@ function fillHookMgrForm(sceneIdx, hid) {
   const kb = $("hookMgrKeepBgm");
   if (v) {
     const vs =
-      m.video != null && String(m.video).trim() !== ""
-        ? String(m.video)
+      per.video != null && String(per.video).trim() !== ""
+        ? String(per.video)
         : "";
     const is =
-      m.image != null && String(m.image).trim() !== ""
-        ? String(m.image)
-        : m.img != null && String(m.img).trim() !== ""
-          ? String(m.img)
+      per.image != null && String(per.image).trim() !== ""
+        ? String(per.image)
+        : per.img != null && String(per.img).trim() !== ""
+          ? String(per.img)
           : "";
     const pk =
-      m.path != null && String(m.path).trim() !== ""
-        ? String(m.path)
+      per.path != null && String(per.path).trim() !== ""
+        ? String(per.path)
         : "";
     const full = (vs || is || pk).trim();
     const baseInp = $("hookMgr_material_base");
@@ -8108,24 +8238,20 @@ function fillHookMgrForm(sceneIdx, hid) {
     v.value = rel;
     const mediaRow = $("hookMgrMediaPathRow");
     if (mediaRow) {
-      const anyMediaKeyNull = [m.video, m.image, m.img, m.path].some(
+      const anyMediaKeyNull = [per.video, per.image, per.img, per.path].some(
         (x) => x === null
       );
       pathRowSetExplicitOff(mediaRow, !full && anyMediaKeyNull);
     }
   }
-  if (lv) {
-    const x = m.low_volume;
-    lv.value =
-      x != null && !Number.isNaN(Number(x)) ? String(x) : "";
-  }
-  if (mx) mx.checked = !!m.is_mixin_timeline;
-  if (cl) cl.checked = m.is_clear_before_hotwords !== false;
-  if (chHooks) chHooks.checked = m.is_clear_before_hooks !== false;
+  if (lv) lv.value = perHookFormNumberStr(per, "low_volume");
+  if (mx) mx.checked = perHookFormBool(per, "is_mixin_timeline");
+  if (cl) cl.checked = perHookFormBool(per, "is_clear_before_hotwords");
+  if (chHooks) chHooks.checked = perHookFormBool(per, "is_clear_before_hooks");
   const spanMgr = $("hookMgrSpanNextScene");
-  if (spanMgr) spanMgr.checked = !!m.span_next_scene;
-  if (mv) mv.checked = !!m.mute_video;
-  if (kb) kb.checked = m.is_mute_bgm === false;
+  if (spanMgr) spanMgr.checked = perHookFormBool(per, "span_next_scene");
+  if (mv) mv.checked = perHookFormBool(per, "mute_video");
+  if (kb) kb.checked = perHookKeepBgmChecked(per);
 
   const npm = $("hookMgrNarrationPip");
   const pipRaw = rawHookNarrationPip(sceneIdx, hid);
@@ -8142,25 +8268,18 @@ function fillHookMgrForm(sceneIdx, hid) {
 
   const pbs = $("hookMgr_media_playback_speed");
   if (pbs) {
-    const x =
-      m.media_playback_speed != null
-        ? m.media_playback_speed
-        : m.playback_speed != null
-          ? m.playback_speed
-          : "";
-    pbs.value =
-      x !== "" && x != null && !Number.isNaN(Number(x)) ? String(x) : "";
+    if (perHookHasKey(per, "media_playback_speed")) {
+      pbs.value = perHookFormNumberStr(per, "media_playback_speed");
+    } else if (perHookHasKey(per, "playback_speed")) {
+      pbs.value = perHookFormNumberStr(per, "playback_speed");
+    } else {
+      pbs.value = "";
+    }
   }
 
-  const pathForDur = materialJoin(
-    getHookMgrMaterialBaseFromUi(),
-    ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim()
-  );
   const du = $("hookMgrDurationSec");
   const mud = $("hookMgrMediaDurationSec");
-  const d = m.duration_sec;
-  const dStr =
-    d != null && d !== "" && !Number.isNaN(Number(d)) ? String(d) : "";
+  const dStr = perHookFormNumberStr(per, "duration_sec");
   if (kind === "text") {
     if (du) du.value = dStr;
     if (mud) mud.value = "";
@@ -8172,21 +8291,15 @@ function fillHookMgrForm(sceneIdx, hid) {
   syncHookMgrKindUI();
 }
 
-function openHookManageDialog(sceneIdx) {
+/** 刷新管理 hooks 弹窗内的 id 下拉与表单（不关弹窗）。 */
+function refreshHookMgrDialogContents(sceneIdx) {
   if (!cfg || sceneIdx < 0) return;
-  try {
-    collectCurrentSceneFromEditor();
-  } catch (e) {
-    alert(e.message || e);
-    return;
-  }
-  hookMgrSceneIdx = sceneIdx;
   applyHookMgrValidation(null);
   const sc = cfg.scenes[sceneIdx];
-  const text = sc.text != null ? String(sc.text) : "";
+  const text = sceneTextForHookMgrScene(sceneIdx);
   const fromText = collectHookIdsFromText(text);
   const fromObj =
-    sc.hooks && typeof sc.hooks === "object" ? Object.keys(sc.hooks) : [];
+    sc && sc.hooks && typeof sc.hooks === "object" ? Object.keys(sc.hooks) : [];
   const all = new Set([...fromText, ...fromObj]);
   const ids = [...all].sort();
   const sel = $("hookMgrSelect");
@@ -8199,6 +8312,7 @@ function openHookManageDialog(sceneIdx) {
     sel.appendChild(o);
     fillHookMgrForm(sceneIdx, "");
   } else {
+    const prev = sel.value;
     ids.forEach((id) => {
       const o = document.createElement("option");
       o.value = id;
@@ -8208,13 +8322,28 @@ function openHookManageDialog(sceneIdx) {
       );
       sel.appendChild(o);
     });
-    sel.value = ids[0];
-    fillHookMgrForm(sceneIdx, ids[0]);
+    sel.value = prev && ids.includes(prev) ? prev : ids[0];
+    fillHookMgrForm(sceneIdx, sel.value);
   }
-  sel.onchange = () => {
-    const hid = sel.value;
-    if (hid) fillHookMgrForm(sceneIdx, hid);
-  };
+}
+
+function openHookManageDialog(sceneIdx) {
+  if (!cfg || sceneIdx < 0) return;
+  try {
+    collectCurrentSceneFromEditor();
+  } catch (e) {
+    alert(e.message || e);
+    return;
+  }
+  hookMgrSceneIdx = sceneIdx;
+  refreshHookMgrDialogContents(sceneIdx);
+  const sel = $("hookMgrSelect");
+  if (sel) {
+    sel.onchange = () => {
+      const hid = sel.value;
+      if (hid) fillHookMgrForm(hookMgrSceneIdx, hid);
+    };
+  }
   const dlg = $("hookMgrDlg");
   if (dlg && typeof dlg.showModal === "function") dlg.showModal();
   else alert("当前浏览器不支持 dialog。");
@@ -8238,8 +8367,15 @@ async function commitHookMgrSave() {
 
   if (getHookMgrKind() === "text") {
     const o = {};
-    const tx = ($("hookMgrText") && $("hookMgrText").value || "").trim();
-    if (tx) o.text = tx;
+    const ttEl = $("hookMgrText");
+    const tx = (ttEl && ttEl.value || "").trim();
+    const inner = extractHookInnerById(
+      sceneTextForHookMgrScene(sceneIdx),
+      hid
+    ).trim();
+    const followsInner =
+      ttEl && ttEl.dataset.hookTextFollowsInner === "1";
+    if (tx && !followsInner && tx !== inner) o.text = tx;
     const ds = ($("hookMgrDurationSec") && $("hookMgrDurationSec").value || "").trim();
     if (ds !== "") {
       const x = parseFloat(ds);
@@ -8275,11 +8411,11 @@ async function commitHookMgrSave() {
       );
       if (!!boxMgr.checked !== defBox) o.box = !!boxMgr.checked;
     }
-    if ($("hookMgrClearHw") && $("hookMgrClearHw").checked) {
-      o.is_clear_before_hotwords = true;
+    if ($("hookMgrClearHw")) {
+      o.is_clear_before_hotwords = !!$("hookMgrClearHw").checked;
     }
-    if ($("hookMgrClearHooks") && $("hookMgrClearHooks").checked) {
-      o.is_clear_before_hooks = true;
+    if ($("hookMgrClearHooks")) {
+      o.is_clear_before_hooks = !!$("hookMgrClearHooks").checked;
     }
     applyHookMotionToCfgObject(
       o,
@@ -8304,19 +8440,6 @@ async function commitHookMgrSave() {
       "hookMgr"
     );
     if (pipMgrT !== undefined) o.narration_pip = pipMgrT;
-    const segTa = $("hookMgrOverlaySegments");
-    if (segTa) {
-      const lines = String(segTa.value || "")
-        .split(/\r?\n/)
-        .map((x) => String(x != null ? x : "").trim())
-        .filter(Boolean);
-      if (lines.length) o.overlay_segments = lines;
-    }
-    ensureHookOverlayStackPresetSelectOptions($("hookMgrOverlayStackPreset"));
-    const prEl = $("hookMgrOverlayStackPreset");
-    const prTrim =
-      prEl && prEl.value != null ? String(prEl.value).trim() : "";
-    if (prTrim) o.overlay_stack_preset = prTrim;
     const prevHookCfg = sc.hooks[hid];
     sc.hooks[hid] = o;
     if (
@@ -8348,131 +8471,7 @@ async function commitHookMgrSave() {
       }
     }
     applyHookMgrValidation(null);
-    const o = {};
-    const fullBleed =
-      $("hookMgr_media_fill_canvas") && $("hookMgr_media_fill_canvas").checked;
-    if (fullBleed) {
-      o.media_fill_canvas = true;
-    } else {
-      o.media_fill_canvas = false;
-      const msMode =
-        document.querySelector('input[name="hookMgrMsMode"]:checked')?.value ||
-        "scale";
-      if (msMode === "wh") {
-        const wRaw = ($("hookMgrMsW") && $("hookMgrMsW").value || "").trim();
-        const hRaw = ($("hookMgrMsH") && $("hookMgrMsH").value || "").trim();
-        const w = parseFloat(wRaw);
-        const h = parseFloat(hRaw);
-        o.media_size = {};
-        if (!Number.isNaN(w) && w > 0) o.media_size.width = w;
-        if (!Number.isNaN(h) && h > 0) o.media_size.height = h;
-        if (
-          o.media_size.width == null &&
-          o.media_size.height == null
-        ) {
-          const scaleRaw = ($("hookMgrScale") && $("hookMgrScale").value) || "";
-          const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
-          o.media_size = {
-            scale: Number.isNaN(scale) ? 100 : scale,
-          };
-        }
-      } else {
-        const scaleRaw = ($("hookMgrScale") && $("hookMgrScale").value) || "";
-        const scale = scaleRaw === "" ? 100 : parseFloat(scaleRaw);
-        o.media_size = {
-          scale: Number.isNaN(scale) ? 100 : scale,
-        };
-      }
-    }
-    const pathRaw = (($("hookMgrVideo") && $("hookMgrVideo").value) || "").trim();
-    const pathFinal = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
-    if (explicitNoMedia && !pathFinal) {
-      o.video = null;
-      o.image = null;
-    } else if (pathFinal) {
-      o[hookMediaFieldKeyFromPath(pathFinal)] = pathFinal;
-    }
-    if (
-      fullBleed ||
-      ($("hookMgrClearHw") && $("hookMgrClearHw").checked)
-    ) {
-      o.is_clear_before_hotwords = true;
-    }
-    if ($("hookMgrClearHooks") && $("hookMgrClearHooks").checked) {
-      o.is_clear_before_hooks = true;
-    }
-    if ($("hookMgrSpanNextScene") && $("hookMgrSpanNextScene").checked) {
-      o.span_next_scene = true;
-    }
-    if (pathFinal && isVideoPath(pathFinal)) {
-      const lvRaw = ($("hookMgrLowVol") && $("hookMgrLowVol").value) || "";
-      if (lvRaw.trim() !== "") {
-        const lv = parseFloat(lvRaw);
-        if (!Number.isNaN(lv)) o.low_volume = lv;
-      }
-      if ($("hookMgrMuteVideo") && $("hookMgrMuteVideo").checked) {
-        o.mute_video = true;
-      }
-      if ($("hookMgrMixin") && $("hookMgrMixin").checked) {
-        o.is_mixin_timeline = true;
-      }
-      if ($("hookMgrKeepBgm") && $("hookMgrKeepBgm").checked) {
-        o.is_mute_bgm = false;
-      }
-      const pbsEl = $("hookMgr_media_playback_speed");
-      const spdRaw =
-        pbsEl && pbsEl.value != null ? String(pbsEl.value).trim() : "";
-      if (spdRaw !== "") {
-        const n = parseFloat(spdRaw);
-        if (!Number.isNaN(n)) o.media_playback_speed = n;
-      }
-    }
-    if (pathFinal) {
-      const mdRaw =
-        $("hookMgrMediaDurationSec") &&
-        String($("hookMgrMediaDurationSec").value || "").trim();
-      if (mdRaw !== "") {
-        const x = parseFloat(mdRaw);
-        if (!Number.isNaN(x)) o.duration_sec = x;
-      }
-    }
-    applyHookMotionToCfgObject(
-      o,
-      "hookMgrHookEnter",
-      "hookMgrHookExit",
-      "hookMgrHookAnimDur"
-    );
-    applyHookSfxToCfgObject(o, {
-      sfxEnterBase: "hookMgrSfxEnterBase",
-      sfxExitBase: "hookMgrSfxExitBase",
-      enter: "hookMgrSfxEnter",
-      exit: "hookMgrSfxExit",
-      enterGain: "hookMgrSfxEnterGainDb",
-      exitGain: "hookMgrSfxExitGainDb",
-      enterMax: "hookMgrSfxEnterMaxDur",
-      exitMax: "hookMgrSfxExitMaxDur",
-      sfxEnterRowId: "hookMgrSfxEnterPathRow",
-      sfxExitRowId: "hookMgrSfxExitPathRow",
-    });
-    const pipMgrM = collectHookLevelNarrationPipFromForm(
-      "hookMgrNarrationPip",
-      "hookMgr"
-    );
-    if (pipMgrM !== undefined) o.narration_pip = pipMgrM;
-    applyMaterialHintAiFromHookMgrForm(o);
-    const segTaM = $("hookMgrOverlaySegments");
-    if (segTaM) {
-      const linesM = String(segTaM.value || "")
-        .split(/\r?\n/)
-        .map((x) => String(x != null ? x : "").trim())
-        .filter(Boolean);
-      if (linesM.length) o.overlay_segments = linesM;
-    }
-    ensureHookOverlayStackPresetSelectOptions($("hookMgrOverlayStackPreset"));
-    const prElM = $("hookMgrOverlayStackPreset");
-    const prTrimM =
-      prElM && prElM.value != null ? String(prElM.value).trim() : "";
-    if (prTrimM) o.overlay_stack_preset = prTrimM;
+    const o = buildHookMediaCfgFromForm("hookMgr");
     const prevHookCfgMedia = sc.hooks[hid];
     sc.hooks[hid] = o;
     if (
@@ -8525,8 +8524,6 @@ async function commitHookDelete() {
   if (sc.hooks && typeof sc.hooks === "object") {
     delete sc.hooks[hid];
   }
-  const dlg = $("hookMgrDlg");
-  if (dlg) dlg.close();
   /** 必须先重绘口播框：否则 persist 里的 collect 会用旧 textarea 覆盖已去钩的 sc.text */
   renderSingleSceneEditor();
   try {
@@ -8535,6 +8532,7 @@ async function commitHookDelete() {
     alert(e.message || e);
     return;
   }
+  refreshHookMgrDialogContents(sceneIdx);
 }
 
 function normHw(s) {
@@ -9446,46 +9444,16 @@ function updateHwMgRowSpeedVisibility(row) {
   fld.setAttribute("aria-hidden", show ? "false" : "true");
 }
 
-/** 单条 media / 多格各行：路径为视频时显示倍速配置。 */
-function refreshHookInsertPlaybackSpeedVisibility() {
-  const row = $("hookInsertPlaybackSpeedRow");
-  const rowMute = $("hookInsertMuteVideoRow");
-  if (getHookInsertKind() !== "media") {
-    if (row) {
-      row.hidden = true;
-      row.setAttribute("aria-hidden", "true");
-    }
-    if (rowMute) {
-      rowMute.hidden = true;
-      rowMute.setAttribute("aria-hidden", "true");
-    }
-    return;
-  }
-  const pathRaw =
-    ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
-  const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
-  const show = isVideoPath(full);
-  if (row) {
-    row.hidden = !show;
-    row.setAttribute("aria-hidden", show ? "false" : "true");
-  }
-  if (rowMute) {
-    rowMute.hidden = !show;
-    rowMute.setAttribute("aria-hidden", show ? "false" : "true");
-  }
-}
-
 /**
- * 管理 hooks（media）：仅当素材路径为视频时显示「音量与轨道」
- *（原声音量、静音、倍速）；静态图无音轨，不显示。
- * is_mixin_timeline / is_mute_bgm 在独立 fieldset 中，同条件显隐，避免与「热词」第三项被整块遮住。
+ * 图/视频（media）：仅当素材路径为视频时显示「音量与轨道」与 mixin/BGM 行。
+ * 静态图无音轨，不显示音量 fieldset。
  */
-function refreshHookMgrMediaVideoOnlyUI() {
-  const fs = $("hookMgrFieldsetVolumeTrack");
-  const rowMix = $("hookMgrRowMixinBgm");
-  const hintMix = $("hookMgrMixinBgmHint");
-  const rowPbs = $("hookMgrPlaybackSpeedRow");
-  const kind = getHookMgrKind();
+function refreshHookFormMediaVideoOnlyUI(prefix) {
+  const fs = $(`${prefix}FieldsetVolumeTrack`);
+  const rowMix = $(`${prefix}RowMixinBgm`);
+  const hintMix = $(`${prefix}MixinBgmHint`);
+  const rowPbs = $(`${prefix}PlaybackSpeedRow`);
+  const kind = hookFormGetKind(prefix);
   if (kind !== "media") {
     if (fs) {
       fs.hidden = true;
@@ -9502,8 +9470,8 @@ function refreshHookMgrMediaVideoOnlyUI() {
     }
     return;
   }
-  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
-  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const pathRaw = ($(`${prefix}Video`) && $(`${prefix}Video`).value || "").trim();
+  const full = materialJoin(hookFormGetMaterialBase(prefix), pathRaw);
   const show = !!(full && isVideoPath(full));
   if (fs) {
     fs.hidden = !show;
@@ -9518,6 +9486,14 @@ function refreshHookMgrMediaVideoOnlyUI() {
     rowPbs.hidden = !show;
     rowPbs.setAttribute("aria-hidden", show ? "false" : "true");
   }
+}
+
+function refreshHookMgrMediaVideoOnlyUI() {
+  refreshHookFormMediaVideoOnlyUI("hookMgr");
+}
+
+function refreshHookInsertPlaybackSpeedVisibility() {
+  refreshHookFormMediaVideoOnlyUI("hookInsert");
 }
 
 const HOOK_MEDIA_OVERLAY_DURATION_PLACEHOLDER_DEFAULT = "默认约 1.5";
@@ -9747,45 +9723,34 @@ function scheduleRefreshHookInsertMediaDurationPlaceholder() {
   }, 280);
 }
 
-function refreshHookMgrMediaOverlayDurationVisibility() {
-  const row = $("hookMgrRowMediaOverlayDuration");
+function refreshHookFormMediaOverlayDurationVisibility(prefix) {
+  const row = $(`${prefix}RowMediaOverlayDuration`);
   if (!row) return;
-  if (getHookMgrKind() !== "media") {
+  if (hookFormGetKind(prefix) !== "media") {
     row.hidden = true;
     row.setAttribute("aria-hidden", "true");
-    scheduleRefreshHookMgrMediaDurationPlaceholder();
+    if (prefix === "hookMgr") scheduleRefreshHookMgrMediaDurationPlaceholder();
+    else scheduleRefreshHookInsertMediaDurationPlaceholder();
     return;
   }
-  const pathRaw = ($("hookMgrVideo") && $("hookMgrVideo").value || "").trim();
-  const full = materialJoin(getHookMgrMaterialBaseFromUi(), pathRaw);
+  const pathRaw = ($(`${prefix}Video`) && $(`${prefix}Video`).value || "").trim();
+  const full = materialJoin(hookFormGetMaterialBase(prefix), pathRaw);
   const show = !!(
     full &&
     (isImagePath(full) || isVideoPath(full))
   );
   row.hidden = !show;
   row.setAttribute("aria-hidden", show ? "false" : "true");
-  scheduleRefreshHookMgrMediaDurationPlaceholder();
+  if (prefix === "hookMgr") scheduleRefreshHookMgrMediaDurationPlaceholder();
+  else scheduleRefreshHookInsertMediaDurationPlaceholder();
+}
+
+function refreshHookMgrMediaOverlayDurationVisibility() {
+  refreshHookFormMediaOverlayDurationVisibility("hookMgr");
 }
 
 function refreshHookInsertMediaOverlayDurationVisibility() {
-  const row = $("hookInsertRowMediaOverlayDuration");
-  if (!row) return;
-  if (getHookInsertKind() !== "media") {
-    row.hidden = true;
-    row.setAttribute("aria-hidden", "true");
-    scheduleRefreshHookInsertMediaDurationPlaceholder();
-    return;
-  }
-  const pathRaw =
-    ($("hookInsertVideo") && $("hookInsertVideo").value || "").trim();
-  const full = materialJoin(getHookInsertMaterialBaseFromUi(), pathRaw);
-  const show = !!(
-    full &&
-    (isImagePath(full) || isVideoPath(full))
-  );
-  row.hidden = !show;
-  row.setAttribute("aria-hidden", show ? "false" : "true");
-  scheduleRefreshHookInsertMediaDurationPlaceholder();
+  refreshHookFormMediaOverlayDurationVisibility("hookInsert");
 }
 
 function refreshHotwordMediaPlaybackSpeedVisibility() {
@@ -11529,14 +11494,15 @@ function wireHookPlaybackSpeedUi() {
   const clearMgrVal = () => applyHookMgrValidation(null);
   const goIns = () => {
     clearInsVal();
-    refreshHookInsertPlaybackSpeedVisibility();
-    refreshHookInsertMediaOverlayDurationVisibility();
+    refreshHookFormMediaVideoOnlyUI("hookInsert");
+    refreshHookFormMediaOverlayDurationVisibility("hookInsert");
+    refreshHookFormTimelineBgmFieldsetLegend("hookInsert");
   };
   const goMgr = () => {
     clearMgrVal();
-    refreshHookMgrMediaVideoOnlyUI();
-    refreshHookMgrMediaOverlayDurationVisibility();
-    refreshHookMgrTimelineBgmFieldsetLegend();
+    refreshHookFormMediaVideoOnlyUI("hookMgr");
+    refreshHookFormMediaOverlayDurationVisibility("hookMgr");
+    refreshHookFormTimelineBgmFieldsetLegend("hookMgr");
   };
   const bi = $("hookInsert_material_base");
   const vi = $("hookInsertVideo");
@@ -13190,6 +13156,7 @@ function buildSceneRow(sc, i) {
   ta.addEventListener("input", () => {
     replaceHotwordStripInTextWrap(textWrap, sc, ta, i, row);
     syncSceneTextHotwordHighlight(ta);
+    refreshHookMgrLiveFromSceneText();
   });
   ta.addEventListener("scroll", () => {
     back.scrollTop = ta.scrollTop;
@@ -14628,6 +14595,12 @@ function init() {
   document.querySelectorAll('input[name="hookMgrKind"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrKindUI());
   });
+  const hmText = $("hookMgrText");
+  if (hmText) {
+    hmText.addEventListener("input", () => {
+      delete hmText.dataset.hookTextFollowsInner;
+    });
+  }
   const hmPipCb = $("hookMgrNarrationPip");
   if (hmPipCb) {
     hmPipCb.addEventListener("change", () => {
@@ -14642,6 +14615,9 @@ function init() {
   }
   document.querySelectorAll('input[name="hookMgrMsMode"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrMsModeUI());
+  });
+  document.querySelectorAll('input[name="hookInsertMsMode"]').forEach((inp) => {
+    inp.addEventListener("change", () => syncHookInsertMsModeUI());
   });
   const hiFill = $("hookInsert_media_fill_canvas");
   if (hiFill) {

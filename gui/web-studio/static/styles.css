@@ -3871,6 +3871,8 @@ button.btn-danger:hover {
   gap: 0.35rem;
 }
 /* 纯文案时整块素材配置必须不可见（避免 flex 等样式盖掉 [hidden]） */
+#hookInsertBlockText[hidden],
+#hookInsertBlockMedia[hidden],
 #hookInsertRowMedia[hidden],
 #hookMgrBlockMedia[hidden],
 #hookMgrBlockText[hidden] {
@@ -3926,24 +3928,36 @@ button.btn-danger:hover {
   gap: 0;
 }
 /* 与热词弹窗一致：fieldset 分区与间距 */
-#hookMgrDlg #hookMgrForm > fieldset.hw-fs {
+#hookMgrDlg #hookMgrForm > fieldset.hw-fs,
+#hookInsertDlg .hook-mgr-form > fieldset.hw-fs {
   margin-bottom: 0.65rem;
 }
-#hookMgrDlg #hookMgrForm > fieldset.hw-fs:last-of-type {
+#hookMgrDlg #hookMgrForm > fieldset.hw-fs:last-of-type,
+#hookInsertDlg .hook-mgr-form > fieldset.hw-fs:last-of-type {
   margin-bottom: 0.35rem;
 }
-#hookMgrDlg #hookMgrForm .hook-mgr-block .hw-fs {
+#hookMgrDlg #hookMgrForm .hook-mgr-block .hw-fs,
+#hookInsertDlg .hook-mgr-form .hook-mgr-block .hw-fs {
   margin-bottom: 0.55rem;
 }
-#hookMgrDlg #hookMgrForm .hook-mgr-block .hw-fs:last-child {
+#hookMgrDlg #hookMgrForm .hook-mgr-block .hw-fs:last-child,
+#hookInsertDlg .hook-mgr-form .hook-mgr-block .hw-fs:last-child {
   margin-bottom: 0;
 }
-/* 管理 hooks：外层容器不做 hover，高亮交互留给内层模块。 */
+/* 管理 / 插入钩子：外层容器不做 hover，高亮交互留给内层模块。 */
 #hookMgrDlg #hookMgrBlockMedia > .hw-fs:hover,
-#hookMgrDlg #hookMgrBlockText > .hw-fs:hover {
+#hookMgrDlg #hookMgrBlockText > .hw-fs:hover,
+#hookInsertDlg #hookInsertBlockMedia > .hw-fs:hover,
+#hookInsertDlg #hookInsertBlockText > .hw-fs:hover {
   border-color: #30363d;
   background: #161b22;
   box-shadow: none;
+}
+dialog#hookInsertDlg .hook-mgr-block {
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+  border-radius: 8px;
+  padding: 0.25rem 0.35rem;
+  margin-bottom: 0.35rem;
 }
 .hook-mgr-block {
   margin: 0 0 0.6rem;
@@ -3996,18 +4010,41 @@ button.btn-danger:hover {
   width: 100%;
   align-self: flex-start;
 }
-/* 叠层文案：时长 + 字号两列加宽（覆盖上面 max-width:6rem） */
-#hookMgrDlg #hookMgrBlockText .hook-mgr-text-timing-font {
-  gap: 0.65rem 1rem;
+/* 钩子纯文案：表单项两列（管理 / 插入弹窗共用） */
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
-#hookMgrDlg #hookMgrBlockText .hook-mgr-text-timing-font > .hw-fld--half {
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hw-fld-row,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hw-fld-row {
+  gap: 0.65rem 1rem;
+  margin-bottom: 0;
+}
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hw-fld-row > .hw-fld--half,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hw-fld-row > .hw-fld--half {
   flex: 1 1 calc(50% - 0.5rem);
   min-width: min(100%, 17rem);
+  margin-bottom: 0.55rem;
 }
-#hookMgrDlg #hookMgrBlockText .hook-mgr-text-timing-font .hw-fld > input[type="number"] {
-  max-width: none;
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hw-fld--half > input,
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hw-fld--half > textarea,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hw-fld--half > input,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hw-fld--half > textarea {
   width: 100%;
+  max-width: none;
   align-self: stretch;
+}
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hook-mgr-text-drawtext-full,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hook-mgr-text-drawtext-full {
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 0.55rem;
+}
+#hookMgrDlg #hookMgrBlockText .hook-mgr-text-drawtext-grid .hook-mgr-text-drawtext-full.hw-inline,
+#hookInsertDlg #hookInsertBlockText .hook-mgr-text-drawtext-grid .hook-mgr-text-drawtext-full.hw-inline {
+  margin-bottom: 0.35rem;
 }
 #hookMgrDlg #hookMgrBlockMedia .hw-fld--half > input[type="number"] {
   max-width: 5.5rem;

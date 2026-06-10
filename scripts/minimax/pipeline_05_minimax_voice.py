@@ -36,6 +36,7 @@ import sys
 import time
 import uuid
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -346,7 +347,8 @@ def _request_json(
     req = Request(url, data=data, headers=headers, method=method.upper())
     ctx = minimax_ssl_context()
     max_attempts = max(1, int(attempts))
-    last_url_error: URLError | None = None
+    last_error: BaseException | None = None
+    raw = ""
     for attempt in range(max_attempts):
         try:
             with urlopen(req, timeout=timeout_sec, context=ctx) as resp:
@@ -359,7 +361,7 @@ def _request_json(
                 raw = str(e)
             raise SystemExit(f"HTTP {e.code} {path}: {raw}") from e
         except URLError as e:
-            last_url_error = e
+            last_error = e
             if attempt < max_attempts - 1 and _url_error_is_transient(e.reason):
                 wait_sec = 0.5 + 0.75 * float(attempt)
                 print(
@@ -371,10 +373,28 @@ def _request_json(
                 continue
             hint = _ssl_failure_hint(e.reason)
             raise SystemExit(f"请求失败 {path}: {e}{hint}") from e
+        except (HTTPException, ConnectionError, TimeoutError) as e:
+            # 响应体在读取过程中被对端截断（如 IncompleteRead / RemoteDisconnected）：
+            # T2A v2 把音频以 hex 内联在 JSON 里，包体很大，弱网下半开/重置较常见，短退避重试通常可恢复。
+            last_error = e
+            if attempt < max_attempts - 1:
+                wait_sec = 0.5 + 0.75 * float(attempt)
+                print(
+                    f"MiniMax 响应在读取中被中断（{type(e).__name__}），{wait_sec:.1f}s 后重试 "
+                    f"({attempt + 1}/{max_attempts}) {path}: {e}",
+                    file=sys.stderr,
+                )
+                time.sleep(wait_sec)
+                continue
+            raise SystemExit(
+                f"请求失败 {path}: {type(e).__name__}: {e}"
+                "（响应在读取中被中断；已重试仍失败，请稍后重试或检查网络/代理）"
+            ) from e
     else:
-        if last_url_error is not None:
-            hint = _ssl_failure_hint(last_url_error.reason)
-            raise SystemExit(f"请求失败 {path}: {last_url_error}{hint}") from last_url_error
+        if last_error is not None:
+            reason = getattr(last_error, "reason", last_error)
+            hint = _ssl_failure_hint(reason)
+            raise SystemExit(f"请求失败 {path}: {last_error}{hint}") from last_error
         raise SystemExit(f"请求失败 {path}: 未知网络错误")
     try:
         out: dict[str, Any] = json.loads(raw)

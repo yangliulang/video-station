@@ -17,7 +17,7 @@
   - `audio_fx`：按 `scenes[].emotion_tag` 从音效库混入短 SFX（默认关闭，见 docs/EMOTION_TAGS_AND_SFX.md）
   - `scenes[].tts_overrides`：可选，与根级 `tts` 浅合并后再合成该 scene 旁白（用于分镜级语速、参考音频等）
   - `scenes[].tts_text`：可选，仅用于 TTS 朗读的文案；未写时与原先一致（用 `text`）。若与 `text` 不同，字幕仍以 `text` 为准断句与显示；热词 `timing_mode=spoken_text` 若无法在朗读稿中定位，会依赖 `subtitle_match` / 字幕同步
-  - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`proportional_display`（按显示宽度加权）等
+  - `scenes[].audio` 预录旁白时，默认仍按「字数比例」把整段口播时长分给各字幕行，与真实语速易错位；可写 `scenes[].subtitle_segments`（每行 `text` + `start_sec`/`end_sec`，相对本镜口播起点秒）精确对齐，或设 `subtitles.timing_mode` / `scenes[].subtitle_timing_mode` 为 `equal`（按行均分）、`speech_weighted`（按中英词与标点停顿估算口播节奏）、`proportional_display`（按显示宽度加权）等
   - `preview`：指定 `image` 后默认复制为侧栏 `{stem}{filename_suffix}.*`（网页 poster）；可选 `embed_in_mp4` 将同图以 mjpeg **attached_pic** 写入 MP4（访达图标仍可能采主轨采样帧，见 docs）。**不再**把预览图叠入主视频轨首/末帧。
   - 根模板可为 **JSON5**（`scene/pipeline_scene_template.json5`，可写注释，需 `pip install json5`）；主题配置仍可用纯 `.json`
   - `scenes[].bridge_after`：写在**哪一镜**就在**该镜片尾**（口播与主画面段结束后）接一段过渡视频，再进入下一镜；**最后一镜**也可写，过渡接在全片末尾。`subtitle`/`text`/`scene_title.text` 为过渡烧录字幕（无 ASR）。`pipeline_06` 若写了过渡口播会 T2A 并写入 `_pipeline_bridge_tts_mp3`；有复刻音且 `use_video_audio` 且素材有音轨时默认 **amix 同播**（`mix_tts_with_video_audio` 默认 true）；仅复刻 / 仅素材 / 静音见分支。另有 `max_duration_sec`、`source_start_sec`、`fit_mode`、`motion`（默认 `static`）等。**进入素材前后间隔**：`pause_before_sec`（若写在本对象内则**替代**同镜 `gap_after_sec`，作为口播结束至过渡素材之间的静音秒数）、`pause_after_sec`（过渡段内容结束后、下一镜之前的黑场+静音秒数；过渡烧录字幕仍以过渡视频时长为准，不含本尾段；最后一镜时即为全片末尾黑场）。**全局 BGM**：默认 `mute_bgm: true`（或未写），在过渡**素材有效编码时长**内将全局 bed 压至静音；`pause_before_sec` / `pause_after_sec` 段仍正常铺 BGM。设 `mute_bgm: false` 则过渡全程保留 BGM
@@ -85,6 +85,12 @@ from hook_overlay_motion import (
     hook_overlay_stack_depth,
     hook_stack_vertical_shift_px,
     resolve_hook_motion_from_cfg,
+)
+from hook_lr_layout import (
+    build_lr_layout_layers,
+    hook_cfg_uses_lr_layout,
+    normalize_hook_lr_layout_preset,
+    parse_lr_hook_sides,
 )
 from hook_overlay_segments import (
     expand_hook_overlay_segment_plan,
@@ -884,7 +890,12 @@ def _write_scene_title_typewriter_ass(
 
 
 _SUBTITLE_BREAKS = "。！？；，、：,:!?;"
-_SUBTITLE_PUNCTUATION = "，。！？；：、,:!?;()（）[]【】<>《》“”\"'‘’—…·"
+_SUBTITLE_PUNCTUATION = (
+    "，。！？；：、,:!?;"
+    "()（）[]【】{}<>《》〈〉"
+    "“”\"'‘’「」『』"
+    "—–-…·"
+)
 
 
 def normalize_subtitle_text(text: str) -> str:
@@ -898,7 +909,7 @@ def clean_subtitle_display_text(text: str, strip_punctuation: bool = True) -> st
     if not stripped:
         return ""
     # 标点转为空格后若整体 strip，会吃掉「句末标点→空格」，下一条子句拼接会粘连（如 你好世界）。
-    # 故在原文以标点结尾时保留两个尾部空格，供 append_subtitle_display_text 衔接（段落间更易辨认）；写入单条字幕前再 rstrip。
+    # 故在原文以标点结尾时保留一个尾部空格，供 append_subtitle_display_text 衔接。
     had_trailing_punct = stripped[-1] in _SUBTITLE_PUNCTUATION
     cleaned = []
     for ch in text:
@@ -912,7 +923,7 @@ def clean_subtitle_display_text(text: str, strip_punctuation: bool = True) -> st
         core = s.rstrip()
         if not core:
             return ""
-        return core + "  "
+        return core + " "
     return s.strip()
 
 
@@ -930,6 +941,53 @@ def subtitle_display_units(text: str) -> float:
 
 def subtitle_timing_units(text: str) -> float:
     return float(sum(1 for ch in text if not ch.isspace()))
+
+
+def _is_subtitle_ascii_word_char(ch: str) -> bool:
+    return bool(ch) and ch.isascii() and (ch.isalpha() or ch.isdigit())
+
+
+def _subtitle_should_keep_separator(prev_ch: str, next_ch: str) -> bool:
+    return _is_subtitle_ascii_word_char(prev_ch) or _is_subtitle_ascii_word_char(next_ch)
+
+
+def subtitle_speech_timing_units(text: str) -> float:
+    """粗估中文口播时长权重：字词 + 标点停顿，避免长句字幕只按字数硬均分。"""
+    total = 0.0
+    ascii_buf = ""
+
+    def flush_ascii() -> None:
+        nonlocal total, ascii_buf
+        if not ascii_buf:
+            return
+        token = ascii_buf
+        ascii_buf = ""
+        if any(ch.isalpha() for ch in token):
+            if token.isupper() and len(token) <= 6:
+                total += max(1.0, len(token) * 0.9)
+            else:
+                total += max(1.2, 0.58 * len(token) + 0.45)
+        else:
+            total += max(1.0, len(token) * 0.55)
+
+    for ch in text:
+        if ch.isspace():
+            flush_ascii()
+            continue
+        if ch.isascii() and (ch.isalpha() or ch.isdigit()):
+            ascii_buf += ch
+            continue
+        flush_ascii()
+        if ch in "。！？!?；;":
+            total += 1.85
+        elif ch in "，、,:":
+            total += 0.75
+        elif ch in _SUBTITLE_PUNCTUATION:
+            total += 0.25
+        else:
+            total += 1.0
+    flush_ascii()
+    return max(1.0, total)
 
 
 def append_subtitle_display_text(current: str, addition: str) -> str:
@@ -950,12 +1008,18 @@ def split_long_subtitle_clause(
     display = ""
     units = 0.0
     target_units = float(max_chars)
+    pending_separator = False
 
     for ch in text:
         spoken += ch
         if ch.isspace() or (strip_punctuation and ch in _SUBTITLE_PUNCTUATION):
+            if display:
+                pending_separator = True
             continue
-        next_display = append_subtitle_display_text(display, ch)
+        sep = ""
+        if pending_separator and display and _subtitle_should_keep_separator(display[-1], ch):
+            sep = " "
+        next_display = append_subtitle_display_text(display, sep + ch)
         next_units = subtitle_display_units(next_display)
         if display and next_units > target_units:
             chunks.append(
@@ -964,9 +1028,11 @@ def split_long_subtitle_clause(
             spoken = ch
             display = ch
             units = subtitle_display_units(display)
+            pending_separator = False
             continue
         display = next_display
         units = next_units
+        pending_separator = False
 
     cleaned_display = clean_subtitle_display_text(spoken, strip_punctuation=strip_punctuation)
     if cleaned_display:
@@ -983,6 +1049,7 @@ def merge_subtitle_chunks_by_min_display(
     chunks: list[dict],
     min_units: float,
     max_units: float,
+    strip_punctuation: bool = True,
 ) -> list[dict]:
     """合并显示宽度过小的字幕条，但不能突破单行最大宽度。"""
     if min_units <= 0 or len(chunks) <= 1:
@@ -1008,7 +1075,10 @@ def merge_subtitle_chunks_by_min_display(
         if idx > 0:
             prev = merged[idx - 1]
             if not prev.get("hard_end"):
-                prev_display = clean_subtitle_display_text(prev["spoken"] + current["spoken"])
+                prev_display = clean_subtitle_display_text(
+                    prev["spoken"] + current["spoken"],
+                    strip_punctuation=strip_punctuation,
+                )
                 allow_prev_units = max_units
                 if current_units <= 2.0:
                     allow_prev_units += 2.0
@@ -1026,7 +1096,10 @@ def merge_subtitle_chunks_by_min_display(
             nxt = merged[idx + 1]
             if not current.get("hard_end"):
                 next_spoken = current["spoken"] + nxt["spoken"]
-                next_display = clean_subtitle_display_text(next_spoken)
+                next_display = clean_subtitle_display_text(
+                    next_spoken,
+                    strip_punctuation=strip_punctuation,
+                )
                 allow_next_units = max_units
                 if current_units <= 2.0:
                     allow_next_units += 2.0
@@ -1134,6 +1207,7 @@ def split_text_for_subtitles(
         chunks,
         min_display_units,
         target_units,
+        strip_punctuation=strip_punctuation,
     )
 
 
@@ -1389,7 +1463,7 @@ def build_scene_subtitle_entries_local_weighted(
     *,
     weight: str = "chars",
 ) -> list[dict]:
-    """比例分配：`weight=chars` 同原逻辑；`display` 按显示宽度单位加权（中英混排略均衡）。"""
+    """比例分配：`chars` 同原逻辑；`display` 按显示宽度；`speech` 近似口播节奏。"""
     chunks = split_text_for_subtitles(
         text,
         max_chars=max_chars,
@@ -1400,6 +1474,8 @@ def build_scene_subtitle_entries_local_weighted(
         return []
 
     def chunk_weight(spoken: str) -> float:
+        if weight in ("speech", "speech_weighted", "spoken", "spoken_units"):
+            return subtitle_speech_timing_units(spoken)
         if weight in ("display", "display_units"):
             disp = clean_subtitle_display_text(
                 spoken, strip_punctuation=strip_punctuation
@@ -1461,6 +1537,15 @@ def resolve_scene_subtitle_local_entries(
             min_display_units=min_display_units,
             strip_punctuation=strip_punctuation,
             weight="display",
+        )
+    if mode in ("speech_weighted", "speech", "spoken_weighted", "spoken"):
+        return build_scene_subtitle_entries_local_weighted(
+            subtitle_for_scene,
+            speech_dur,
+            max_chars=max_chars,
+            min_display_units=min_display_units,
+            strip_punctuation=strip_punctuation,
+            weight="speech",
         )
     # proportional / default / chars
     return build_scene_subtitle_entries_local(
@@ -1558,6 +1643,15 @@ def _resolve_hook_overlay_window_sec_with_segments(
     base = _resolve_hook_overlay_window_sec(cfg_h, root)
     if cfg_h.get("duration_sec") is not None:
         return base
+    if hook_cfg_uses_lr_layout(cfg_h):
+        ch = _scene_canvas_height_from_cfg(scene)
+        inner = str(cfg_h.get("text", "")).strip()
+        if not inner:
+            inner = str(cfg_h.get("_hook_lr_content", "")).strip()
+        left, right = parse_lr_hook_sides(inner)
+        n = len(left) + len(right)
+        chars = sum(len(s) for s in left + right)
+        return max(base, min(18.0, 2.2 + chars * 0.045 + float(n) * 0.38))
     segs = normalized_overlay_segments(cfg_h)
     if not hook_cfg_eligible_for_overlay_segment_stack(cfg_h, root, segs):
         return base
@@ -3546,39 +3640,73 @@ def append_scene_hooks_to_visual_bundle(
 
         if not do_drawtext or not disp:
             continue
-        tpath = work / f"_hook_text_{scene_idx:03d}_{j:02d}.txt"
-        tpath.write_text(disp, encoding="utf-8")
-        esc_tf = ffmpeg_escape_path(tpath.resolve())
-        font_piece = _hook_drawtext_font_piece(cfg_h, ff)
-        fs = int(cfg_h.get("font_size", max(36, min(64, int(height * 0.07)))))
-        yexpr = str(cfg_h.get("y", "(h-text_h)*0.62")).strip() or "(h-text_h)*0.62"
-        xexpr = str(cfg_h.get("x", "(w-text_w)/2")).strip() or "(w-text_w)/2"
-        fcol = str(cfg_h.get("font_color", "white")).strip() or "white"
-        bw = int(cfg_h.get("border_w", 2))
-        use_box = _hook_drawtext_use_box(cfg_h)
-        box_part = ""
-        if use_box:
-            bcol = str(cfg_h.get("boxcolor", "black@0.45")).strip() or "black@0.45"
-            bbw = int(cfg_h.get("boxborderw", 10))
-            box_part = f"box=1:boxcolor={bcol}:boxborderw={bbw}:"
-        _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
-        _hk_al, _hk_xe, _hk_ye = hook_drawtext_motion(
-            st, en, win_dur, _hk_mot, yexpr, xexpr
+        lr_pk = normalize_hook_lr_layout_preset(cfg_h.get("hook_lr_layout_preset"))
+        lr_layers = (
+            build_lr_layout_layers(
+                lr_pk, disp, cfg_h, canvas_h=int(height), canvas_w=int(width)
+            )
+            if lr_pk
+            else []
         )
-        if _hk_stack_dy:
-            _hk_ye = hook_expr_add_py_offset(_hk_ye, _hk_stack_dy)
-        dt = (
-            f"drawtext=textfile='{esc_tf}'{font_piece}:fontsize={fs}:fontcolor={fcol}:borderw={bw}:"
-            f"{box_part}x={_hk_xe}:y={_hk_ye}:enable='{enable}'"
-        )
-        if _hk_al is not None:
-            dt += f":alpha='{_hk_al}'"
-        if fc:
-            nxt = f"hk{scene_idx}_{j}dt"
-            extra_parts.append(f"[{cur}]{dt}[{nxt}]")
-            cur = nxt
+        draw_layers: list[dict[str, Any]] = []
+        if lr_layers:
+            draw_layers = lr_layers
         else:
-            vf_draw_parts.append(dt)
+            draw_layers = [
+                {
+                    "text": disp,
+                    "x": str(cfg_h.get("x", "(w-text_w)/2")).strip()
+                    or "(w-text_w)/2",
+                    "y": str(cfg_h.get("y", "(h-text_h)*0.62")).strip()
+                    or "(h-text_h)*0.62",
+                    "font_size": int(
+                        cfg_h.get("font_size", max(36, min(64, int(height * 0.07))))
+                    ),
+                    "font_color": str(cfg_h.get("font_color", "white")).strip()
+                    or "white",
+                    "border_w": int(cfg_h.get("border_w", 2)),
+                    "box": _hook_drawtext_use_box(cfg_h),
+                }
+            ]
+        font_piece = _hook_drawtext_font_piece(cfg_h, ff)
+        _hk_mot = resolve_hook_motion_from_cfg(cfg_h)
+        for li, layer in enumerate(draw_layers):
+            layer_text = str(layer.get("text", "")).strip()
+            if not layer_text:
+                continue
+            tpath = work / f"_hook_text_{scene_idx:03d}_{j:02d}_{li:02d}.txt"
+            tpath.write_text(layer_text, encoding="utf-8")
+            esc_tf = ffmpeg_escape_path(tpath.resolve())
+            fs = int(layer.get("font_size", max(36, min(64, int(height * 0.07)))))
+            yexpr = str(layer.get("y", "(h-text_h)*0.62")).strip() or "(h-text_h)*0.62"
+            xexpr = str(layer.get("x", "(w-text_w)/2")).strip() or "(w-text_w)/2"
+            fcol = str(layer.get("font_color", "white")).strip() or "white"
+            bw = int(layer.get("border_w", 2))
+            use_box = bool(layer.get("box")) or (
+                not lr_layers and _hook_drawtext_use_box(cfg_h)
+            )
+            box_part = ""
+            if use_box:
+                bcol = str(cfg_h.get("boxcolor", "black@0.45")).strip() or "black@0.45"
+                bbw = int(cfg_h.get("boxborderw", 10))
+                box_part = f"box=1:boxcolor={bcol}:boxborderw={bbw}:"
+            _hk_al, _hk_xe, _hk_ye = hook_drawtext_motion(
+                st, en, win_dur, _hk_mot, yexpr, xexpr
+            )
+            if _hk_stack_dy:
+                _hk_ye = hook_expr_add_py_offset(_hk_ye, _hk_stack_dy)
+            dt = (
+                f"drawtext=textfile='{esc_tf}'{font_piece}:fontsize={fs}:fontcolor={fcol}:borderw={bw}:"
+                f"{box_part}x={_hk_xe}:y={_hk_ye}:enable='{enable}'"
+            )
+            if _hk_al is not None:
+                dt += f":alpha='{_hk_al}'"
+            if fc:
+                nxt = f"hk{scene_idx}_{j}dt{li:02d}"
+                extra_parts.append(f"[{cur}]{dt}[{nxt}]")
+                cur = nxt
+            else:
+                vf_draw_parts.append(dt)
 
     if extra_parts:
         bundle["filter_complex"] = _join_filter_complex_segments(fc, extra_parts)

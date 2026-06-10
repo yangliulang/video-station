@@ -93,7 +93,7 @@
   },
   "scenes": [
     {
-      "text": "就在<hook id=\"hook_1\">上周怎么了</hook>上周，<hook id=\"hook_2\"></hook>我第一次近距离感受到",
+      "text": "<hook id=\"hook_1\">上周怎么了</hook>就在上周，我第一次近距离感受到",
       "bridge_after": {
         "video": "brand/poster_video.mp4",
         "mix_video_gain_db": 1,
@@ -102,22 +102,14 @@
       },
       "hooks": {
         "hook_1": {
-          "text": "上周|怎|么了",
+          "text": "核心观点\n非常重要",
           "duration_sec": 10,
-          "font_size": 150,
-          "font_color": "orange",
-          "border_w": 0,
+          "hook_lr_layout_preset": "lr_big_emphasis",
           "is_clear_before_hotwords": true,
           "is_clear_before_hooks": true,
           "hook_enter": "slide_down_wide",
           "hook_exit": "slide_down",
           "hook_anim_duration_sec": 1
-        },
-        "hook_2": {
-          "media_fill_canvas": true,
-          "video": "material/korea/1-1全球视角.mp4",
-          "is_clear_before_hotwords": true,
-          "is_clear_before_hooks": true
         }
       }
     },

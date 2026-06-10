@@ -110,6 +110,8 @@ let wsLcBatchCachedPlan = null;
 let wsLcBatchCachedPlanPath = "";
 /** WaveSpeed LongCat 参数持久化 key（参考图直链 / 生成参数） */
 const CS_WS_INF_STATE_KEY = "configStudio.wsInfState";
+/** InfiniteTalk 远程渲染最近一次任务；失败/取消也保留，便于刷新后查看日志和重试判断。 */
+const CS_INF_LAST_RENDER_SESSION_KEY = "configStudio.infLastRenderSession";
 /** 素材/音效路径行：用户点「清除」后置位，保存时写入 JSON ``null``，渲染侧不再回落根级合并默认。 */
 const PATH_ROW_EXPLICIT_OFF = "data-explicit-path-off";
 
@@ -1254,6 +1256,7 @@ function wsInfEchoSet(slot, url) {
   const el = $(idMap[slot]);
   if (!el) return;
   const u = String(url || "").trim();
+  wsInfPreviewSet(slot, u);
   if (!u) {
     el.textContent = "";
     el.hidden = true;
@@ -1262,6 +1265,39 @@ function wsInfEchoSet(slot, url) {
   }
   el.textContent = u;
   el.title = u;
+  el.hidden = false;
+}
+
+function wsInfPreviewSet(slot, url) {
+  const idMap = {
+    audio: "wsInfPreviewAudio",
+    image: "wsInfPreviewImage",
+  };
+  const el = $(idMap[slot]);
+  if (!el) return;
+  const u = String(url || "").trim();
+  el.replaceChildren();
+  if (!u) {
+    el.hidden = true;
+    return;
+  }
+
+  if (slot === "audio") {
+    const media = document.createElement("audio");
+    media.controls = true;
+    media.preload = "metadata";
+    media.src = u;
+    media.className = "ws-inf-media-preview__audio";
+    el.appendChild(media);
+  } else if (slot === "image") {
+    const img = document.createElement("img");
+    img.src = u;
+    img.alt = "参考图预览";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.className = "ws-inf-media-preview__image";
+    el.appendChild(img);
+  }
   el.hidden = false;
 }
 
@@ -1279,6 +1315,9 @@ function wsInfRefreshAllEchoes() {
 }
 
 function wsInfSetPickersDisabled(disabled) {
+  // 即使勾选了「使用云端直链」或从缓存恢复，也保持「浏览…」可点击，
+  // 以便随时重新选择本地文件。选中新文件后由 wsInfOnLocalFileChanged
+  // 自动取消勾选云端直链。仅做视觉标记，不真正禁用控件。
   const map = [
     ["audio", "wsInfAudioFile"],
     ["image", "wsInfImageFile"],
@@ -1287,8 +1326,8 @@ function wsInfSetPickersDisabled(disabled) {
   map.forEach(([slot, fileId]) => {
     const inp = $(fileId);
     const btn = wsInfBrowseButton(slot);
-    if (inp) inp.disabled = !!disabled;
-    if (btn) btn.disabled = !!disabled;
+    if (inp) inp.disabled = false;
+    if (btn) btn.disabled = false;
   });
 }
 
@@ -1512,6 +1551,33 @@ const WS_INF_PARAM_PRESETS = Object.freeze({
       "sophisticated home study background with dark bookshelves and warm wood tones; " +
       "soft even studio key light on face, shallow depth of field; " +
       "high-quality YouTube educator style, cinematic but realistic",
+    seed: 123,
+  },
+  study_talkhead_reference_blue_wall_v1: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a calm professional talking-head broadcast, matching the reference photo identity and outfit; " +
+      "mouth stays mostly closed-lipped, articulating with soft small lip movements, lips meet gently, " +
+      "mouth never opens wide, interior of the mouth not shown, absolutely no teeth and no gums rendered at any frame, " +
+      "clean smooth lips, no dental detail, no shiny or fake-looking teeth; " +
+      "natural conversational lip sync and accurate pronunciation; " +
+      "attentive eyes with natural occasional blinking, steady gaze into the lens, " +
+      "eyes stay sharp, well-defined and identity-consistent for the entire clip, " +
+      "no eye distortion, melting or drift over time, stable temporal consistency throughout; " +
+      "lively yet professional facial micro-expressions, subtle smiles and engaged eyebrow movement, " +
+      "expressive forehead and cheek micro-movements, gentle facial tone variation that follows the speech, " +
+      "relaxed but animated and engaged expression; " +
+      "photorealistic skin texture; " +
+      "hands rest naturally on the light wood desk as in the reference photo, " +
+      "only small precise hand gestures near the tabletop, no large arm swings, no hand covering the face; " +
+      "organic slight head and upper-body movement synchronized to speech rhythm; " +
+      "single person only, no extra people, no duplicated face, no background character; " +
+      "preserve the reference photo composition: medium shot waist-up, centered framing, seated behind a light wood desk, " +
+      "silver laptop in the left foreground, clean blue wall background with a large diagonal white stripe, subtle plants at the edges; " +
+      "background remains stable and realistic, no bookshelf replacement, no office redesign, no scene drift, " +
+      "no extra furniture, no warped laptop, no moving background objects; " +
+      "soft even studio key light on face, realistic indoor lighting, shallow depth of field; " +
+      "high-quality educator talking-head style, cinematic but realistic",
     seed: 123,
   },
 });
@@ -2495,6 +2561,172 @@ async function wsLcBatchLoadPlan(opts = {}) {
   return plan;
 }
 
+/**
+ * 取批量切片计划用于「分镜口播上方的切片起点预览」：优先复用缓存/已渲染的计划；
+ * 缺失时静默拉取一次并写入缓存（不触碰批量面板 UI），失败返回 null。
+ */
+async function wsLcBatchGetPlanForSlicePreview(opts = {}) {
+  const force = !!opts.force;
+  const path = String(currentPath || "").trim();
+  if (!path) return null;
+  if (
+    !force &&
+    wsLcBatchCachedPlan &&
+    wsLcBatchCachedPlanPath === path &&
+    Array.isArray(wsLcBatchCachedPlan.segments)
+  ) {
+    return wsLcBatchCachedPlan;
+  }
+  if (!force) {
+    const fromPre = wsLcBatchTryParsePlanFromPre();
+    if (fromPre) {
+      wsLcBatchCachedPlan = fromPre;
+      wsLcBatchCachedPlanPath = path;
+      return fromPre;
+    }
+  }
+  try {
+    const q = encodeURIComponent(path);
+    const plan = await api(
+      "/api/wavespeed/longcat/batch/plan?template_path=" + q,
+    );
+    if (plan && Array.isArray(plan.segments)) {
+      wsLcBatchCachedPlan = plan;
+      wsLcBatchCachedPlanPath = path;
+      return plan;
+    }
+  } catch (_) {
+    /* 预览不可用不影响编辑 */
+  }
+  return null;
+}
+
+/**
+ * 依据切片 offset 在去钩口播文本上按字数比例反推每段起点，返回起点处的前若干字。
+ * 与后端 ``plan_submit_audio_clips`` 的「按非空白字数比例分配时间」一致。
+ */
+function sceneSliceStartSnippets(spokenText, clips, srcDur, maxChars) {
+  const text = String(spokenText || "").replace(/\s+/g, " ").trim();
+  if (!text || !Array.isArray(clips) || !clips.length) return [];
+  const chars = Array.from(text);
+  const weights = chars.map((ch) => (/\s/.test(ch) ? 0 : 1));
+  let totalW = weights.reduce((a, b) => a + b, 0);
+  totalW = totalW || 1;
+  let src = Number(srcDur);
+  if (!(src > 0)) {
+    src = clips.reduce((a, c) => a + (Number(c && c.duration_sec) || 0), 0);
+  }
+  if (!(src > 0)) return [];
+  const limit = Math.max(2, Number(maxChars) || 12);
+  const out = [];
+  for (const c of clips) {
+    const off = Number(c && c.offset_sec) || 0;
+    let idx = 0;
+    if (off > 1e-6) {
+      const target = (off / src) * totalW;
+      let before = 0;
+      idx = chars.length;
+      for (let k = 0; k < chars.length; k++) {
+        if (before >= target - 1e-6) {
+          idx = k;
+          break;
+        }
+        before += weights[k];
+      }
+    }
+    let snip = chars.slice(idx, idx + limit).join("").trim();
+    if (!snip) snip = chars.slice(idx).join("").slice(0, limit).trim();
+    out.push({
+      text: snip,
+      more: idx + limit < chars.length,
+      offset: off,
+      dur: Number(c && c.duration_sec) || 0,
+    });
+  }
+  return out;
+}
+
+/** 异步填充分镜「切片起点」预览条；无切片/无计划时保持隐藏。可重复调用以重新同步。 */
+async function renderSceneSliceStrip(strip, sceneIndex, opts = {}) {
+  if (!strip) return;
+  // 防止快速切镜/重复刷新时旧的异步结果覆盖新结果
+  const token = (Number(strip.dataset.sliceToken || "0") || 0) + 1;
+  strip.dataset.sliceToken = String(token);
+  // 重渲染前先清空并隐藏：若新镜无切片则保持隐藏，不残留上一镜内容
+  strip.hidden = true;
+  strip.textContent = "";
+  const stale = () => String(strip.dataset.sliceToken || "0") !== String(token);
+  try {
+    const plan = await wsLcBatchGetPlanForSlicePreview({ force: !!opts.force });
+    if (stale()) return;
+    if (!plan || !Array.isArray(plan.segments)) return;
+    const seg = plan.segments.find(
+      (s) =>
+        s &&
+        String(s.kind || "") === "scene" &&
+        Number(s.scene_index) === Number(sceneIndex),
+    );
+    if (!seg) return;
+    const clips = Array.isArray(seg.submit_clips) ? seg.submit_clips : [];
+    if (clips.length < 1) return;
+    const snippets = sceneSliceStartSnippets(
+      seg.submit_spoken_text,
+      clips,
+      seg.source_audio_duration_sec,
+      12,
+    );
+    if (!snippets.length) return;
+    strip.textContent = "";
+    const label = document.createElement("span");
+    label.className = "scene-slice-strip__label";
+    label.textContent = "切片起点 · " + snippets.length + " 段";
+    strip.appendChild(label);
+    snippets.forEach((s, k) => {
+      const chip = document.createElement("span");
+      chip.className = "scene-slice-chip";
+      chip.title =
+        "切片 " +
+        (k + 1) +
+        " · 从 " +
+        s.offset.toFixed(1) +
+        "s 起 · 时长 " +
+        s.dur.toFixed(1) +
+        "s";
+      const num = document.createElement("span");
+      num.className = "scene-slice-chip__num";
+      num.textContent = String(k + 1);
+      const txt = document.createElement("span");
+      txt.className = "scene-slice-chip__text";
+      txt.textContent = (s.text || "—") + (s.more ? "…" : "");
+      chip.appendChild(num);
+      chip.appendChild(txt);
+      strip.appendChild(chip);
+    });
+    strip.hidden = false;
+  } catch (_) {
+    /* 预览不可用不影响编辑 */
+  }
+}
+
+/** 构造分镜「切片起点」预览条容器（初始隐藏，异步填充）。 */
+function buildSceneSliceStrip(sceneIndex) {
+  const strip = document.createElement("div");
+  strip.className = "scene-slice-strip";
+  strip.hidden = true;
+  renderSceneSliceStrip(strip, sceneIndex);
+  return strip;
+}
+
+/**
+ * 重新同步当前编辑分镜的「切片起点」预览条（切换分镜后调用）。
+ * ``force`` 时强制重取计划，确保反映最新保存的口播/声音。
+ */
+function refreshSelectedSceneSliceStrip(opts = {}) {
+  const strip = document.querySelector("#sceneEditor .scene-slice-strip");
+  if (!strip) return;
+  void renderSceneSliceStrip(strip, selectedSceneIdx, { force: !!opts.force });
+}
+
 /** @returns {{ ok: true, plan: object } | { ok: false, title: string, message: string }} */
 function wsLcBatchValidatePlan(plan) {
   const errors = Array.isArray(plan.errors) ? plan.errors : [];
@@ -2553,43 +2785,49 @@ async function wsLcBatchPreflightVoiceFiles() {
   return { ok: true, plan: v.plan };
 }
 
-/** 批量提交前确认弹窗：各镜源口播 vs 句末截取时长（与 build_voice_segments_plan 一致）。 */
+/** 批量提交前确认弹窗：各镜源口播 vs 句末切片计划（与 build_voice_segments_plan 一致）。 */
 function formatWsLcBatchSubmitClipSummary(plan) {
   if (!plan || !Array.isArray(plan.segments)) return "";
   const target = Number(plan.submit_audio_sec);
   const targetLabel = Number.isFinite(target) ? target : 20;
   const lines = [
-    "远程提交音频（按完整句末截取，目标约 " +
+    "远程提交音频（按完整句末切为多段，每段目标约 " +
       targetLabel +
-      "s，必要时略超；硬上限约 30s）",
+      "s，可短于 " +
+      targetLabel +
+      "s；任何一段都不超过 " +
+      targetLabel +
+      "s 硬上限）",
     "",
-    "镜号       源口播   提交截取   约留白",
+    "镜号       源口播   切片数   各段时长",
   ];
   let totalSrc = 0;
-  let totalSub = 0;
-  let totalPad = 0;
+  let totalClips = 0;
   for (const seg of plan.segments) {
     if (!seg || typeof seg !== "object") continue;
     const kind = String(seg.kind || "");
     const id = String(seg.id || "");
-    if (kind === "scene") {
+    if (kind === "scene" || kind === "bridge") {
       const src = Number(seg.source_audio_duration_sec) || 0;
-      const sub = Number(seg.submit_audio_duration_sec) || 0;
-      const pad = Math.max(0, src - sub);
+      const clips = Array.isArray(seg.submit_clips) ? seg.submit_clips : [];
+      const clipCount = clips.length || Number(seg.submit_clip_count) || 0;
       totalSrc += src;
-      totalSub += sub;
-      totalPad += pad;
+      totalClips += clipCount;
       const idx =
         seg.scene_index != null && Number.isInteger(seg.scene_index)
           ? seg.scene_index + 1
           : id;
-      const label = ("分镜 " + idx).padEnd(8, " ");
+      const label = (
+        kind === "bridge" ? "过渡 " + idx : "分镜 " + idx
+      ).padEnd(8, " ");
       const srcS = (src.toFixed(2) + "s").padStart(8, " ");
-      const subS = (sub.toFixed(2) + "s").padStart(9, " ");
-      const padS = (pad.toFixed(2) + "s").padStart(8, " ");
-      let note = "";
-      if (src > 0 && sub / src < 0.35) note = "  ← 对口型段较短";
-      lines.push(label + srcS + subS + padS + note);
+      const cntS = String(clipCount || "—").padStart(7, " ");
+      const durParts = clips
+        .map((c) => Number(c && c.duration_sec) || 0)
+        .filter((d) => d > 0)
+        .map((d) => d.toFixed(1) + "s");
+      const durS = durParts.length ? durParts.join(" + ") : "—";
+      lines.push(label + srcS + cntS + "   " + durS);
     } else if (kind === "silent") {
       const d = Number(seg.silent_duration_sec) || 0;
       const idx =
@@ -2597,9 +2835,9 @@ function formatWsLcBatchSubmitClipSummary(plan) {
           ? "镜" + (seg.scene_index + 1) + " 后"
           : id;
       lines.push(
-        ("过渡 " + idx).padEnd(8, " ") +
+        ("垫片 " + idx).padEnd(8, " ") +
           (d.toFixed(2) + "s").padStart(8, " ") +
-          "   —        —     （bridge 垫片，不提交远程）",
+          "      —   （bridge 垫片，不提交远程）",
       );
     }
   }
@@ -2607,13 +2845,13 @@ function formatWsLcBatchSubmitClipSummary(plan) {
   lines.push(
     "合计：口播 " +
       totalSrc.toFixed(2) +
-      "s · 远程截取 " +
-      totalSub.toFixed(2) +
-      "s · 拼接预估定格 " +
-      totalPad.toFixed(2) +
-      "s",
+      "s · 远程切片 " +
+      totalClips +
+      " 段（各段时长之和 = 源口播）",
   );
-  lines.push("说明：拼接后每镜「截取+留白」仍等于源口播时长，与全流程 TTS 对齐。");
+  lines.push(
+    "说明：每镜各段分别远程渲染后本地拼接为 sNNN.mp4；成片总时长与源口播一致。",
+  );
   return lines.join("\n");
 }
 
@@ -3635,6 +3873,48 @@ let infUploadSource = "unknown"; // unknown | uploaded | reused
 let infPresetCatalog = [];
 let infPresetMeta = {};
 
+function readInfiniteTalkRenderSession() {
+  try {
+    const raw = localStorage.getItem(CS_INF_LAST_RENDER_SESSION_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data && typeof data === "object" ? data : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function persistInfiniteTalkRenderSession(patch) {
+  const jobId = String((patch && (patch.job_id || patch.jobId)) || infLastRenderJobId || "").trim();
+  if (!jobId) return;
+  const prev = readInfiniteTalkRenderSession() || {};
+  const uploadId = String(
+    (patch && (patch.upload_id || patch.uploadId)) ||
+      prev.upload_id ||
+      infLastUploadId ||
+      $("infRemoteUploadId")?.value ||
+      ""
+  ).trim();
+  const data = {
+    ...prev,
+    ...(patch && typeof patch === "object" ? patch : {}),
+    job_id: jobId,
+    upload_id: uploadId,
+    upload_source:
+      (patch && patch.upload_source) || prev.upload_source || infUploadSource || "unknown",
+    updated_at_ms: Date.now(),
+  };
+  try {
+    localStorage.setItem(CS_INF_LAST_RENDER_SESSION_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function clearInfiniteTalkRenderSession() {
+  try {
+    localStorage.removeItem(CS_INF_LAST_RENDER_SESSION_KEY);
+  } catch (_) {}
+}
+
 function _setInputValueIfPresent(id, v) {
   const el = $(id);
   if (!el) return;
@@ -3980,6 +4260,119 @@ async function pollRenderJob(jobId, opts = {}) {
   renderPollTimer = setInterval(tick, 800);
 }
 
+function handleInfiniteTalkRenderDone(jobId, autoShutdownAfterDone, j) {
+  const ok = j && j.status === "done" && j.exit_code === 0;
+  persistInfiniteTalkRenderSession({
+    job_id: jobId,
+    status: j && j.status ? String(j.status) : "unknown",
+    exit_code: j && j.exit_code != null ? j.exit_code : null,
+    result_ready: !!(j && j.result_ready),
+  });
+  if (!ok) {
+    if (j && j.status === "cancelled") {
+      setInfiniteTalkStatus("渲染已终止，可查看日志", "warn");
+    } else {
+      setInfiniteTalkStatus("渲染失败，请查看日志", "error");
+    }
+    setInfiniteTalkDownloadButton(jobId);
+    if (autoShutdownAfterDone && j && Number(j.exit_code) !== 0) {
+      void _stopInfiniteTalkEcsPowerDirect("渲染失败，执行节省停机…");
+    }
+    return;
+  }
+  const ready = !!(j && j.result_ready);
+  if (ready) {
+    infLastResultJobId = jobId;
+    setInfiniteTalkPreview(jobId);
+    setInfiniteTalkDownloadButton(jobId);
+    setInfiniteTalkStatus("渲染完成，可直接下载", "success");
+    if (autoShutdownAfterDone) {
+      void _stopInfiniteTalkEcsPowerDirect("渲染完成，执行节省停机…");
+    }
+  } else {
+    setInfiniteTalkStatus("任务完成，但结果文件未就绪", "warn");
+    setInfiniteTalkDownloadButton(jobId);
+  }
+}
+
+async function restoreInfiniteTalkRenderSessionIfAny() {
+  const saved = readInfiniteTalkRenderSession();
+  const jobId = String((saved && saved.job_id) || "").trim();
+  if (!jobId) return;
+  try {
+    const j = await api("/api/jobs/" + encodeURIComponent(jobId));
+    if (!j || j.kind !== "infinitetalk") {
+      clearInfiniteTalkRenderSession();
+      return;
+    }
+    const uploadId = String(saved.upload_id || jobId).trim();
+    if (uploadId) {
+      infLastUploadId = uploadId;
+      const inp = $("infRemoteUploadId");
+      if (inp && !String(inp.value || "").trim()) inp.value = uploadId;
+      infUploadSource = saved.upload_source || "reused";
+    }
+    infLastRenderJobId = jobId;
+    if (j.status === "done" && j.exit_code === 0 && j.result_ready) {
+      infLastResultJobId = jobId;
+      setInfiniteTalkPreview(jobId);
+    } else {
+      infLastResultJobId = null;
+    }
+    setInfiniteTalkDownloadButton(jobId);
+    if (uploadId) {
+      setInfiniteTalkUploadStatus("已恢复上次 InfiniteTalk 任务：upload_id=" + uploadId, "success");
+      setInfiniteTalkUploadDetails({
+        upload_id: uploadId,
+        restored_render_job_id: jobId,
+        remote_only: true,
+      });
+    }
+    const box = $("renderLogBox");
+    if (box) {
+      const lines = Array.isArray(j.log) ? j.log : [];
+      let logText = lines.length ? lines.join("\n") : "已恢复上次 InfiniteTalk 任务：" + jobId;
+      if (j.status === "done" || j.status === "error" || j.status === "cancelled") {
+        logText += "\n---\n退出码: " + (j.exit_code != null ? j.exit_code : "?");
+      }
+      box.hidden = false;
+      setRenderLogContent(box, logText);
+    }
+    const terminal = j.status === "done" || j.status === "error" || j.status === "cancelled";
+    if (!terminal) {
+      renderActiveJobId = jobId;
+      setRenderUiBusy(true);
+      const st = $("renderStatus");
+      if (st) st.textContent = "已恢复上次 InfiniteTalk 渲染，继续轮询…";
+      await pollRenderJob(jobId, {
+        onDone: (doneJob) => handleInfiniteTalkRenderDone(jobId, false, doneJob),
+      });
+    } else {
+      setRenderUiBusy(false);
+      const st = $("renderStatus");
+      if (st) {
+        if (j.status === "done" && j.exit_code === 0) {
+          st.textContent = j.result_ready ? "已恢复上次任务：渲染完成" : "已恢复上次任务：完成但结果文件待就绪";
+        } else if (j.status === "cancelled") {
+          st.textContent = "已恢复上次任务：已终止";
+        } else {
+          st.textContent = "已恢复上次任务：渲染失败（详见日志）";
+        }
+      }
+      handleInfiniteTalkRenderDone(jobId, false, j);
+    }
+    persistInfiniteTalkRenderSession({
+      job_id: jobId,
+      upload_id: uploadId,
+      status: j.status || "unknown",
+      exit_code: j.exit_code != null ? j.exit_code : null,
+      result_ready: !!j.result_ready,
+    });
+  } catch (e) {
+    clearInfiniteTalkRenderSession();
+  }
+}
+
 async function requestCancelRender() {
   const id = renderActiveJobId;
   if (!id) return;
@@ -4011,6 +4404,16 @@ async function requestCancelRender() {
       let logText = j.log.join("\n");
       logText += "\n---\n退出码: " + (j.exit_code != null ? j.exit_code : "?");
       setRenderLogContent(box, logText);
+    }
+    if (j && j.kind === "infinitetalk") {
+      infLastRenderJobId = id;
+      persistInfiniteTalkRenderSession({
+        job_id: id,
+        status: j.status || "cancelled",
+        exit_code: j.exit_code != null ? j.exit_code : null,
+        result_ready: !!j.result_ready,
+      });
+      setInfiniteTalkDownloadButton(id);
     }
   } catch (_) {
     /* ignore */
@@ -4787,6 +5190,7 @@ function useInfiniteTalkRemoteUploadId(raw) {
   infUploadSource = "reused";
   infLastRenderJobId = null;
   infLastResultJobId = null;
+  clearInfiniteTalkRenderSession();
   setInfiniteTalkDownloadButton(null);
   setInfiniteTalkUploadStatus("已使用 ECS 已上传目录：upload_id=" + id, "success");
   setInfiniteTalkUploadDetails({ upload_id: id, remote_only: true });
@@ -4885,6 +5289,7 @@ function wireInfiniteTalkPickers() {
       infLastUploadId = null;
       infLastRenderJobId = null;
       infLastResultJobId = null;
+      clearInfiniteTalkRenderSession();
       setInfiniteTalkDownloadButton(null);
       syncInfiniteTalkRunEnabled();
       if (fileId === "infAudioFile" && f) {
@@ -4961,6 +5366,7 @@ async function uploadInfiniteTalkAssetsOnly() {
       // 新一轮素材上传成功后，清理旧的渲染/下载会话，避免误用旧 job_id。
       infLastRenderJobId = null;
       infLastResultJobId = null;
+      clearInfiniteTalkRenderSession();
       setInfiniteTalkDownloadButton(null);
       setInfiniteTalkUploadStatus(
         "上传成功并已同步到 ECS：upload_id=" +
@@ -5036,6 +5442,7 @@ async function deleteInfiniteTalkUploadedAssets() {
     }
     infLastRenderJobId = null;
     infLastResultJobId = null;
+    clearInfiniteTalkRenderSession();
     setInfiniteTalkDownloadButton(null);
     const inp = $("infRemoteUploadId");
     if (inp && String(inp.value || "").trim() === uploadId) inp.value = "";
@@ -5254,35 +5661,19 @@ async function runInfiniteTalkRenderJob() {
     // 渲染一开始就让「下载」按钮可见：此时点击会提示“尚未就绪”，避免用户误以为没反应。
     infLastResultJobId = null;
     setInfiniteTalkDownloadButton(jobId);
+    persistInfiniteTalkRenderSession({
+      job_id: jobId,
+      upload_id: uploadId,
+      upload_source: infUploadSource,
+      status: "running",
+      result_ready: false,
+    });
     renderActiveJobId = jobId;
     syncRenderCancelVisibility();
     setInfiniteTalkStatus("InfiniteTalk 渲染中…", "pending");
     if (st) st.textContent = "InfiniteTalk 渲染进行中…";
     await pollRenderJob(jobId, {
-      onDone: (j) => {
-        const ok = j && j.status === "done" && j.exit_code === 0;
-        if (!ok) {
-          setInfiniteTalkStatus("渲染失败，请查看日志", "error");
-          setInfiniteTalkDownloadButton(null);
-          if (autoShutdownAfterDone && j && Number(j.exit_code) !== 0) {
-            void _stopInfiniteTalkEcsPowerDirect("渲染失败，执行节省停机…");
-          }
-          return;
-        }
-        const ready = !!(j && j.result_ready);
-        if (ready) {
-          infLastResultJobId = jobId;
-          setInfiniteTalkPreview(jobId);
-          setInfiniteTalkDownloadButton(jobId);
-          setInfiniteTalkStatus("渲染完成，可直接下载", "success");
-          if (autoShutdownAfterDone) {
-            void _stopInfiniteTalkEcsPowerDirect("渲染完成，执行节省停机…");
-          }
-        } else {
-          setInfiniteTalkStatus("任务完成，但结果文件未就绪", "warn");
-          setInfiniteTalkDownloadButton(null);
-        }
-      },
+      onDone: (j) => handleInfiniteTalkRenderDone(jobId, autoShutdownAfterDone, j),
     });
   } catch (e) {
     stopRenderPoll();
@@ -6751,6 +7142,213 @@ function getMergedHookCfg(sceneIdx, hid) {
   return { ...rg, ...rp, ...sg, ...sp };
 }
 
+/** 口播人物左右分栏叠字板式（与 `hook_lr_layout.py` 一致）。 */
+const HOOK_LR_LAYOUT_PRESET_IDS = [
+  "lr_big_emphasis",
+  "lr_segmented",
+  "lr_grouped_points",
+  "lr_contrast",
+  "lr_steps",
+  "lr_summary",
+];
+
+const HOOK_LR_LAYOUT_COPY_DEMOS = {
+  "": {
+    text: "单条重点文案",
+    hint: "经典单条：直接写要显示的一句话或多行。",
+  },
+  lr_big_emphasis: {
+    text: "核心观点\n非常重要||一定要\n记住这点",
+    hint: "样式1：左右两栏都是同级大字，适合短句强强调。",
+  },
+  lr_segmented: {
+    text: "第一部分\n为什么\n这个问题\n很重要||第二部分\n如何\n解决这个\n问题",
+    hint: "样式2：每栏第 1 行是小标题小字，后面 3 行是主体大字。",
+  },
+  lr_grouped_points: {
+    text: "关键要点\n认知层面\n方法层面\n应用层面||记住这\n重点一\n重点二\n重点三",
+    hint: "样式3：每栏第 1 行是标题大字，后面是较小列表并自动编号。",
+  },
+  lr_contrast: {
+    text: "错误做法\n效率低\n结果差\n很被动||正确做法\n效率高\n结果好\n更主动",
+    hint: "样式4：第 1 行是对比标签中号字，后面 3 行是对比主体大字。",
+  },
+  lr_steps: {
+    text: "明确目标\n制定计划\n执行落地\n复盘优化||四步搞定\n轻松解决\n复杂问题",
+    hint: "样式5：左侧步骤是中号字并自动加 01/02，右侧结论是大字。",
+  },
+  lr_summary: {
+    text: "总结来说\n这三个\n关键点||理解底层逻辑\n掌握核心方法\n持续刻意练习",
+    hint: "样式6：左侧总结是大字，右侧 3 条要点是中号列表并自动编号。",
+  },
+};
+
+function hookLrPresetRadioName(prefix) {
+  return prefix === "hookMgr" ? "hookMgrLrPreset" : "hookInsertLrPreset";
+}
+
+function normalizeHookLrLayoutPresetId(raw) {
+  const s = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/-/g, "_");
+  if (!s || s === "none" || s === "off") return "";
+  const aliases = {
+    style1: "lr_big_emphasis",
+    style2: "lr_segmented",
+    style3: "lr_grouped_points",
+    style4: "lr_contrast",
+    style5: "lr_steps",
+    style6: "lr_summary",
+  };
+  if (aliases[s]) return aliases[s];
+  return HOOK_LR_LAYOUT_PRESET_IDS.includes(s) ? s : "";
+}
+
+function getHookLrPresetFromForm(prefix) {
+  const name = hookLrPresetRadioName(prefix);
+  const el = document.querySelector(`input[name="${name}"]:checked`);
+  return normalizeHookLrLayoutPresetId(el && el.value);
+}
+
+function setHookLrPresetOnForm(prefix, presetId) {
+  const name = hookLrPresetRadioName(prefix);
+  const val = normalizeHookLrLayoutPresetId(presetId) || "";
+  document.querySelectorAll(`input[name="${name}"]`).forEach((inp) => {
+    inp.checked = String(inp.value) === val;
+  });
+  syncHookLrLayoutFormUI(prefix);
+}
+
+function syncHookLrLayoutFormUI(prefix) {
+  const pk = getHookLrPresetFromForm(prefix);
+  const isClassic = !pk;
+  const blockId = prefix === "hookMgr" ? "hookMgrBlockText" : "hookInsertBlockText";
+  const block = $(blockId);
+  if (block) {
+    block.querySelectorAll(".hook-lr-classic-only").forEach((el) => {
+      el.hidden = !isClassic;
+      el.setAttribute("aria-hidden", isClassic ? "false" : "true");
+    });
+  }
+  const adv = $(`${prefix}LrDrawtextAdvanced`);
+  if (adv && !isClassic) adv.open = false;
+  syncHookLrCopyDemo(prefix);
+}
+
+function syncHookLrCopyDemo(prefix) {
+  const pk = getHookLrPresetFromForm(prefix);
+  const demo = HOOK_LR_LAYOUT_COPY_DEMOS[pk] || HOOK_LR_LAYOUT_COPY_DEMOS[""];
+  const textEl = $(`${prefix}LrCopyDemoText`);
+  const hintEl = $(`${prefix}LrCopyDemoHint`);
+  if (textEl) textEl.textContent = demo.text;
+  if (hintEl) hintEl.textContent = demo.hint;
+}
+
+function fillHookLrCopyDemo(prefix) {
+  const pk = getHookLrPresetFromForm(prefix);
+  const demo = HOOK_LR_LAYOUT_COPY_DEMOS[pk] || HOOK_LR_LAYOUT_COPY_DEMOS[""];
+  const target = $(hookOverlayTextInputId(prefix));
+  if (!target) return;
+  target.value = demo.text;
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+  target.focus();
+}
+
+function applyHookLrLayoutFieldsToCfg(o, prefix) {
+  const pk = getHookLrPresetFromForm(prefix);
+  if (pk) {
+    o.hook_lr_layout_preset = pk;
+    delete o.font_size;
+    delete o.font_color;
+    delete o.border_w;
+    delete o.x;
+    delete o.y;
+    delete o.box;
+    delete o.boxcolor;
+    delete o.boxborderw;
+  } else {
+    delete o.hook_lr_layout_preset;
+  }
+}
+
+function hookOverlayTextInputId(prefix) {
+  return prefix === "hookMgr" ? "hookMgrOverlayText" : "hookInsertOverlayText";
+}
+
+function hookInnerNameInputId(prefix) {
+  return prefix === "hookMgr" ? "hookMgrInnerName" : "hookInsertInnerName";
+}
+
+function getHookOverlayTextFromForm(prefix) {
+  const el = $(hookOverlayTextInputId(prefix));
+  return el ? String(el.value || "").trim() : "";
+}
+
+/** 写入 hooks 配置：有叠层文案则写 text，空则删除键（管线可回退钩内名称）。 */
+function applyHookOverlayTextToCfg(o, prefix) {
+  const ov = getHookOverlayTextFromForm(prefix);
+  if (ov) o.text = ov;
+  else delete o.text;
+}
+
+/** 更新分镜口播正文中某 hook 的沟内名称。 */
+function setHookInnerNameInSceneText(sceneIdx, hid, innerName) {
+  if (!cfg || sceneIdx < 0 || !hid) return false;
+  const esc = escapeRegExp(hid);
+  const re = new RegExp(
+    `(<hook\\s+id\\s*=\\s*['"])${esc}(['"]\\s*>)([\\s\\S]*?)(<\\/hook\\s*>)`,
+    "i"
+  );
+  const replaceOne = (raw) => {
+    const text = String(raw ?? "");
+    if (!re.test(text)) return text;
+    let replaced = false;
+    return text.replace(re, (m, a, b, _old, c) => {
+      if (replaced) return m;
+      replaced = true;
+      return `${a}${hid}${b}${innerName}${c}`;
+    });
+  };
+  const row = document.querySelector("#sceneEditor .scene-row");
+  if (row && String(row.dataset.index || "") === String(sceneIdx)) {
+    const ta = row.querySelector("textarea.scene-text");
+    if (ta) ta.value = replaceOne(ta.value);
+  }
+  const sc = cfg.scenes[sceneIdx];
+  if (sc) sc.text = replaceOne(sc.text != null ? String(sc.text) : "");
+  return true;
+}
+
+function bindHookLrPresetGrid(prefix) {
+  const name = hookLrPresetRadioName(prefix);
+  document.querySelectorAll(`input[name="${name}"]`).forEach((inp) => {
+    if (inp.dataset.hookLrBound === "1") return;
+    inp.dataset.hookLrBound = "1";
+    inp.tabIndex = -1;
+    inp.addEventListener("change", () => {
+      const body = inp.closest(".hw-dlg-body");
+      const prevTop = body ? body.scrollTop : null;
+      syncHookLrLayoutFormUI(prefix);
+      if (body && prevTop != null) {
+        requestAnimationFrame(() => {
+          body.scrollTop = prevTop;
+        });
+      }
+    });
+  });
+}
+
+function bindHookLrCopyDemoButtons() {
+  document.querySelectorAll("[data-hook-lr-fill-demo]").forEach((btn) => {
+    if (btn.dataset.hookLrFillBound === "1") return;
+    btn.dataset.hookLrFillBound = "1";
+    btn.addEventListener("click", () => {
+      fillHookLrCopyDemo(btn.dataset.hookLrFillDemo || "");
+    });
+  });
+}
+
 /** 钩子 drawtext 是否画 box（与 pipeline `_hook_drawtext_use_box` 一致：仅显式真为开）。 */
 function hookDrawtextBoxTruthy(v) {
   if (v === true || v === 1) return true;
@@ -7335,40 +7933,32 @@ function isHookMgrDialogOpen() {
   return !!(dlg && dlg.open);
 }
 
-/**
- * 管理窗「叠层文案 text」：本条显式写了 hooks[id].text 则用配置；
- * 否则无根级默认叠字时展示并跟随正文钩内（dataset.hookTextFollowsInner）。
- */
-function resolveHookMgrTextFieldValue(sceneIdx, hid) {
-  const sceneText = sceneTextForHookMgrScene(sceneIdx);
-  const inner = extractHookInnerById(sceneText, hid);
+/** 管理窗「真实叠层文案」：仅 hooks[id].text（及合并默认），不自动填入钩内名称。 */
+function resolveHookMgrOverlayTextValue(sceneIdx, hid) {
   const sc = cfg && cfg.scenes[sceneIdx];
   const per =
     sc && sc.hooks && typeof sc.hooks === "object" ? sc.hooks[hid] : null;
   if (per && Object.prototype.hasOwnProperty.call(per, "text")) {
-    return {
-      value: per.text != null ? String(per.text) : "",
-      followsInner: false,
-    };
+    return per.text != null ? String(per.text) : "";
   }
   const m = getMergedHookCfg(sceneIdx, hid);
-  const defText =
-    m && m.text != null && String(m.text).trim() !== ""
-      ? String(m.text)
-      : "";
-  if (defText) {
-    return { value: defText, followsInner: false };
+  if (m && m.text != null && String(m.text).trim() !== "") {
+    return String(m.text);
   }
-  return { value: inner, followsInner: true };
+  return "";
 }
 
-function applyHookMgrTextFieldUi(sceneIdx, hid) {
-  const tt = $("hookMgrText");
+function applyHookMgrInnerNameUi(sceneIdx, hid) {
+  const inp = $("hookMgrInnerName");
+  if (!inp) return;
+  inp.value = extractHookInnerById(sceneTextForHookMgrScene(sceneIdx), hid);
+}
+
+function applyHookMgrOverlayTextUi(sceneIdx, hid) {
+  const tt = $(hookOverlayTextInputId("hookMgr"));
   if (!tt) return;
-  const { value, followsInner } = resolveHookMgrTextFieldValue(sceneIdx, hid);
-  tt.value = value;
-  if (followsInner) tt.dataset.hookTextFollowsInner = "1";
-  else delete tt.dataset.hookTextFollowsInner;
+  tt.value = resolveHookMgrOverlayTextValue(sceneIdx, hid);
+  delete tt.dataset.hookTextFollowsInner;
 }
 
 function refreshHookMgrSelectLabelsFromSceneText(sceneIdx) {
@@ -7384,7 +7974,7 @@ function refreshHookMgrSelectLabelsFromSceneText(sceneIdx) {
   }
 }
 
-/** 口播正文变更时刷新管理窗下拉摘要与「跟随钩内」的叠层文案输入框。 */
+/** 口播正文变更时刷新管理窗下拉摘要与钩内名称输入框。 */
 function refreshHookMgrLiveFromSceneText() {
   if (!isHookMgrDialogOpen() || hookMgrSceneIdx < 0) return;
   const sceneIdx = hookMgrSceneIdx;
@@ -7392,10 +7982,7 @@ function refreshHookMgrLiveFromSceneText() {
   const sel = $("hookMgrSelect");
   const hid = sel && sel.value;
   if (!hid) return;
-  const tt = $("hookMgrText");
-  if (!tt || tt.dataset.hookTextFollowsInner !== "1") return;
-  const inner = extractHookInnerById(sceneTextForHookMgrScene(sceneIdx), hid);
-  tt.value = inner;
+  applyHookMgrInnerNameUi(sceneIdx, hid);
 }
 
 let hookInsertTa = null;
@@ -7437,8 +8024,8 @@ function syncHookInsertKindUI() {
   const lbl = $("hookInsertInnerLbl");
   if (lbl) {
     lbl.textContent = showText
-      ? "钩内展示文案（写入正文标记，必填）"
-      : "钩内展示文案（可选；叠层画面以素材为准）";
+      ? "钩内文案名称（写入正文标记，必填）"
+      : "钩内文案名称（可选备忘）";
   }
   const mhFs = $("hookInsertFsMaterialHint");
   if (mhFs) {
@@ -7451,6 +8038,7 @@ function syncHookInsertKindUI() {
   refreshHookFormTimelineBgmFieldsetLegend("hookInsert");
   syncHookInsertMsModeUI();
   syncHookInsertNarrationPipOptsVisibility();
+  if (showText) syncHookLrLayoutFormUI("hookInsert");
 }
 
 function syncHookInsertMsModeUI() {
@@ -7489,12 +8077,18 @@ function syncHookMgrKindUI() {
     mhFs.hidden = !showMedia;
     mhFs.setAttribute("aria-hidden", showMedia ? "false" : "true");
   }
+  const innerFs = $("hookMgrFsInnerMark");
+  if (innerFs) {
+    innerFs.hidden = false;
+    innerFs.setAttribute("aria-hidden", "false");
+  }
   refreshHookFormMediaVideoOnlyUI("hookMgr");
   refreshHookFormMediaFillCanvasVisibility("hookMgr");
   refreshHookFormMediaOverlayDurationVisibility("hookMgr");
   refreshHookFormTimelineBgmFieldsetLegend("hookMgr");
   syncHookMgrMsModeUI();
   syncHookMgrNarrationPipOptsVisibility();
+  if (showText) syncHookLrLayoutFormUI("hookMgr");
 }
 
 function hookFormGetKind(prefix) {
@@ -7608,8 +8202,8 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (ch) ch.checked = hookCfgPipelineFlag(d.is_clear_before_hooks);
   const spanIns = $("hookInsertSpanNextScene");
   if (spanIns) spanIns.checked = !!d.span_next_scene;
-  const txIns = $("hookInsertText");
-  if (txIns) txIns.value = "";
+  const ovIns = $("hookInsertOverlayText");
+  if (ovIns) ovIns.value = "";
   const lvIns = $("hookInsertLowVol");
   if (lvIns) {
     const lv = d.low_volume;
@@ -7636,6 +8230,7 @@ function fillHookInsertTextOptionsFromDefaults() {
   if (insMediaRow) pathRowSetExplicitOff(insMediaRow, false);
   const hf = $("hookInsertHookFont");
   if (hf) hf.value = d.font != null ? String(d.font) : "";
+  setHookLrPresetOnForm("hookInsert", d.hook_lr_layout_preset || "");
   fillHookMotionFieldsFromCfg(d);
 }
 
@@ -7763,8 +8358,8 @@ function buildHookMediaCfgFromForm(prefix) {
 /** 从插入弹窗收集纯文案 hook 配置（与 pipeline drawtext 一致）。 */
 function buildHookInsertTextCfgObject(sceneIdx, hid) {
   const o = {};
-  const tx = ($("hookInsertText") && $("hookInsertText").value || "").trim();
-  if (tx) o.text = tx;
+  applyHookOverlayTextToCfg(o, "hookInsert");
+  const lrPk = getHookLrPresetFromForm("hookInsert");
   const ds = (
     $("hookInsertDurationSec") &&
     String($("hookInsertDurationSec").value || "")
@@ -7780,8 +8375,28 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     const x = parseInt(fs, 10);
     if (!Number.isNaN(x)) o.font_size = x;
   }
-  const yv = ($("hookInsertY") && String($("hookInsertY").value || "")).trim();
-  if (yv) o.y = yv;
+  if (!lrPk) {
+    const yv = ($("hookInsertY") && String($("hookInsertY").value || "")).trim();
+    if (yv) o.y = yv;
+    const bc = (
+      $("hookInsertBoxcolor") && String($("hookInsertBoxcolor").value || "")
+    ).trim();
+    if (bc) o.boxcolor = bc;
+    const bbw = (
+      $("hookInsertBoxborderw") &&
+      String($("hookInsertBoxborderw").value || "")
+    ).trim();
+    if (bbw !== "") {
+      const x = parseInt(bbw, 10);
+      if (!Number.isNaN(x)) o.boxborderw = x;
+    }
+    const boxEl = $("hookInsertBox");
+    if (boxEl && cfg && sceneIdx >= 0 && hid) {
+      const m = getMergedHookCfg(sceneIdx, hid);
+      const defBox = hookDrawtextBoxTruthy(m?.box);
+      if (!!boxEl.checked !== defBox) o.box = !!boxEl.checked;
+    }
+  }
   const fcv = (
     $("hookInsertFontColor") &&
     String($("hookInsertFontColor").value || "")
@@ -7794,26 +8409,9 @@ function buildHookInsertTextCfgObject(sceneIdx, hid) {
     const x = parseInt(bw, 10);
     if (!Number.isNaN(x)) o.border_w = x;
   }
-  const bc = (
-    $("hookInsertBoxcolor") && String($("hookInsertBoxcolor").value || "")
-  ).trim();
-  if (bc) o.boxcolor = bc;
-  const bbw = (
-    $("hookInsertBoxborderw") &&
-    String($("hookInsertBoxborderw").value || "")
-  ).trim();
-  if (bbw !== "") {
-    const x = parseInt(bbw, 10);
-    if (!Number.isNaN(x)) o.boxborderw = x;
-  }
   const hf = ($("hookInsertHookFont") && String($("hookInsertHookFont").value || "")).trim();
   if (hf) o.font = hf;
-  const boxEl = $("hookInsertBox");
-  if (boxEl && cfg && sceneIdx >= 0 && hid) {
-    const m = getMergedHookCfg(sceneIdx, hid);
-    const defBox = hookDrawtextBoxTruthy(m?.box);
-    if (!!boxEl.checked !== defBox) o.box = !!boxEl.checked;
-  }
+  applyHookLrLayoutFieldsToCfg(o, "hookInsert");
   if ($("hookInsertClearHw")) {
     o.is_clear_before_hotwords = !!$("hookInsertClearHw").checked;
   }
@@ -7858,7 +8456,7 @@ function openHookInsertDialog(ta, sceneIdx) {
   hookInsertSceneIdx = sceneIdx;
   const sc = cfg.scenes[sceneIdx];
   const idInp = $("hookInsertId");
-  const innerInp = $("hookInsertInner");
+  const innerInp = $("hookInsertInnerName");
   const mediaR = document.querySelector(
     'input[name="hookInsertKind"][value="media"]'
   );
@@ -7883,8 +8481,10 @@ function openHookInsertDialog(ta, sceneIdx) {
   if (kbOpen) kbOpen.checked = false;
   const mhOpen = $("hookInsertMaterialHintAi");
   if (mhOpen) mhOpen.value = "";
-  const txOpen = $("hookInsertText");
-  if (txOpen) txOpen.value = "";
+  const ovOpen = $("hookInsertOverlayText");
+  if (ovOpen) ovOpen.value = "";
+  const nameOpen = $("hookInsertInnerName");
+  if (nameOpen) nameOpen.value = "";
   const scaleMOpen = document.querySelector(
     'input[name="hookInsertMsMode"][value="scale"]'
   );
@@ -7950,18 +8550,25 @@ async function commitHookInsert() {
     alert("钩子 id 须为字母、数字或下划线，且不以数字开头。");
     return;
   }
-  let inner = ($("hookInsertInner") && $("hookInsertInner").value) || "";
+  let inner = ($("hookInsertInnerName") && $("hookInsertInnerName").value) || "";
   const innerErrs = validateHookInnerText(inner);
   if (innerErrs.length) {
-    applyHookInsertValidation(innerErrs, ["hookInsertInner"]);
+    applyHookInsertValidation(innerErrs, ["hookInsertInnerName"]);
     return;
   }
-  if (kind === "text" && !String(inner).trim()) {
+  if (!String(inner).trim()) {
+    applyHookInsertValidation(
+      ["请填写钩内文案名称（写入正文 &lt;hook&gt; 标记内）。"],
+      ["hookInsertInnerName"]
+    );
+    return;
+  }
+  if (kind === "text" && !getHookOverlayTextFromForm("hookInsert")) {
     applyHookInsertValidation(
       [
-        "纯文案叠层须填写叠层文案；若只需叠素材请选「图/视频素材」。",
+        "纯文案叠层须填写「真实叠层文案」；若只需叠素材请选「图/视频素材」。",
       ],
-      ["hookInsertInner"]
+      ["hookInsertOverlayText"]
     );
     return;
   }
@@ -8061,7 +8668,8 @@ function fillHookMgrForm(sceneIdx, hid) {
     "hookMgrVideo",
     "hookMgrScale",
     "hookMgrLowVol",
-    "hookMgrText",
+    "hookMgrInnerName",
+    "hookMgrOverlayText",
     "hookMgrDurationSec",
     "hookMgrFontSize",
     "hookMgrY",
@@ -8080,8 +8688,8 @@ function fillHookMgrForm(sceneIdx, hid) {
       const el = $(id);
       if (el) el.value = "";
     });
-    const ttClear = $("hookMgrText");
-    if (ttClear) delete ttClear.dataset.hookTextFollowsInner;
+    const ovClear = $("hookMgrOverlayText");
+    if (ovClear) delete ovClear.dataset.hookTextFollowsInner;
     const mx = $("hookMgrMixin");
     const cl = $("hookMgrClearHw");
     const ch = $("hookMgrClearHooks");
@@ -8133,7 +8741,9 @@ function fillHookMgrForm(sceneIdx, hid) {
   );
   if (kindEl) kindEl.checked = true;
 
-  applyHookMgrTextFieldUi(sceneIdx, hid);
+  applyHookMgrInnerNameUi(sceneIdx, hid);
+  applyHookMgrOverlayTextUi(sceneIdx, hid);
+  setHookLrPresetOnForm("hookMgr", per.hook_lr_layout_preset || "");
   const fs = $("hookMgrFontSize");
   if (fs) fs.value = perHookFormNumberStr(per, "font_size");
   const yy = $("hookMgrY");
@@ -8367,15 +8977,30 @@ async function commitHookMgrSave() {
 
   if (getHookMgrKind() === "text") {
     const o = {};
-    const ttEl = $("hookMgrText");
-    const tx = (ttEl && ttEl.value || "").trim();
-    const inner = extractHookInnerById(
-      sceneTextForHookMgrScene(sceneIdx),
-      hid
+    const innerNameRaw = (
+      $("hookMgrInnerName") && $("hookMgrInnerName").value || ""
     ).trim();
-    const followsInner =
-      ttEl && ttEl.dataset.hookTextFollowsInner === "1";
-    if (tx && !followsInner && tx !== inner) o.text = tx;
+    const innerNameErrs = validateHookInnerText(innerNameRaw);
+    if (innerNameErrs.length) {
+      applyHookMgrValidation(innerNameErrs, ["hookMgrInnerName"]);
+      return;
+    }
+    if (!innerNameRaw) {
+      applyHookMgrValidation(
+        ["请填写钩内文案名称。"],
+        ["hookMgrInnerName"]
+      );
+      return;
+    }
+    applyHookOverlayTextToCfg(o, "hookMgr");
+    if (!getHookOverlayTextFromForm("hookMgr")) {
+      applyHookMgrValidation(
+        ["纯文案叠层须填写「真实叠层文案」。"],
+        ["hookMgrOverlayText"]
+      );
+      return;
+    }
+    const lrPkMgr = getHookLrPresetFromForm("hookMgr");
     const ds = ($("hookMgrDurationSec") && $("hookMgrDurationSec").value || "").trim();
     if (ds !== "") {
       const x = parseFloat(ds);
@@ -8386,8 +9011,24 @@ async function commitHookMgrSave() {
       const x = parseInt(fs, 10);
       if (!Number.isNaN(x)) o.font_size = x;
     }
-    const yv = ($("hookMgrY") && $("hookMgrY").value || "").trim();
-    if (yv) o.y = yv;
+    if (!lrPkMgr) {
+      const yv = ($("hookMgrY") && $("hookMgrY").value || "").trim();
+      if (yv) o.y = yv;
+      const bxcol = ($("hookMgrBoxcolor") && $("hookMgrBoxcolor").value || "").trim();
+      if (bxcol) o.boxcolor = bxcol;
+      const bbwv = ($("hookMgrBoxborderw") && $("hookMgrBoxborderw").value || "").trim();
+      if (bbwv !== "") {
+        const x = parseInt(bbwv, 10);
+        if (!Number.isNaN(x)) o.boxborderw = x;
+      }
+      const boxMgr = $("hookMgrBox");
+      if (boxMgr && cfg) {
+        const defBox = hookDrawtextBoxTruthy(
+          getMergedHookCfg(sceneIdx, hid).box
+        );
+        if (!!boxMgr.checked !== defBox) o.box = !!boxMgr.checked;
+      }
+    }
     const hkf = ($("hookMgrHookFont") && $("hookMgrHookFont").value || "").trim();
     if (hkf) o.font = hkf;
     const fcv = ($("hookMgrFontColor") && $("hookMgrFontColor").value || "").trim();
@@ -8397,20 +9038,8 @@ async function commitHookMgrSave() {
       const x = parseInt(brw, 10);
       if (!Number.isNaN(x)) o.border_w = x;
     }
-    const bxcol = ($("hookMgrBoxcolor") && $("hookMgrBoxcolor").value || "").trim();
-    if (bxcol) o.boxcolor = bxcol;
-    const bbwv = ($("hookMgrBoxborderw") && $("hookMgrBoxborderw").value || "").trim();
-    if (bbwv !== "") {
-      const x = parseInt(bbwv, 10);
-      if (!Number.isNaN(x)) o.boxborderw = x;
-    }
-    const boxMgr = $("hookMgrBox");
-    if (boxMgr && cfg) {
-      const defBox = hookDrawtextBoxTruthy(
-        getMergedHookCfg(sceneIdx, hid).box
-      );
-      if (!!boxMgr.checked !== defBox) o.box = !!boxMgr.checked;
-    }
+    applyHookLrLayoutFieldsToCfg(o, "hookMgr");
+    setHookInnerNameInSceneText(sceneIdx, hid, innerNameRaw);
     if ($("hookMgrClearHw")) {
       o.is_clear_before_hotwords = !!$("hookMgrClearHw").checked;
     }
@@ -8673,6 +9302,7 @@ const HOOK_TEXT_PIPELINE_FIELD_KEYS = new Set([
   "is_mute_bgm",
   "overlay_segments",
   "overlay_stack_preset",
+  "hook_lr_layout_preset",
 ]);
 
 /** 媒体钩标准键（与 hook 管理表单 / pipeline 对齐）。 */
@@ -13152,6 +13782,7 @@ function buildSceneRow(sc, i) {
   const hwStrip = buildHotwordStrip(sc, ta, i, row);
   if (hwStrip) textWrap.appendChild(hwStrip);
   textWrap.appendChild(buildSceneProsodyToolbar(ta));
+  textWrap.appendChild(buildSceneSliceStrip(i));
   textWrap.appendChild(stack);
   ta.addEventListener("input", () => {
     replaceHotwordStripInTextWrap(textWrap, sc, ta, i, row);
@@ -14227,6 +14858,7 @@ function init() {
   installDevAutoReload();
   wireGlobalHotwordPointerUpForSelection();
   void wsLcBatchRestoreJobIfAny();
+  void restoreInfiniteTalkRenderSessionIfAny();
   const voiceSel = $("cfgMinimaxVoiceSelect");
   if (voiceSel) {
     voiceSel.addEventListener("change", () => {
@@ -14427,6 +15059,8 @@ function init() {
           } catch (e) {
             alert(e.message || e);
           }
+          // 保存后强制重取计划并刷新本镜切片起点预览，确保与最新口播/声音同步
+          refreshSelectedSceneSliceStrip({ force: true });
         }
       })();
     });
@@ -14582,24 +15216,37 @@ function init() {
       commitHookInsert().catch((e) => alert(e.message || e))
     );
   }
+  bindHookLrPresetGrid("hookInsert");
+  bindHookLrPresetGrid("hookMgr");
+  bindHookLrCopyDemoButtons();
+  syncHookLrLayoutFormUI("hookInsert");
+  syncHookLrLayoutFormUI("hookMgr");
   document.querySelectorAll('input[name="hookInsertKind"]').forEach((inp) => {
     inp.addEventListener("change", () => {
       syncHookInsertKindUI();
       applyHookInsertValidation(null);
     });
   });
-  const hiInner = $("hookInsertInner");
+  const hiInner = $("hookInsertInnerName");
   if (hiInner) {
     hiInner.addEventListener("input", () => applyHookInsertValidation(null));
+  }
+  const hiOv = $("hookInsertOverlayText");
+  if (hiOv) {
+    hiOv.addEventListener("input", () => applyHookInsertValidation(null));
   }
   document.querySelectorAll('input[name="hookMgrKind"]').forEach((inp) => {
     inp.addEventListener("change", () => syncHookMgrKindUI());
   });
-  const hmText = $("hookMgrText");
-  if (hmText) {
-    hmText.addEventListener("input", () => {
-      delete hmText.dataset.hookTextFollowsInner;
+  const hmOv = $("hookMgrOverlayText");
+  if (hmOv) {
+    hmOv.addEventListener("input", () => {
+      delete hmOv.dataset.hookTextFollowsInner;
     });
+  }
+  const hmInnerName = $("hookMgrInnerName");
+  if (hmInnerName) {
+    hmInnerName.addEventListener("input", () => applyHookMgrValidation(null));
   }
   const hmPipCb = $("hookMgrNarrationPip");
   if (hmPipCb) {

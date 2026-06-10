@@ -48,8 +48,12 @@ from longcat_batch import (
     batch_job_new,
     batch_job_update,
     build_voice_segments_plan,
+    concat_segment_clip_mp4s,
     default_batch_dir_rel,
-    prepare_batch_submit_audio,
+    ffprobe_duration as _longcat_ffprobe_duration,
+    plan_submit_audio_clips,
+    prepare_batch_submit_audio_clip,
+    segment_clip_id,
     stitch_longcat_batch,
 )
 
@@ -5607,24 +5611,29 @@ def _longcat_seg_signature(
     resolution: str,
     seed_int: int,
     prompt: str,
+    submit_offset_sec: float | None = None,
     submit_trunc_sec: float | None = None,
 ) -> str:
-    """提交参数指纹：源音频、句末截取时长与图/分辨率/种子/提示词任一变化即视为新任务。"""
+    """提交参数指纹：源音频、句末截取起止与图/分辨率/种子/提示词任一变化即视为新任务。"""
     try:
         st = audio_path.stat()
         audio_sig = f"{st.st_size}:{int(st.st_mtime)}"
     except OSError:
         audio_sig = "na"
-    trunc_key = (
-        f"trunc:{float(submit_trunc_sec):.3f}"
-        if submit_trunc_sec is not None
-        else f"trunc:target:{LONGCAT_BATCH_SUBMIT_AUDIO_SEC:.2f}"
-    )
+    if submit_offset_sec is not None and submit_trunc_sec is not None:
+        trunc_key = (
+            f"trunc:off:{float(submit_offset_sec):.3f}:"
+            f"dur:{float(submit_trunc_sec):.3f}"
+        )
+    elif submit_trunc_sec is not None:
+        trunc_key = f"trunc:dur:{float(submit_trunc_sec):.3f}"
+    else:
+        trunc_key = f"trunc:target:{LONGCAT_BATCH_SUBMIT_AUDIO_SEC:.2f}"
     raw = "|".join(
         [
             audio_sig,
             trunc_key,
-            "trunc_mode:sentence",
+            "trunc_mode:sentence_chunks",
             str(image_url),
             str(resolution),
             str(seed_int),
@@ -5703,27 +5712,89 @@ def _longcat_pred_reusable_id(out_dir: Path, sid: str, signature: str) -> str | 
     return pid or None
 
 
-def _longcat_batch_audio_for_submit(
-    source_path: Path,
-    out_dir: Path,
-    sid: str,
-    *,
-    spoken_text: str | None = None,
-) -> tuple[Path, float, float]:
-    """在约 20s 内于完整句末截取源口播供 WaveSpeed 提交；返回 (提交路径, 源时长, 提交时长)。"""
-    cache = out_dir / ".submit_audio"
-    return prepare_batch_submit_audio(
-        source_path,
-        cache,
-        sid,
-        max_sec=LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
-        spoken_text=spoken_text,
-    )
-
-
 def _longcat_segment_spoken_text(seg: dict[str, Any]) -> str | None:
     raw = str(seg.get("submit_spoken_text") or "").strip()
     return raw or None
+
+
+def _longcat_segment_submit_clips(seg: dict[str, Any]) -> list[dict[str, Any]]:
+    clips = seg.get("submit_clips")
+    if isinstance(clips, list) and clips:
+        return [dict(c) for c in clips if isinstance(c, dict)]
+    spoken = _longcat_segment_spoken_text(seg)
+    src = float(seg.get("source_audio_duration_sec") or seg.get("audio_duration_sec") or 0.0)
+    if src > 1e-6:
+        return plan_submit_audio_clips(src, spoken, target_sec=LONGCAT_BATCH_SUBMIT_AUDIO_SEC)
+    return []
+
+
+def _longcat_batch_count_render_tasks(plan: dict[str, Any]) -> int:
+    total = 0
+    for seg in plan.get("segments") or []:
+        if str(seg.get("kind", "")) not in ("scene", "bridge"):
+            continue
+        clips = _longcat_segment_submit_clips(seg)
+        total += max(1, len(clips))
+    return total
+
+
+def _longcat_batch_count_done_tasks(plan: dict[str, Any], out_dir: Path) -> int:
+    done = 0
+    for seg in plan.get("segments") or []:
+        if str(seg.get("kind", "")) not in ("scene", "bridge"):
+            continue
+        sid = str(seg.get("id", ""))
+        if _longcat_batch_segment_mp4_ready(out_dir / f"{sid}.mp4"):
+            clips = _longcat_segment_submit_clips(seg)
+            done += max(1, len(clips))
+            continue
+        for clip in _longcat_segment_submit_clips(seg):
+            clip_id = segment_clip_id(sid, int(clip.get("clip_index") or 0))
+            if _longcat_batch_segment_mp4_ready(out_dir / f"{clip_id}.mp4"):
+                done += 1
+    return done
+
+
+def _longcat_batch_audio_for_submit_clip(
+    source_path: Path,
+    out_dir: Path,
+    sid: str,
+    clip: dict[str, Any],
+) -> tuple[Path, float, float, float]:
+    """按句末切片截取源口播供 WaveSpeed 提交；返回 (提交路径, 源时长, 偏移, 提交时长)。"""
+    cache = out_dir / ".submit_audio"
+    clip_index = int(clip.get("clip_index") or 0)
+    offset = float(clip.get("offset_sec") or 0.0)
+    duration = float(clip.get("duration_sec") or 0.0)
+    submit_path, submit_dur = prepare_batch_submit_audio_clip(
+        source_path,
+        cache,
+        sid,
+        clip_index,
+        offset_sec=offset,
+        duration_sec=duration,
+    )
+    source_dur = _longcat_ffprobe_duration(source_path)
+    return submit_path, source_dur, offset, submit_dur
+
+
+def _longcat_batch_merge_segment_if_ready(
+    out_dir: Path,
+    sid: str,
+    clips: list[dict[str, Any]],
+) -> bool:
+    """各切片 mp4 齐备时拼接为 ``sid.mp4``。"""
+    if not clips:
+        return False
+    out_mp4 = out_dir / f"{sid}.mp4"
+    if _longcat_batch_segment_mp4_ready(out_mp4):
+        return True
+    for clip in clips:
+        clip_id = segment_clip_id(sid, int(clip.get("clip_index") or 0))
+        if not _longcat_batch_segment_mp4_ready(out_dir / f"{clip_id}.mp4"):
+            return False
+    concat_segment_clip_mp4s(out_dir, sid, len(clips))
+    return _longcat_batch_segment_mp4_ready(out_mp4)
 
 
 def _longcat_batch_thread_async_submit(
@@ -5745,7 +5816,7 @@ def _longcat_batch_thread_async_submit(
     已提交的远端任务 id 会即时落盘到 ``predictions.json``，下次「异步批量提交」时优先复用
     （不重新上传音频、不重复提交），避免远端余额不足或中途失败后再次全部提交造成重复扣费。
     """
-    total = len(to_render)
+    total = _longcat_batch_count_render_tasks(plan)
     done = resume_done
     records: list[dict[str, Any] | None] = [None] * len(plan["segments"])
     pending: list[dict[str, Any]] = []
@@ -5772,83 +5843,100 @@ def _longcat_batch_thread_async_submit(
         if not apath.is_file():
             batch_job_update(jid, status="failed", error=f"缺少音频：{seg.get('audio_rel')}")
             return
-        try:
-            submit_path, _source_dur, _submit_dur = _longcat_batch_audio_for_submit(
-                apath,
-                out_dir,
-                sid,
-                spoken_text=_longcat_segment_spoken_text(seg),
-            )
-        except Exception as e:
-            batch_job_update(jid, status="failed", error=str(e))
+
+        clips = _longcat_segment_submit_clips(seg)
+        if not clips:
+            batch_job_update(jid, status="failed", error=f"无法规划提交切片：{sid}")
             return
 
-        signature = _longcat_seg_signature(
-            audio_path=apath,
-            image_url=image_url,
-            resolution=body.resolution,
-            seed_int=seed_int,
-            prompt=body.prompt or "",
-            submit_trunc_sec=_submit_dur,
-        )
-        reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
-        if reuse_pid:
+        for clip in clips:
+            clip_index = int(clip.get("clip_index") or 0)
+            clip_id = segment_clip_id(sid, clip_index)
+            clip_mp4 = out_dir / f"{clip_id}.mp4"
+            if _longcat_batch_segment_mp4_ready(clip_mp4):
+                continue
+            try:
+                submit_path, _source_dur, offset, submit_dur = (
+                    _longcat_batch_audio_for_submit_clip(apath, out_dir, sid, clip)
+                )
+            except Exception as e:
+                batch_job_update(jid, status="failed", error=str(e))
+                return
+
+            signature = _longcat_seg_signature(
+                audio_path=apath,
+                image_url=image_url,
+                resolution=body.resolution,
+                seed_int=seed_int,
+                prompt=body.prompt or "",
+                submit_offset_sec=offset,
+                submit_trunc_sec=submit_dur,
+            )
+            reuse_pid = _longcat_pred_reusable_id(out_dir, clip_id, signature)
+            if reuse_pid:
+                pending.append(
+                    {
+                        "idx": idx,
+                        "seg": seg,
+                        "sid": sid,
+                        "clip_id": clip_id,
+                        "out_mp4": clip_mp4,
+                        "prediction_id": reuse_pid,
+                        "signature": signature,
+                    }
+                )
+                batch_job_update(
+                    jid,
+                    current=f"复用已提交远端任务 · {clip_id} · {reuse_pid[:12]}",
+                )
+                continue
+
+            try:
+                batch_job_update(
+                    jid,
+                    current=(
+                        f"异步提交 {submitted + 1}/"
+                        f"{max(1, total - resume_done)} · {clip_id}"
+                    ),
+                )
+                audio_url = _wavespeed_upload_media_binary(
+                    api_key, submit_path.read_bytes(), submit_path.name
+                )
+                pid = _wavespeed_longcat_submit_prediction(
+                    api_key=api_key,
+                    audio_url=audio_url,
+                    image_url=image_url,
+                    prompt=body.prompt or "",
+                    resolution=body.resolution,
+                    seed_int=seed_int,
+                )
+            except HTTPException as e:
+                batch_job_update(jid, status="failed", error=str(e.detail))
+                return
+            except Exception as e:
+                batch_job_update(jid, status="failed", error=str(e))
+                return
+
+            _longcat_pred_record(out_dir, clip_id, prediction_id=pid, signature=signature)
+            submitted += 1
             pending.append(
                 {
                     "idx": idx,
                     "seg": seg,
                     "sid": sid,
-                    "out_mp4": out_mp4,
-                    "prediction_id": reuse_pid,
+                    "clip_id": clip_id,
+                    "out_mp4": clip_mp4,
+                    "prediction_id": pid,
                     "signature": signature,
                 }
             )
             batch_job_update(
                 jid,
-                current=f"复用已提交远端任务 · {sid} · {reuse_pid[:12]}",
+                current=(
+                    f"已提交远端任务 {submitted}/{max(1, total - resume_done)} · "
+                    f"{clip_id} · {pid[:12]}"
+                ),
             )
-            continue
-
-        try:
-            batch_job_update(
-                jid,
-                current=f"异步提交 {submitted + 1}/{max(1, total - resume_done)} · {sid}",
-            )
-            audio_url = _wavespeed_upload_media_binary(
-                api_key, submit_path.read_bytes(), submit_path.name
-            )
-            pid = _wavespeed_longcat_submit_prediction(
-                api_key=api_key,
-                audio_url=audio_url,
-                image_url=image_url,
-                prompt=body.prompt or "",
-                resolution=body.resolution,
-                seed_int=seed_int,
-            )
-        except HTTPException as e:
-            batch_job_update(jid, status="failed", error=str(e.detail))
-            return
-        except Exception as e:
-            batch_job_update(jid, status="failed", error=str(e))
-            return
-
-        # 提交成功立即落盘：即便后续分镜因余额不足等原因失败，已提交的任务也不会再次提交
-        _longcat_pred_record(out_dir, sid, prediction_id=pid, signature=signature)
-        submitted += 1
-        pending.append(
-            {
-                "idx": idx,
-                "seg": seg,
-                "sid": sid,
-                "out_mp4": out_mp4,
-                "prediction_id": pid,
-                "signature": signature,
-            }
-        )
-        batch_job_update(
-            jid,
-            current=f"已提交远端任务 {submitted}/{max(1, total - resume_done)} · {sid} · {pid[:12]}",
-        )
 
     poll_interval = max(
         2.0,
@@ -5857,7 +5945,7 @@ def _longcat_batch_thread_async_submit(
     while pending:
         next_pending: list[dict[str, Any]] = []
         for item in pending:
-            sid = str(item["sid"])
+            clip_id = str(item["clip_id"])
             pid = str(item["prediction_id"])
             try:
                 pdata = _wavespeed_get_prediction_status(api_key, pid)
@@ -5870,23 +5958,18 @@ def _longcat_batch_thread_async_submit(
                 try:
                     out_mp4 = item["out_mp4"]
                     out_mp4.write_bytes(_download_url_bytes(str(urls[0]).strip()))
-                    records[int(item["idx"])] = _longcat_batch_manifest_video(
-                        item["seg"],
-                        out_mp4,
-                        root,
-                    )
                 except HTTPException as e:
                     batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
                     return
                 except Exception as e:
                     batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
                     return
-                _longcat_pred_set_status(out_dir, sid, "done")
+                _longcat_pred_set_status(out_dir, clip_id, "done")
                 done += 1
                 batch_job_update(
                     jid,
                     segments_done=done,
-                    current=f"异步完成 {done}/{total} · {sid}",
+                    current=f"异步完成 {done}/{total} · {clip_id}",
                 )
                 continue
 
@@ -5899,12 +5982,11 @@ def _longcat_batch_thread_async_submit(
                     err_s = str(err)
                 else:
                     err_s = ""
-                # 远端确认失败：清除该任务记录，下次提交时重新创建（而非永久跳过）
-                _longcat_pred_set_status(out_dir, sid, "failed")
+                _longcat_pred_set_status(out_dir, clip_id, "failed")
                 batch_job_update(
                     jid,
                     status="failed",
-                    error=(err_s or f"WaveSpeed LongCat 任务失败：{sid}").strip(),
+                    error=(err_s or f"WaveSpeed LongCat 任务失败：{clip_id}").strip(),
                 )
                 return
             next_pending.append(item)
@@ -5916,6 +5998,23 @@ def _longcat_batch_thread_async_submit(
                 current=f"异步等待 WaveSpeed 成片 · 已完成 {done}/{total} · 剩余 {len(pending)}",
             )
             time.sleep(poll_interval)
+
+    for idx, seg in enumerate(plan["segments"]):
+        kind = str(seg.get("kind", ""))
+        if kind == "silent":
+            continue
+        if records[idx] is not None:
+            continue
+        sid = str(seg.get("id", ""))
+        clips = _longcat_segment_submit_clips(seg)
+        try:
+            if _longcat_batch_merge_segment_if_ready(out_dir, sid, clips):
+                records[idx] = _longcat_batch_manifest_video(
+                    seg, out_dir / f"{sid}.mp4", root
+                )
+        except Exception as e:
+            batch_job_update(jid, status="failed", error=str(e))
+            return
 
     manifest_items = [item for item in records if item is not None]
     _longcat_batch_write_manifest(
@@ -5981,17 +6080,11 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
         return
 
     to_render = [s for s in plan["segments"] if s.get("kind") in ("scene", "bridge")]
-    resume_done = 0
-    for s in plan["segments"]:
-        if s.get("kind") not in ("scene", "bridge"):
-            continue
-        sid0 = str(s.get("id", ""))
-        if _longcat_batch_segment_mp4_ready(out_dir / f"{sid0}.mp4"):
-            resume_done += 1
+    resume_done = _longcat_batch_count_done_tasks(plan, out_dir)
     batch_job_update(
         jid,
         status="running",
-        segments_total=len(to_render),
+        segments_total=_longcat_batch_count_render_tasks(plan),
         segments_done=resume_done,
         warnings=plan.get("warnings"),
     )
@@ -6033,6 +6126,7 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                 continue
             batch_job_update(jid, current=sid)
             out_mp4 = out_dir / f"{sid}.mp4"
+            clips = _longcat_segment_submit_clips(seg)
             if _longcat_batch_segment_mp4_ready(out_mp4):
                 batch_job_update(
                     jid,
@@ -6049,19 +6143,20 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                     error=f"缺少音频：{seg.get('audio_rel')}",
                 )
                 return
+            if not clips:
+                batch_job_update(jid, status="failed", error=f"无法规划提交切片：{sid}")
+                return
+
+            seg_work = dict(seg)
             try:
-                submit_path, source_dur, submit_dur = _longcat_batch_audio_for_submit(
-                    apath,
-                    out_dir,
-                    sid,
-                    spoken_text=_longcat_segment_spoken_text(seg),
-                )
+                source_dur = _longcat_ffprobe_duration(apath)
             except Exception as e:
                 batch_job_update(jid, status="failed", error=str(e))
                 return
-            seg = dict(seg)
-            seg["source_audio_duration_sec"] = round(source_dur, 4)
-            seg["submit_audio_duration_sec"] = round(submit_dur, 4)
+            seg_work["source_audio_duration_sec"] = round(source_dur, 4)
+            seg_work["submit_audio_duration_sec"] = round(
+                sum(float(c.get("duration_sec") or 0.0) for c in clips), 4
+            )
 
             def _fmt_elapsed(sec: float) -> str:
                 sec = max(0.0, sec)
@@ -6069,71 +6164,92 @@ def _longcat_batch_thread_main(jid: str, body: LongcatBatchStartBody, cfg_path: 
                 s = int(sec % 60)
                 return f"{m} 分 {s:02d} 秒" if m else f"{s} 秒"
 
-            def _on_render_status(pid_str: str, elapsed: float) -> None:
-                batch_job_update(
-                    jid,
-                    current=(
-                        f"{sid} · 等待 WaveSpeed 成片，"
-                        f"当前分镜已渲染 {_fmt_elapsed(elapsed)}"
-                        f"（任务 {pid_str[:12]}）"
-                    ),
-                )
+            for clip in clips:
+                clip_index = int(clip.get("clip_index") or 0)
+                clip_id = segment_clip_id(sid, clip_index)
+                clip_mp4 = out_dir / f"{clip_id}.mp4"
+                if _longcat_batch_segment_mp4_ready(clip_mp4):
+                    continue
+                try:
+                    submit_path, _, offset, submit_dur = (
+                        _longcat_batch_audio_for_submit_clip(apath, out_dir, sid, clip)
+                    )
+                except Exception as e:
+                    batch_job_update(jid, status="failed", error=str(e))
+                    return
 
-            signature = _longcat_seg_signature(
-                audio_path=apath,
-                image_url=img,
-                resolution=body.resolution,
-                seed_int=seed_int,
-                prompt=body.prompt or "",
-                submit_trunc_sec=submit_dur,
-            )
-            reuse_pid = _longcat_pred_reusable_id(out_dir, sid, signature)
-
-            def _on_submitted(pid_str: str) -> None:
-                _longcat_pred_record(
-                    out_dir, sid, prediction_id=pid_str, signature=signature
-                )
-
-            try:
-                # 复用已提交的远端任务时跳过音频上传，避免重复扣费
-                if reuse_pid:
+                def _on_render_status(pid_str: str, elapsed: float) -> None:
                     batch_job_update(
                         jid,
-                        current=f"复用已提交远端任务 · {sid} · {reuse_pid[:12]}",
+                        current=(
+                            f"{clip_id} · 等待 WaveSpeed 成片，"
+                            f"当前切片已渲染 {_fmt_elapsed(elapsed)}"
+                            f"（任务 {pid_str[:12]}）"
+                        ),
                     )
-                    audio_url = ""
-                else:
-                    audio_url = _wavespeed_upload_media_binary(
-                        api_key, submit_path.read_bytes(), submit_path.name
-                    )
-                vid_url = _wavespeed_longcat_submit_and_wait_video_url(
-                    api_key=api_key,
-                    audio_url=audio_url,
+
+                signature = _longcat_seg_signature(
+                    audio_path=apath,
                     image_url=img,
-                    prompt=body.prompt or "",
                     resolution=body.resolution,
                     seed_int=seed_int,
-                    on_status=_on_render_status,
-                    on_submitted=_on_submitted,
-                    existing_prediction_id=reuse_pid,
+                    prompt=body.prompt or "",
+                    submit_offset_sec=offset,
+                    submit_trunc_sec=submit_dur,
                 )
-            except HTTPException as e:
-                # 远端确认失败：清除记录，下次重新提交
-                _longcat_pred_set_status(out_dir, sid, "failed")
-                batch_job_update(jid, status="failed", error=str(e.detail))
-                return
+                reuse_pid = _longcat_pred_reusable_id(out_dir, clip_id, signature)
+
+                def _on_submitted(pid_str: str) -> None:
+                    _longcat_pred_record(
+                        out_dir, clip_id, prediction_id=pid_str, signature=signature
+                    )
+
+                try:
+                    if reuse_pid:
+                        batch_job_update(
+                            jid,
+                            current=f"复用已提交远端任务 · {clip_id} · {reuse_pid[:12]}",
+                        )
+                        audio_url = ""
+                    else:
+                        audio_url = _wavespeed_upload_media_binary(
+                            api_key, submit_path.read_bytes(), submit_path.name
+                        )
+                    vid_url = _wavespeed_longcat_submit_and_wait_video_url(
+                        api_key=api_key,
+                        audio_url=audio_url,
+                        image_url=img,
+                        prompt=body.prompt or "",
+                        resolution=body.resolution,
+                        seed_int=seed_int,
+                        on_status=_on_render_status,
+                        on_submitted=_on_submitted,
+                        existing_prediction_id=reuse_pid,
+                    )
+                except HTTPException as e:
+                    _longcat_pred_set_status(out_dir, clip_id, "failed")
+                    batch_job_update(jid, status="failed", error=str(e.detail))
+                    return
+                try:
+                    clip_mp4.write_bytes(_download_url_bytes(vid_url))
+                except HTTPException as e:
+                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
+                    return
+                except Exception as e:
+                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
+                    return
+                _longcat_pred_set_status(out_dir, clip_id, "done")
+                done += 1
+                batch_job_update(jid, segments_done=done, current=f"完成 {clip_id}")
+
             try:
-                out_mp4.write_bytes(_download_url_bytes(vid_url))
-            except HTTPException as e:
-                batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
-                return
+                _longcat_batch_merge_segment_if_ready(out_dir, sid, clips)
             except Exception as e:
-                batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
+                batch_job_update(jid, status="failed", error=str(e))
                 return
-            _longcat_pred_set_status(out_dir, sid, "done")
-            done += 1
-            batch_job_update(jid, segments_done=done)
-            manifest_items.append(_longcat_batch_manifest_video(seg, out_mp4, root))
+            manifest_items.append(
+                _longcat_batch_manifest_video(seg_work, out_dir / f"{sid}.mp4", root)
+            )
     except Exception as e:
         batch_job_update(jid, status="failed", error=str(e))
         return
@@ -6198,18 +6314,30 @@ def api_longcat_batch_stitch(body: LongcatBatchStitchBody) -> dict[str, Any]:
     work_dir = safe_workspace_relpath(body.dir_rel)
     if not work_dir.is_dir():
         raise HTTPException(status_code=400, detail="输出目录不存在")
+    root = VIDEO_WORK.resolve()
     cfg_loaded = json5.loads(cfg_path.read_text(encoding="utf-8"))
     ccan = cfg_loaded.get("canvas") if isinstance(cfg_loaded.get("canvas"), dict) else {}
     w = int(ccan.get("width", 1280))
     h = int(ccan.get("height", 720))
     fps = int(ccan.get("fps", 30))
+    plan_segments: list[dict[str, Any]] | None = None
+    try:
+        plan = build_voice_segments_plan(cfg_loaded, cfg_path, root)
+        raw = plan.get("segments")
+        if isinstance(raw, list) and raw:
+            plan_segments = list(raw)
+    except Exception:
+        plan_segments = None
     try:
         return stitch_longcat_batch(
-            root=VIDEO_WORK.resolve(),
+            root=root,
             work_dir=work_dir,
             canvas_w=w,
             canvas_h=h,
             canvas_fps=fps,
+            plan_segments=plan_segments,
+            template_rel=cfg_path.relative_to(root).as_posix(),
+            template_stem=cfg_path.stem,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

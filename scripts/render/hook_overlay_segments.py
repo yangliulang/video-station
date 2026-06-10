@@ -90,6 +90,13 @@ def _hook_cfg_image_rel_local(cfg_h: dict[str, Any]) -> str:
 def hook_cfg_eligible_for_overlay_segment_stack(
     cfg_h: dict[str, Any], root: Path, segments: list[str]
 ) -> bool:
+    try:
+        from hook_lr_layout import hook_cfg_uses_lr_layout
+
+        if hook_cfg_uses_lr_layout(cfg_h):
+            return False
+    except ImportError:
+        pass
     if cfg_h.get("_overlay_segments_expanded"):
         return False
     if len(segments) < 2:

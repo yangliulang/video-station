@@ -46,17 +46,93 @@ class LongcatSceneAlign:
             return None
 
 
-def resolve_longcat_stitch_segments(work_dir: Path) -> list[dict[str, Any]]:
-    """拼接时间轴：优先 ``manifest.json``，否则按 sNNN/brNNN.mp4 文件名排序。"""
+def _filter_stitch_segments_for_disk(
+    segments: list[dict[str, Any]],
+    work_dir: Path,
+) -> list[dict[str, Any]]:
+    """scene/bridge 须有对应 mp4；silent 段保留（桥接定格垫片）。"""
+    out: list[dict[str, Any]] = []
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        kind = str(seg.get("kind", ""))
+        sid = str(seg.get("id", "")).strip()
+        if kind in ("scene", "bridge"):
+            if sid and (work_dir / f"{sid}.mp4").is_file():
+                out.append(dict(seg))
+        elif kind == "silent":
+            out.append(dict(seg))
+    return out
+
+
+def _merge_stitch_segment_plan(
+    segments: list[dict[str, Any]],
+    plan_segments: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """用模版 plan 补全 manifest/磁盘回退段上缺失的源口播时长等字段。"""
+    if not plan_segments:
+        return list(segments)
+    by_id: dict[str, dict[str, Any]] = {}
+    for seg in plan_segments:
+        if not isinstance(seg, dict):
+            continue
+        sid = str(seg.get("id", "")).strip()
+        if sid:
+            by_id[sid] = seg
+    if not by_id:
+        return list(segments)
+
+    merged: list[dict[str, Any]] = []
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        out = dict(seg)
+        sid = str(out.get("id", "")).strip()
+        plan = by_id.get(sid)
+        if plan:
+            for key in (
+                "source_audio_duration_sec",
+                "audio_duration_sec",
+                "silent_duration_sec",
+                "pad_after_sec",
+                "kind",
+            ):
+                if out.get(key) is None and plan.get(key) is not None:
+                    out[key] = plan[key]
+        merged.append(out)
+    return merged
+
+
+def resolve_longcat_stitch_segments(
+    work_dir: Path,
+    *,
+    plan_segments: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """拼接时间轴：优先 ``manifest.json``；无 manifest 时用模版 plan；最后回退 sNNN/brNNN 扫描。"""
+    manifest_items: list[dict[str, Any]] | None = None
     mp = work_dir / "manifest.json"
     if mp.is_file():
         try:
             data = json.loads(mp.read_text(encoding="utf-8"))
             items = data.get("items")
             if isinstance(items, list) and items:
-                return list(items)
+                manifest_items = list(items)
         except (OSError, json.JSONDecodeError, TypeError):
             pass
+
+    # 拼接 API 传入 plan 时以模版时间轴为准（避免旧 manifest 漏掉后补下的 sNNN，如 s006）
+    if plan_segments:
+        filtered = _filter_stitch_segments_for_disk(list(plan_segments), work_dir)
+        if filtered:
+            if manifest_items:
+                return _merge_stitch_segment_plan(filtered, manifest_items)
+            return filtered
+
+    if manifest_items:
+        merged = _merge_stitch_segment_plan(manifest_items, plan_segments)
+        filtered = _filter_stitch_segments_for_disk(merged, work_dir)
+        if filtered:
+            return filtered
 
     rows: list[tuple[int, int, str]] = []
     for p in work_dir.iterdir():

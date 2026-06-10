@@ -571,6 +571,7 @@
                     <input type="file" id="wsInfAudioFile" class="hw-media-file-input" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm" tabindex="-1" />
                   </div>
                   <div id="wsInfEchoAudio" class="ws-inf-url-echo hint" hidden></div>
+                  <div id="wsInfPreviewAudio" class="ws-inf-media-preview ws-inf-media-preview--audio" hidden></div>
                 </label>
               </div>
               <div class="row inf-upload-row ws-inf-upload-line">
@@ -581,6 +582,7 @@
                     <input type="file" id="wsInfImageFile" class="hw-media-file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,.tif,.tiff" tabindex="-1" />
                   </div>
                   <div id="wsInfEchoImage" class="ws-inf-url-echo hint" hidden></div>
+                  <div id="wsInfPreviewImage" class="ws-inf-media-preview ws-inf-media-preview--image" hidden></div>
                 </label>
               </div>
             </div>
@@ -602,6 +604,7 @@
                   <option value="study_talkhead_clasped_v1">书房口播（交叠手·稳态 · seed 123）</option>
                   <option value="study_talkhead_clasped_v2">书房口播 v2（净齿·表情丰富·利落手势·眼部稳定 · seed 123）</option>
                   <option value="study_talkhead_clasped_v3">书房口播 v3（强化闭嘴无牙·手势更快更利落 · seed 123）</option>
+                  <option value="study_talkhead_reference_blue_wall_v1">参考图口播（蓝墙实拍·单人稳态·V3口型 · seed 123）</option>
                 </select>
               </label>
             </div>
@@ -644,8 +647,9 @@
                   </li>
                   <li>与 <code>pipeline_07</code> 一致，尊重模版内 <code>render_break</code> 截断。</li>
                   <li>
-                    同一输出目录下再次「开始批量渲染」时，已落盘且校验通过的 <code>&lt;sid&gt;.mp4</code> 会跳过，不会再次上传口播或提交
-                    WaveSpeed；需重渲某镜请删除对应 mp4。
+                    同一输出目录下再次「开始批量渲染」时，已落盘且校验通过的 <code>&lt;sid&gt;.mp4</code> 或切片
+                    <code>&lt;sid&gt;_cNN.mp4</code> 会跳过，不会再次上传口播或提交 WaveSpeed；需重渲某镜请删除对应
+                    <code>sNNN.mp4</code> 及 <code>sNNN_cNN.mp4</code>。
                   </li>
                   <li>
                     「异步批量提交」会先把未落盘片段全部提交到 WaveSpeed，再并行等待远端成片并逐个下载；适合多分镜长任务。
@@ -656,11 +660,13 @@
                     改了口播/参考图/分辨率/种子的分镜会自动识别为新任务并重新提交。
                   </li>
                   <li>
-                    「开始批量渲染 / 异步批量提交」会<strong>截取每镜口播前 20 秒</strong>上传 WaveSpeed（配合参考图对口型）；源音频完整时长写入
-                    <code>manifest.json</code> 的 <code>source_audio_duration_sec</code>。
+                    「开始批量渲染 / 异步批量提交」会按<strong>完整句末</strong>把每镜源口播切成多段（每段目标约
+                    <strong>20 秒</strong>，可短于 20 秒；必要时单段略超），逐段上传 WaveSpeed 对口型渲染，再本地拼接为
+                    <code>sNNN.mp4</code>；源音频完整时长写入 <code>manifest.json</code> 的
+                    <code>source_audio_duration_sec</code>。
                   </li>
                   <li>
-                    <strong>拼接成片</strong>时，每镜总时长 = 远端成片时长 + 留白垫片（留白 = 源口播时长 − 成片时长），使全片总时长与所有源口播时长之和一致。
+                    <strong>拼接成片</strong>时，每镜总时长与源口播一致（多段远程成片顺序拼接；极短偏差时以尾帧定格补齐）。
                   </li>
                   <li><strong>拼接成片</strong>时，留白垫片为<strong>紧邻上一段成片（口播镜或桥接镜）的最后一帧</strong>定格；若无前段可引用则仍为深色底。</li>
                   <li><strong>拼接成片</strong>只读输出目录内的 <code>manifest.json</code> 与已下载 <code>sNNN/brNNN.mp4</code>，与模版 <code>render_continue</code> 是否跳过成片的设置无关。</li>
@@ -1084,37 +1090,66 @@
         </div>
       </fieldset>
       <fieldset class="hw-fs">
-        <legend>钩内正文</legend>
-        <p class="hint hook-mgr-block-hint">写入 <code>&lt;hook id=&quot;…&quot;&gt;…&lt;/hook&gt;</code> 标记内（插入到光标处）。纯文案时<strong>必填</strong>；图/视频时可选作说明。</p>
+        <legend>钩内标记</legend>
+        <p class="hint hook-mgr-block-hint">写入正文 <code>&lt;hook id=&quot;…&quot;&gt;…&lt;/hook&gt;</code> 标记内：仅<strong>名称/备忘</strong>，不念出口播、默认也不上屏（去钩稿会去掉）。</p>
         <label class="hw-fld" id="hookInsertFldInner">
-          <span class="hw-lbl" id="hookInsertInnerLbl">钩内展示文案</span>
-          <textarea id="hookInsertInner" rows="3" spellcheck="false" placeholder="纯文案叠层时即叠字内容；图/视频可选"></textarea>
+          <span class="hw-lbl" id="hookInsertInnerLbl">钩内文案名称</span>
+          <input type="text" id="hookInsertInnerName" spellcheck="false" autocomplete="off" placeholder="如：核心观点卡点、自我介绍视频" />
         </label>
       </fieldset>
       <div id="hookInsertBlockText" class="hook-mgr-block" hidden>
         <fieldset class="hw-fs hook-mgr-text-drawtext-fs">
           <legend>叠层文案</legend>
-          <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；<code>media_size</code> 对纯文案无效。</p>
-          <div class="hook-mgr-text-drawtext-grid">
-            <label class="hw-fld hook-mgr-text-drawtext-full"><span class="hw-lbl">叠层文案 <code>text</code>（可空，空则用钩内正文）</span><input type="text" id="hookInsertText" spellcheck="false" autocomplete="off" placeholder="留空表示与钩内一致" /></label>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookInsertDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数；不写时管线默认约 1.5s" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookInsertFontSize" step="1" min="1" placeholder="默认随画布" title="FFmpeg drawtext 的字号（像素）" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置 <code>y</code>（可直接填像素）</span><input type="text" id="hookInsertY" spellcheck="false" placeholder="如 240 或 (h-text_h)*0.62" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">字体名 <code>font</code>（系统字库）</span><input type="text" id="hookInsertHookFont" spellcheck="false" autocomplete="off" placeholder="如 PingFang SC；留空则用默认" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">字色 <code>font_color</code></span><input type="text" id="hookInsertFontColor" spellcheck="false" placeholder="white" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">描边宽度 <code>border_w</code></span><input type="number" id="hookInsertBorderW" step="1" min="0" placeholder="默认 2" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色 <code>boxcolor</code></span><input type="text" id="hookInsertBoxcolor" spellcheck="false" placeholder="black@0.45" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色边距 <code>boxborderw</code></span><input type="number" id="hookInsertBoxborderw" step="1" min="0" placeholder="默认 10" /></label>
-            </div>
-            <label class="hw-fld hw-inline hook-mgr-text-drawtext-full"><input type="checkbox" id="hookInsertBox" /> <code>box</code> 绘制文字底色盒（与合并默认不一致时才写入本条）</label>
+          <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；画面上显示的字写入下方 <code>text</code>，与钩内名称分离。</p>
+          <div class="hook-lr-text-compose">
+            <aside class="hook-lr-copy-demo" id="hookInsertLrCopyDemo">
+              <div class="hook-lr-copy-demo-head">
+                <span class="hw-lbl">文案填写 demo</span>
+                <button type="button" class="btn-mini hook-lr-copy-demo-fill" data-hook-lr-fill-demo="hookInsert">填入示例</button>
+              </div>
+              <pre id="hookInsertLrCopyDemoText">单条重点文案</pre>
+              <p class="hint" id="hookInsertLrCopyDemoHint">经典单条：直接写要显示的一句话或多行。</p>
+            </aside>
+            <label class="hw-fld hook-mgr-overlay-text-fld">
+              <span class="hw-lbl">真实叠层文案 <code>text</code>（必填）</span>
+              <textarea id="hookInsertOverlayText" rows="4" spellcheck="false" placeholder="画面上显示的全文；左右板式用 || 分左右栏，换行分行"></textarea>
+            </label>
           </div>
+          <div class="hook-lr-layout-wrap">
+            <span class="hw-lbl">左右分栏板式 <code>hook_lr_layout_preset</code></span>
+            <div class="hook-lr-preset-grid" role="radiogroup" aria-label="左右分栏板式">
+              <label class="hook-lr-preset-card"><input type="radio" name="hookInsertLrPreset" value="" checked /><span class="hook-lr-preset-card-inner hook-lr-preset-card-inner--classic"><strong>经典单条</strong><small>居中叠字</small></span></label>
+              <label class="hook-lr-preset-card" title="样式1 · 左右大字强调"><input type="radio" name="hookInsertLrPreset" value="lr_big_emphasis" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s1"><span class="hook-lr-demo-col"><b>核心观点</b><b>非常重要</b></span><span class="hook-lr-demo-col"><b>一定要</b><b>记住这点</b></span></span><span class="hook-lr-preset-cap">样式1 · 大字强调</span></label>
+              <label class="hook-lr-preset-card" title="样式2 · 左右分段信息"><input type="radio" name="hookInsertLrPreset" value="lr_segmented" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s2"><span class="hook-lr-demo-col"><em>第一部分</em><b>为什么</b><b>很重要</b></span><span class="hook-lr-demo-col"><em>第二部分</em><b>如何解决</b></span></span><span class="hook-lr-preset-cap">样式2 · 分段信息</span></label>
+              <label class="hook-lr-preset-card" title="样式3 · 左右分组要点"><input type="radio" name="hookInsertLrPreset" value="lr_grouped_points" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s3"><span class="hook-lr-demo-col"><strong>关键要点</strong><span>1. 认知</span><span>2. 方法</span></span><span class="hook-lr-demo-col"><strong>记住这</strong><span>1. 重点一</span></span></span><span class="hook-lr-preset-cap">样式3 · 分组要点</span></label>
+              <label class="hook-lr-preset-card" title="样式4 · 左右对比"><input type="radio" name="hookInsertLrPreset" value="lr_contrast" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s4"><span class="hook-lr-demo-col"><b>错误做法</b><b>效率低</b></span><span class="hook-lr-demo-col"><b>正确做法</b><b>效率高</b></span></span><span class="hook-lr-preset-cap">样式4 · 左右对比</span></label>
+              <label class="hook-lr-preset-card" title="样式5 · 左右步骤流程"><input type="radio" name="hookInsertLrPreset" value="lr_steps" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s5"><span class="hook-lr-demo-col hook-lr-demo-col--steps"><b>01 明确目标</b><b>02 制定计划</b></span><span class="hook-lr-demo-col"><b>四步搞定</b><b>轻松解决</b></span></span><span class="hook-lr-preset-cap">样式5 · 步骤流程</span></label>
+              <label class="hook-lr-preset-card" title="样式6 · 左右结论总结"><input type="radio" name="hookInsertLrPreset" value="lr_summary" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s6"><span class="hook-lr-demo-col"><b>总结来说</b><b>三个关键点</b></span><span class="hook-lr-demo-col hook-lr-demo-col--list"><span>1. 理解逻辑</span><span>2. 掌握方法</span></span></span><span class="hook-lr-preset-cap">样式6 · 结论总结</span></label>
+            </div>
+            <p class="hint hook-lr-format-hint">示例：<code>核心观点\n非常重要||一定要\n记住这点</code>（左栏在上、<code>||</code> 后接右栏）。</p>
+          </div>
+          <div class="hw-fld-row hook-lr-timing-row">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookInsertDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">经典单条字号 <code>font_size</code></span><input type="number" id="hookInsertFontSize" step="1" min="1" placeholder="左右板式自动" title="仅经典单条叠字使用；左右板式按预设比例自动计算" /></label>
+          </div>
+          <details id="hookInsertLrDrawtextAdvanced" class="hook-lr-drawtext-advanced">
+            <summary>经典单条叠字 / 高级样式</summary>
+            <div class="hook-mgr-text-drawtext-grid">
+              <div class="hw-fld-row hook-lr-classic-only">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置 <code>y</code></span><input type="text" id="hookInsertY" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">字体名 <code>font</code></span><input type="text" id="hookInsertHookFont" spellcheck="false" autocomplete="off" placeholder="PingFang SC" /></label>
+              </div>
+              <div class="hw-fld-row">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">经典单条字色 <code>font_color</code></span><input type="text" id="hookInsertFontColor" spellcheck="false" placeholder="左右板式固定白色" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">描边 <code>border_w</code></span><input type="number" id="hookInsertBorderW" step="1" min="0" placeholder="默认 3" /></label>
+              </div>
+              <div class="hw-fld-row hook-lr-classic-only">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色 <code>boxcolor</code></span><input type="text" id="hookInsertBoxcolor" spellcheck="false" placeholder="black@0.45" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色边距 <code>boxborderw</code></span><input type="number" id="hookInsertBoxborderw" step="1" min="0" placeholder="10" /></label>
+              </div>
+              <label class="hw-fld hw-inline hook-mgr-text-drawtext-full hook-lr-classic-only"><input type="checkbox" id="hookInsertBox" /> <code>box</code> 绘制文字底色盒</label>
+            </div>
+          </details>
         </fieldset>
       </div>
       <div id="hookInsertBlockMedia" class="hook-mgr-block">
@@ -1385,30 +1420,67 @@
           <label class="hw-kind-opt"><input type="radio" name="hookMgrKind" value="media" checked /> 图/视频素材</label>
         </div>
       </fieldset>
+      <fieldset id="hookMgrFsInnerMark" class="hw-fs hook-mgr-inner-mark-fs">
+        <legend>钩内标记</legend>
+        <p class="hint hook-mgr-block-hint">同步写入本分镜口播正文中的 <code>&lt;hook&gt;…&lt;/hook&gt;</code>：仅名称/备忘；保存时一并更新正文标记。</p>
+        <label class="hw-fld">
+          <span class="hw-lbl">钩内文案名称</span>
+          <input type="text" id="hookMgrInnerName" spellcheck="false" autocomplete="off" placeholder="与下拉摘要一致，便于辨认钩子" />
+        </label>
+      </fieldset>
       <div id="hookMgrBlockText" class="hook-mgr-block" hidden>
         <fieldset class="hw-fs hook-mgr-text-drawtext-fs">
           <legend>叠层文案</legend>
-          <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；<code>media_size</code> 对纯文案无效。</p>
-          <div class="hook-mgr-text-drawtext-grid">
-            <label class="hw-fld hook-mgr-text-drawtext-full"><span class="hw-lbl">叠层文案 <code>text</code>（可空，空则用钩内正文）</span><input type="text" id="hookMgrText" spellcheck="false" autocomplete="off" placeholder="留空表示与钩内一致" /></label>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookMgrDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数；不写时管线默认约 1.5s" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层字号（px）<code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="默认随画布" title="FFmpeg drawtext 字号（px）" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置 <code>y</code>（可直接填像素）</span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 240 或 (h-text_h)*0.62" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">字体名 <code>font</code>（系统字库）</span><input type="text" id="hookMgrHookFont" spellcheck="false" autocomplete="off" placeholder="如 PingFang SC；留空则用默认" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">字色 <code>font_color</code></span><input type="text" id="hookMgrFontColor" spellcheck="false" placeholder="white" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">描边宽度 <code>border_w</code></span><input type="number" id="hookMgrBorderW" step="1" min="0" placeholder="默认 2" /></label>
-            </div>
-            <div class="hw-fld-row">
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色 <code>boxcolor</code></span><input type="text" id="hookMgrBoxcolor" spellcheck="false" placeholder="black@0.45" /></label>
-              <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色边距 <code>boxborderw</code></span><input type="number" id="hookMgrBoxborderw" step="1" min="0" placeholder="默认 10" /></label>
-            </div>
-            <label class="hw-fld hw-inline hook-mgr-text-drawtext-full"><input type="checkbox" id="hookMgrBox" /> <code>box</code> 绘制文字底色盒（与合并默认不一致时才写入本条）</label>
+          <p class="hint hook-mgr-block-hint">无 <code>video</code>/<code>image</code> 时走 drawtext；成片叠字以 <code>text</code> 为准（未写时管线才回退钩内名称）。</p>
+          <div class="hook-lr-text-compose">
+            <aside class="hook-lr-copy-demo" id="hookMgrLrCopyDemo">
+              <div class="hook-lr-copy-demo-head">
+                <span class="hw-lbl">文案填写 demo</span>
+                <button type="button" class="btn-mini hook-lr-copy-demo-fill" data-hook-lr-fill-demo="hookMgr">填入示例</button>
+              </div>
+              <pre id="hookMgrLrCopyDemoText">单条重点文案</pre>
+              <p class="hint" id="hookMgrLrCopyDemoHint">经典单条：直接写要显示的一句话或多行。</p>
+            </aside>
+            <label class="hw-fld hook-mgr-overlay-text-fld">
+              <span class="hw-lbl">真实叠层文案 <code>text</code></span>
+              <textarea id="hookMgrOverlayText" rows="4" spellcheck="false" placeholder="画面上显示的全文；左右板式用 || 分列"></textarea>
+            </label>
           </div>
+          <div class="hook-lr-layout-wrap">
+            <span class="hw-lbl">左右分栏板式 <code>hook_lr_layout_preset</code></span>
+            <div class="hook-lr-preset-grid" role="radiogroup" aria-label="左右分栏板式">
+              <label class="hook-lr-preset-card"><input type="radio" name="hookMgrLrPreset" value="" checked /><span class="hook-lr-preset-card-inner hook-lr-preset-card-inner--classic"><strong>经典单条</strong><small>居中叠字</small></span></label>
+              <label class="hook-lr-preset-card" title="样式1 · 左右大字强调"><input type="radio" name="hookMgrLrPreset" value="lr_big_emphasis" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s1"><span class="hook-lr-demo-col"><b>核心观点</b><b>非常重要</b></span><span class="hook-lr-demo-col"><b>一定要</b><b>记住这点</b></span></span><span class="hook-lr-preset-cap">样式1 · 大字强调</span></label>
+              <label class="hook-lr-preset-card" title="样式2 · 左右分段信息"><input type="radio" name="hookMgrLrPreset" value="lr_segmented" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s2"><span class="hook-lr-demo-col"><em>第一部分</em><b>为什么</b><b>很重要</b></span><span class="hook-lr-demo-col"><em>第二部分</em><b>如何解决</b></span></span><span class="hook-lr-preset-cap">样式2 · 分段信息</span></label>
+              <label class="hook-lr-preset-card" title="样式3 · 左右分组要点"><input type="radio" name="hookMgrLrPreset" value="lr_grouped_points" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s3"><span class="hook-lr-demo-col"><strong>关键要点</strong><span>1. 认知</span><span>2. 方法</span></span><span class="hook-lr-demo-col"><strong>记住这</strong><span>1. 重点一</span></span></span><span class="hook-lr-preset-cap">样式3 · 分组要点</span></label>
+              <label class="hook-lr-preset-card" title="样式4 · 左右对比"><input type="radio" name="hookMgrLrPreset" value="lr_contrast" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s4"><span class="hook-lr-demo-col"><b>错误做法</b><b>效率低</b></span><span class="hook-lr-demo-col"><b>正确做法</b><b>效率高</b></span></span><span class="hook-lr-preset-cap">样式4 · 左右对比</span></label>
+              <label class="hook-lr-preset-card" title="样式5 · 左右步骤流程"><input type="radio" name="hookMgrLrPreset" value="lr_steps" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s5"><span class="hook-lr-demo-col hook-lr-demo-col--steps"><b>01 明确目标</b><b>02 制定计划</b></span><span class="hook-lr-demo-col"><b>四步搞定</b><b>轻松解决</b></span></span><span class="hook-lr-preset-cap">样式5 · 步骤流程</span></label>
+              <label class="hook-lr-preset-card" title="样式6 · 左右结论总结"><input type="radio" name="hookMgrLrPreset" value="lr_summary" /><span class="hook-lr-preset-card-inner hook-lr-demo hook-lr-demo--s6"><span class="hook-lr-demo-col"><b>总结来说</b><b>三个关键点</b></span><span class="hook-lr-demo-col hook-lr-demo-col--list"><span>1. 理解逻辑</span><span>2. 掌握方法</span></span></span><span class="hook-lr-preset-cap">样式6 · 结论总结</span></label>
+            </div>
+            <p class="hint hook-lr-format-hint">示例：<code>核心观点\n非常重要||一定要\n记住这点</code></p>
+          </div>
+          <div class="hw-fld-row hook-lr-timing-row">
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">叠层时长（秒）<code>duration_sec</code></span><input type="number" id="hookMgrDurationSec" step="any" min="0" placeholder="默认由文案/推断" title="纯文案叠层在画面上持续显示的秒数" /></label>
+            <label class="hw-fld hw-fld--half"><span class="hw-lbl">经典单条字号 <code>font_size</code></span><input type="number" id="hookMgrFontSize" step="1" min="1" placeholder="左右板式自动" title="仅经典单条叠字使用；左右板式按预设比例自动计算" /></label>
+          </div>
+          <details id="hookMgrLrDrawtextAdvanced" class="hook-lr-drawtext-advanced">
+            <summary>经典单条叠字 / 高级样式</summary>
+            <div class="hook-mgr-text-drawtext-grid">
+              <div class="hw-fld-row hook-lr-classic-only">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">垂直位置 <code>y</code></span><input type="text" id="hookMgrY" spellcheck="false" placeholder="如 (h-text_h)*0.62" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">字体名 <code>font</code></span><input type="text" id="hookMgrHookFont" spellcheck="false" autocomplete="off" placeholder="PingFang SC" /></label>
+              </div>
+              <div class="hw-fld-row">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">经典单条字色 <code>font_color</code></span><input type="text" id="hookMgrFontColor" spellcheck="false" placeholder="左右板式固定白色" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">描边 <code>border_w</code></span><input type="number" id="hookMgrBorderW" step="1" min="0" placeholder="默认 3" /></label>
+              </div>
+              <div class="hw-fld-row hook-lr-classic-only">
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色 <code>boxcolor</code></span><input type="text" id="hookMgrBoxcolor" spellcheck="false" placeholder="black@0.45" /></label>
+                <label class="hw-fld hw-fld--half"><span class="hw-lbl">底色边距 <code>boxborderw</code></span><input type="number" id="hookMgrBoxborderw" step="1" min="0" placeholder="10" /></label>
+              </div>
+              <label class="hw-fld hw-inline hook-mgr-text-drawtext-full hook-lr-classic-only"><input type="checkbox" id="hookMgrBox" /> <code>box</code> 绘制文字底色盒</label>
+            </div>
+          </details>
         </fieldset>
       </div>
       <div id="hookMgrBlockMedia" class="hook-mgr-block">

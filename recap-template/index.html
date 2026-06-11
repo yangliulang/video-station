@@ -1,0 +1,2826 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anthropic Fable 5 × Mythos 5 · 口播包装</title>
+    <style>
+      :root {
+        --bg: #06131c;
+        --panel: rgba(5, 16, 24, 0.72);
+        --panel-strong: rgba(4, 13, 20, 0.86);
+        --blue: #2f9cff;
+        --blue-soft: #9bd4ff;
+        --cyan: #6ce8ff;
+        --cream: #fff8ea;
+        --muted: #c4d4e0;
+        --green: #5fe39a;
+        --amber: #ffc15e;
+        --amber-soft: #ffe0a8;
+        --red: #ff7b84;
+        --violet: #c79bff;
+        /* Crisp dark outline + soft drop — keeps text legible on bright video
+           (sky, laptop, skin) without dimming the whole frame. */
+        --ol: 0 0 3px rgba(0, 0, 0, 0.92), 1px 1px 1px rgba(0, 0, 0, 0.85), -1px 1px 1px rgba(0, 0, 0, 0.85),
+          1px -1px 1px rgba(0, 0, 0, 0.72), -1px -1px 1px rgba(0, 0, 0, 0.72), 0 3px 10px rgba(0, 0, 0, 0.82);
+        --ol-lg: 0 0 4px rgba(0, 0, 0, 0.94), 1.5px 1.5px 2px rgba(0, 0, 0, 0.88), -1.5px 1.5px 2px rgba(0, 0, 0, 0.88),
+          1.5px -1.5px 2px rgba(0, 0, 0, 0.72), -1.5px -1.5px 2px rgba(0, 0, 0, 0.72), 0 4px 16px rgba(0, 0, 0, 0.85);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: #000;
+        color: var(--cream);
+        font-family: "PingFang SC", "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif;
+        overflow: hidden;
+      }
+
+      #recap {
+        position: relative;
+        width: 1280px;
+        height: 720px;
+        overflow: hidden;
+        background: #000;
+      }
+
+      #source-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      /* No full-frame darkening — presenter stays at full brightness.
+         Only a faint top-left blue glow for branding; legibility comes
+         from per-element text shadows + the cards' own glass backgrounds. */
+      .scene::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at 11% 20%, rgba(47, 156, 255, 0.13), transparent 42%);
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      .nw {
+        white-space: nowrap;
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        visibility: hidden;
+        opacity: 0;
+      }
+
+      .scene-inner {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+      }
+
+      /* ---- Left content column (primary safe zone, above burned-in subtitles) ---- */
+      /* Glass panel, vertically centred once — lines are pre-laid-out and only
+         fade/slide in at their cue, so nothing jumps or re-flows. */
+      .lcol {
+        position: absolute;
+        left: 46px;
+        top: 50%;
+        /* `translate` (not transform) keeps centring out of GSAP's way,
+           so entrance tweens can freely animate rotation/perspective. */
+        translate: 0 -50%;
+        width: 336px;
+        padding: 20px 22px 22px 26px;
+        border-radius: 20px;
+        background: linear-gradient(160deg, rgba(8, 21, 32, 0.88), rgba(4, 12, 19, 0.8));
+        border: 1px solid rgba(155, 212, 255, 0.24);
+        box-shadow: 0 26px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(155, 212, 255, 0.16),
+          inset 0 0 60px rgba(47, 156, 255, 0.05);
+        backdrop-filter: blur(6px);
+      }
+
+      /* Travelling light band — a comet streak orbiting the panel border.
+         One global --sweep angle (animated on :root by GSAP) drives them all,
+         so the motion is deterministic under timeline seeks. */
+      @property --sweep {
+        syntax: "<angle>";
+        inherits: true;
+        initial-value: 0deg;
+      }
+      .lcol::before,
+      .panel::before,
+      .datacard::before {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        border-radius: inherit;
+        padding: 1.5px;
+        background: conic-gradient(
+          from var(--sweep),
+          transparent 0deg,
+          transparent 252deg,
+          rgba(108, 232, 255, 0.95) 318deg,
+          transparent 342deg
+        );
+        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      /* Compact typography inside the glass panel — panel footprint matches
+         the right-side cards (~336px) so the presenter stays visible. */
+      .lcol:not(.lcol--bare) .kicker {
+        gap: 8px;
+        font-size: 13px;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
+      }
+      .lcol:not(.lcol--bare) .kicker .tick {
+        width: 22px;
+        height: 22px;
+        font-size: 12px;
+        border-radius: 6px;
+      }
+      .lcol:not(.lcol--bare) .lead {
+        margin-top: 13px;
+        font-size: 34px;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+      }
+      .lcol:not(.lcol--bare) .lead.mid {
+        font-size: 23px;
+        line-height: 1.18;
+      }
+      .lcol:not(.lcol--bare) .rows {
+        gap: 7px;
+        margin-top: 15px;
+      }
+      .lcol:not(.lcol--bare) .row {
+        grid-template-columns: 62px 1fr;
+        gap: 10px;
+        padding-bottom: 7px;
+        margin-top: 7px;
+      }
+      .lcol:not(.lcol--bare) .row .k {
+        font-size: 12px;
+      }
+      .lcol:not(.lcol--bare) .row .v {
+        font-size: 17px;
+        line-height: 1.4;
+      }
+      .lcol:not(.lcol--bare) .row .v small {
+        font-size: 13px;
+      }
+      .lcol:not(.lcol--bare) .steps {
+        gap: 9px;
+        margin-top: 15px;
+      }
+      .lcol:not(.lcol--bare) .step {
+        grid-template-columns: 40px 1fr;
+        gap: 11px;
+        margin-top: 8px;
+      }
+      .lcol:not(.lcol--bare) .step .num {
+        width: 36px;
+        height: 36px;
+        font-size: 17px;
+        border-radius: 9px;
+      }
+      .lcol:not(.lcol--bare) .step .lbl {
+        font-size: 20px;
+      }
+      .lcol:not(.lcol--bare) .step .lbl small {
+        font-size: 13px;
+      }
+      .lcol:not(.lcol--bare) .stats {
+        gap: 13px;
+        margin-top: 16px;
+      }
+      .lcol:not(.lcol--bare) .stat {
+        margin-top: 12px;
+      }
+      .lcol:not(.lcol--bare) .stat .stat-lbl {
+        font-size: 15px;
+      }
+      .lcol:not(.lcol--bare) .stat .stat-val {
+        font-size: 20px;
+      }
+      .lcol:not(.lcol--bare) .stat .stat-val b {
+        font-size: 34px;
+      }
+      .lcol:not(.lcol--bare) .badge {
+        margin-left: 8px;
+        padding: 3px 8px;
+        font-size: 11px;
+      }
+      .lcol:not(.lcol--bare) .callout {
+        margin-top: 15px;
+        padding: 12px 14px;
+      }
+      .lcol:not(.lcol--bare) .callout .co-title {
+        font-size: 17px;
+      }
+      .lcol:not(.lcol--bare) .callout .co-note {
+        font-size: 14px;
+      }
+      .lcol:not(.lcol--bare) .tagline {
+        margin-top: 13px;
+        font-size: 16px;
+      }
+      .lcol:not(.lcol--bare) .lead-sub {
+        margin-top: 11px;
+        font-size: 16px;
+      }
+
+      .lcol .lead,
+      .lcol .lead-sub,
+      .lcol .tagline,
+      .lcol .callout,
+      .lcol .row,
+      .lcol .step,
+      .lcol .stat,
+      .lcol .kicker {
+        box-sizing: border-box;
+      }
+
+      .lcol .lead,
+      .lcol .lead-sub,
+      .lcol .tagline,
+      .lcol .callout,
+      .lcol .row,
+      .lcol .step,
+      .lcol .stat {
+        width: 100%;
+      }
+
+      /* Inter-line spacing (was the flattened containers' gap). */
+      .lcol .row {
+        margin-top: 11px;
+      }
+      .lcol .step {
+        margin-top: 13px;
+      }
+      .lcol .stat {
+        margin-top: 20px;
+      }
+
+      .kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        font-family: "SF Mono", "IBM Plex Mono", "Courier New", monospace;
+        color: var(--blue-soft);
+        font-size: 21px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        text-shadow: var(--ol), 0 0 14px rgba(47, 156, 255, 0.7);
+      }
+
+      .kicker .tick {
+        display: grid;
+        width: 32px;
+        height: 32px;
+        place-items: center;
+        border: 1px solid rgba(155, 212, 255, 0.6);
+        border-radius: 8px;
+        background: rgba(5, 14, 22, 0.5);
+        font-size: 17px;
+        box-shadow: inset 0 0 14px rgba(47, 156, 255, 0.24), 0 2px 10px rgba(0, 0, 0, 0.5);
+      }
+
+      .kicker.amber {
+        color: var(--amber-soft);
+        text-shadow: var(--ol), 0 0 14px rgba(255, 193, 94, 0.55);
+      }
+      .kicker.amber .tick {
+        border-color: rgba(255, 224, 168, 0.55);
+        box-shadow: inset 0 0 14px rgba(255, 193, 94, 0.25);
+      }
+
+      .lead {
+        margin: 18px 0 0;
+        color: #fff;
+        font-size: 76px;
+        font-weight: 900;
+        line-height: 0.96;
+        letter-spacing: -0.06em;
+        text-shadow: var(--ol-lg), 0 0 36px rgba(47, 156, 255, 0.3);
+      }
+
+      .lead .line2 {
+        display: block;
+        color: var(--cyan);
+      }
+
+      .lead.mid {
+        font-size: 50px;
+        line-height: 1.04;
+      }
+
+      .lead-sub {
+        margin-top: 16px;
+        max-width: 470px;
+        color: rgba(232, 241, 249, 0.95);
+        font-size: 24px;
+        font-weight: 750;
+        line-height: 1.3;
+        letter-spacing: -0.01em;
+        text-shadow: var(--ol);
+      }
+
+      .lead-sub b {
+        color: var(--amber);
+      }
+
+      .lead-sub .ls2 {
+        display: block;
+        margin-top: 7px;
+      }
+
+      .hl-blue {
+        color: var(--blue-soft);
+      }
+
+      /* ---- Generic info rows ---- */
+      .rows {
+        display: grid;
+        gap: 11px;
+        margin-top: 22px;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 88px 1fr;
+        gap: 14px;
+        align-items: center;
+        padding-bottom: 9px;
+        border-bottom: 1px solid rgba(155, 212, 255, 0.14);
+      }
+
+      .row .k {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        color: var(--blue-soft);
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-shadow: var(--ol);
+      }
+
+      .row .v {
+        color: #fff;
+        font-size: 25px;
+        font-weight: 850;
+        letter-spacing: -0.02em;
+        line-height: 1.5;
+        word-break: keep-all;
+        font-variant-numeric: tabular-nums;
+        text-shadow: var(--ol);
+      }
+
+      .row .v small {
+        color: rgba(226, 238, 248, 0.95);
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .row .v b {
+        color: var(--amber);
+      }
+
+      /* ---- Numbered / stepped list ---- */
+      .steps {
+        display: grid;
+        gap: 13px;
+        margin-top: 22px;
+      }
+
+      .step {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        gap: 15px;
+        align-items: center;
+      }
+
+      .step .num {
+        display: grid;
+        width: 50px;
+        height: 50px;
+        place-items: center;
+        border: 1px solid rgba(155, 212, 255, 0.6);
+        border-radius: 12px;
+        background: rgba(5, 14, 22, 0.55);
+        color: var(--blue-soft);
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 24px;
+        font-weight: 900;
+        box-shadow: inset 0 0 18px rgba(47, 156, 255, 0.22), 0 2px 10px rgba(0, 0, 0, 0.55);
+      }
+
+      .step .num.amber {
+        color: var(--amber-soft);
+        border-color: rgba(255, 193, 94, 0.6);
+        box-shadow: inset 0 0 18px rgba(255, 193, 94, 0.24), 0 2px 10px rgba(0, 0, 0, 0.55);
+      }
+
+      .step .lbl {
+        font-size: 29px;
+        font-weight: 850;
+        letter-spacing: -0.03em;
+        line-height: 1.04;
+        text-shadow: var(--ol);
+      }
+
+      .step .lbl small {
+        display: block;
+        margin-top: 3px;
+        color: rgba(224, 236, 247, 0.96);
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-shadow: var(--ol);
+      }
+
+      /* ---- Big stat ---- */
+      .stats {
+        display: grid;
+        gap: 22px;
+        margin-top: 26px;
+      }
+
+      .stat .stat-lbl {
+        font-size: 22px;
+        font-weight: 800;
+        color: rgba(232, 241, 249, 0.95);
+        letter-spacing: -0.01em;
+        text-shadow: var(--ol);
+      }
+
+      .stat .stat-val {
+        margin-top: 4px;
+        font-size: 30px;
+        font-weight: 850;
+        color: #fff;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        text-shadow: var(--ol);
+      }
+
+      .stat .stat-val b {
+        font-size: 54px;
+        color: var(--amber);
+      }
+
+      .stat .stat-val .arrow {
+        color: var(--blue-soft);
+        font-weight: 900;
+        margin: 0 6px;
+      }
+
+      .badge {
+        display: inline-block;
+        margin-left: 12px;
+        padding: 4px 11px;
+        border: 1px solid rgba(95, 227, 154, 0.6);
+        border-radius: 999px;
+        color: var(--green);
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 16px;
+        font-weight: 900;
+        vertical-align: middle;
+      }
+
+      /* ---- Callout box ---- */
+      .callout {
+        margin-top: 22px;
+        max-width: 476px;
+        padding: 16px 18px;
+        border: 1px solid rgba(255, 193, 94, 0.42);
+        border-left: 4px solid var(--amber);
+        border-radius: 12px;
+        background: rgba(20, 14, 4, 0.62);
+        box-shadow: 0 0 30px rgba(255, 193, 94, 0.14);
+      }
+
+      .callout .co-title {
+        color: var(--amber);
+        font-size: 24px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+      }
+
+      .callout .co-note {
+        margin-top: 7px;
+        color: rgba(228, 238, 247, 0.86);
+        font-size: 19px;
+        font-weight: 700;
+        line-height: 1.32;
+      }
+
+      .tagline {
+        margin-top: 20px;
+        max-width: 476px;
+        font-size: 24px;
+        font-weight: 850;
+        letter-spacing: -0.02em;
+        line-height: 1.28;
+        color: var(--cyan);
+        text-shadow: var(--ol);
+      }
+
+      .tagline b {
+        color: var(--amber);
+      }
+
+      /* ---- Flanking comparison panels (presenter as divider) ---- */
+      .panel {
+        position: absolute;
+        top: 50%;
+        translate: 0 -50%;
+        width: 312px;
+        padding: 22px 22px 24px;
+        border-radius: 16px;
+        background: var(--panel-strong);
+        backdrop-filter: blur(2px);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+      }
+
+      .panel--left {
+        left: 44px;
+        border: 1px solid rgba(47, 156, 255, 0.55);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 30px rgba(47, 156, 255, 0.12);
+      }
+
+      .panel--right {
+        right: 44px;
+        border: 1px solid rgba(255, 193, 94, 0.55);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 30px rgba(255, 193, 94, 0.12);
+      }
+
+      .panel .p-tag {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .panel--left .p-tag {
+        color: var(--blue-soft);
+      }
+      .panel--right .p-tag {
+        color: var(--amber-soft);
+      }
+
+      .panel .p-name {
+        margin-top: 6px;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        color: #fff;
+        line-height: 1;
+      }
+
+      .panel .p-role {
+        margin-top: 4px;
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .panel--left .p-role {
+        color: var(--blue-soft);
+      }
+      .panel--right .p-role {
+        color: var(--amber);
+      }
+
+      .panel .p-list {
+        display: grid;
+        gap: 9px;
+        margin-top: 16px;
+      }
+
+      .panel .p-list div {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        font-size: 19px;
+        font-weight: 750;
+        line-height: 1.22;
+        color: rgba(232, 240, 248, 0.94);
+      }
+
+      .panel .p-list div::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 8px;
+        height: 8px;
+        margin-top: 7px;
+        border-radius: 999px;
+      }
+      .panel--left .p-list div::before {
+        background: var(--blue);
+        box-shadow: 0 0 10px rgba(47, 156, 255, 0.8);
+      }
+      .panel--right .p-list div::before {
+        background: var(--amber);
+        box-shadow: 0 0 10px rgba(255, 193, 94, 0.8);
+      }
+
+      .panel .p-guard {
+        margin-top: 16px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 19px;
+        font-weight: 850;
+        letter-spacing: -0.01em;
+      }
+      .panel--left .p-guard {
+        color: var(--green);
+      }
+      .panel--right .p-guard {
+        color: var(--red);
+      }
+
+      .vs-mark {
+        position: absolute;
+        left: 50%;
+        top: 372px;
+        transform: translateX(-50%);
+        display: grid;
+        place-items: center;
+        width: 76px;
+        height: 76px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 248, 234, 0.35);
+        background: rgba(6, 16, 24, 0.66);
+        font-family: Georgia, "Times New Roman", serif;
+        font-style: italic;
+        font-size: 36px;
+        font-weight: 900;
+        color: rgba(255, 248, 234, 0.95);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      }
+
+      /* ---- Right-side source / paper card ---- */
+      .paper {
+        position: absolute;
+        right: 46px;
+        top: 50%;
+        translate: 0 -50%;
+        width: 318px;
+        height: 372px;
+        overflow: hidden;
+        border-radius: 14px;
+        background: #f6f8f3;
+        color: #10151a;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+      }
+
+      .paper .paper-bar {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 12px 16px;
+        background: #e9ece8;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      }
+
+      .paper .paper-bar i {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: #c6ccc7;
+      }
+      .paper .paper-bar i:nth-child(1) {
+        background: #ff7b6b;
+      }
+      .paper .paper-bar i:nth-child(2) {
+        background: #ffc15e;
+      }
+      .paper .paper-bar i:nth-child(3) {
+        background: #5fe39a;
+      }
+
+      .paper .paper-bar span {
+        margin-left: 6px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 13px;
+        font-weight: 800;
+        color: #5c6660;
+        letter-spacing: 0.02em;
+      }
+
+      .paper .paper-head {
+        padding: 18px 18px 8px;
+        font-size: 22px;
+        font-weight: 900;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      .paper .paper-logo {
+        margin: 4px 18px 10px;
+        font-family: Georgia, serif;
+        font-size: 15px;
+        font-weight: 800;
+        color: #b06a16;
+      }
+
+      .paper .paper-image {
+        margin: 6px 18px;
+        height: 150px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #f0ead9 0%, #f0ead9 46%, #e8a84e 46%, #e8a84e 100%);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+      }
+
+      .paper .paper-lines {
+        display: grid;
+        gap: 7px;
+        padding: 8px 18px;
+      }
+
+      .paper .paper-lines span {
+        display: block;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.12);
+      }
+
+      .paper .source-tag {
+        position: absolute;
+        left: 12px;
+        bottom: 11px;
+        padding: 5px 10px;
+        border-radius: 7px;
+        background: #10151a;
+        color: #fff;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      /* ---- Right-side animated data-comparison card (official Anthropic figures) ---- */
+      .datacard {
+        position: absolute;
+        right: 46px;
+        top: 50%;
+        translate: 0 -50%;
+        width: 336px;
+        padding: 20px 22px 22px;
+        border-radius: 16px;
+        background: rgba(6, 16, 24, 0.85);
+        border: 1px solid rgba(108, 232, 255, 0.34);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 30px rgba(47, 156, 255, 0.08);
+        backdrop-filter: blur(2px);
+      }
+
+      .datacard .dc-head {
+        font-size: 23px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #fff;
+        line-height: 1.06;
+      }
+
+      .datacard .dc-sub {
+        margin-top: 5px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        color: var(--blue-soft);
+      }
+
+      .dc-bars {
+        display: grid;
+        gap: 15px;
+        margin-top: 18px;
+      }
+
+      .dc-bar-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 7px;
+      }
+
+      .dc-bar-top .l {
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: rgba(232, 240, 248, 0.92);
+      }
+
+      .dc-bar-top .n {
+        font-size: 23px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .dc-bar-top .n.blue {
+        color: var(--cyan);
+      }
+      .dc-bar-top .n.amber {
+        color: var(--amber);
+      }
+      .dc-bar-top .n.dim {
+        color: rgba(196, 212, 224, 0.86);
+      }
+
+      .dc-track {
+        height: 13px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+
+      .dc-track .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        transform-origin: left center;
+      }
+
+      .bar-fill.blue {
+        background: linear-gradient(90deg, #2f9cff, #6ce8ff);
+        box-shadow: 0 0 16px rgba(47, 156, 255, 0.6);
+      }
+      .bar-fill.amber {
+        background: linear-gradient(90deg, #ffb24e, #ffd98a);
+        box-shadow: 0 0 16px rgba(255, 193, 94, 0.55);
+      }
+      .bar-fill.dim {
+        background: rgba(196, 212, 224, 0.5);
+      }
+
+      .dc-note {
+        margin-top: 15px;
+        display: grid;
+        gap: 9px;
+      }
+
+      .dc-note div {
+        position: relative;
+        padding-left: 17px;
+        font-size: 18px;
+        font-weight: 750;
+        line-height: 1.3;
+        color: rgba(228, 238, 247, 0.9);
+      }
+
+      .dc-note div::before {
+        content: "›";
+        position: absolute;
+        left: 0;
+        top: 0;
+        color: var(--blue-soft);
+        font-weight: 900;
+      }
+
+      .dc-note div b {
+        color: var(--cyan);
+      }
+
+      .dc-src {
+        margin-top: 16px;
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 7px;
+        background: rgba(0, 0, 0, 0.4);
+        border: 1px solid rgba(108, 232, 255, 0.3);
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--blue-soft);
+      }
+
+      /* ---- Ghost numeral (right, faint) ---- */
+      .ghost {
+        position: absolute;
+        right: 60px;
+        top: 104px;
+        color: rgba(108, 232, 255, 0.16);
+        font-size: 268px;
+        font-weight: 900;
+        line-height: 0.8;
+        letter-spacing: -0.1em;
+        text-shadow: 0 0 40px rgba(47, 156, 255, 0.12);
+      }
+
+      /* ================================================================
+         TAKEOVER INSERTS — full-screen animated explainers.
+         The presenter video is fully covered; narration audio continues.
+         ================================================================ */
+      .takeover {
+        background: #06131c;
+        z-index: 10; /* above overlay scenes' scene-inner (z1) */
+      }
+      /* Pull all takeover content inward so the user's post-render corner
+         badge / subtitle pass has a clear safe zone on every edge.
+         Background layers (glow / grid / frame) still cover the full frame. */
+      .takeover .scene-inner {
+        transform: scale(0.86);
+        transform-origin: 50% 50%;
+      }
+      .takeover::before {
+        display: none;
+      }
+
+      .tk-glow {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+      }
+      .tk-grid {
+        display: none; /* grid texture removed from full-screen backgrounds */
+      }
+      .tk-frame {
+        display: none; /* outer border removed from full-screen scenes */
+      }
+      .tk-pos {
+        position: absolute;
+        top: 34px;
+        left: 48px;
+        z-index: 3;
+      }
+      .tk-tagline {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 36px;
+        margin: 0 auto;
+        width: fit-content;
+        max-width: 1100px;
+        font-size: 31px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #fff;
+        text-shadow: var(--ol-lg);
+        z-index: 4;
+      }
+      .tk-tagline b {
+        color: var(--amber);
+      }
+
+      /* ---- T1 · The Split ---- */
+      .sp-glow {
+        background: radial-gradient(circle at 22% 38%, rgba(47, 156, 255, 0.17), rgba(47, 156, 255, 0) 46%),
+          radial-gradient(circle at 78% 38%, rgba(255, 193, 94, 0.14), rgba(255, 193, 94, 0) 46%);
+      }
+      #sp-ringw {
+        position: absolute;
+        left: 50%;
+        top: 130px;
+        margin-left: -190px;
+        width: 380px;
+        height: 380px;
+        z-index: 1;
+      }
+      #sp-ring {
+        width: 100%;
+        height: 100%;
+        border: 1px dashed rgba(108, 232, 255, 0.4);
+        border-radius: 999px;
+      }
+      #sp-core {
+        position: absolute;
+        left: 50%;
+        top: 250px;
+        margin-left: -190px;
+        width: 380px;
+        padding: 26px 0 28px;
+        text-align: center;
+        border-radius: 20px;
+        border: 1px solid rgba(108, 232, 255, 0.55);
+        background: rgba(6, 18, 28, 0.92);
+        box-shadow: 0 0 60px rgba(47, 156, 255, 0.28), inset 0 0 36px rgba(47, 156, 255, 0.12);
+        z-index: 2;
+      }
+      .sp-core-tag {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        color: var(--blue-soft);
+      }
+      .sp-core-name {
+        margin-top: 8px;
+        font-size: 38px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #fff;
+        white-space: nowrap;
+      }
+      #sp-seam {
+        position: absolute;
+        left: 639px;
+        top: 92px;
+        width: 2px;
+        height: 478px;
+        background: rgba(255, 248, 234, 0.45);
+        box-shadow: 0 0 18px rgba(255, 255, 255, 0.45);
+        transform-origin: center top;
+        z-index: 1;
+      }
+      .sp-card {
+        position: absolute;
+        top: 118px;
+        width: 472px;
+        padding: 24px 30px 26px;
+        border-radius: 18px;
+        background: rgba(5, 15, 23, 0.93);
+        z-index: 2;
+      }
+      .sp-card--l {
+        left: 70px;
+        border: 1px solid rgba(47, 156, 255, 0.6);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(47, 156, 255, 0.1);
+      }
+      .sp-card--r {
+        right: 70px;
+        border: 1px solid rgba(255, 193, 94, 0.6);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(255, 193, 94, 0.1);
+      }
+      .sc-tag {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: var(--blue-soft);
+      }
+      .sc-tag--amber {
+        color: var(--amber-soft);
+      }
+      .sc-name {
+        margin-top: 6px;
+        font-size: 46px;
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        color: #fff;
+        line-height: 1;
+      }
+      .sc-sub {
+        margin-top: 6px;
+        font-size: 20px;
+        font-weight: 800;
+      }
+      .sc-sub--blue {
+        color: var(--blue-soft);
+      }
+      .sc-sub--amber {
+        color: var(--amber);
+      }
+      .sp-dotgrid {
+        display: grid;
+        grid-template-columns: repeat(12, 1fr);
+        row-gap: 13px;
+        justify-items: center;
+        margin-top: 20px;
+      }
+      .sp-dotgrid i {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+      }
+      .sp-dots--l i {
+        background: #2f9cff;
+        box-shadow: 0 0 8px rgba(47, 156, 255, 0.85);
+      }
+      .sp-dots--r i {
+        background: rgba(196, 212, 224, 0.14);
+        border: 1px solid rgba(196, 212, 224, 0.3);
+      }
+      .sp-dots--r i.lit {
+        background: #ffc15e;
+        border-color: #ffc15e;
+        box-shadow: 0 0 10px rgba(255, 193, 94, 0.9);
+      }
+      .sc-cap {
+        margin-top: 12px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 16px;
+        font-weight: 750;
+        color: rgba(196, 212, 224, 0.85);
+      }
+      .sp-guard {
+        display: inline-block;
+        margin-top: 16px;
+        padding: 9px 14px;
+        border-radius: 10px;
+        font-size: 20px;
+        font-weight: 850;
+        letter-spacing: -0.01em;
+      }
+      .sp-guard--on {
+        color: var(--green);
+        border: 1px solid rgba(95, 227, 154, 0.55);
+        background: rgba(8, 28, 18, 0.8);
+      }
+      .sp-guard--off {
+        color: var(--red);
+        border: 1px solid rgba(255, 123, 132, 0.55);
+        background: rgba(36, 10, 14, 0.8);
+      }
+
+      /* ---- T2 · Overnight agent ---- */
+      .ag-glow {
+        background: radial-gradient(circle at 50% 0%, rgba(47, 156, 255, 0.13), rgba(47, 156, 255, 0) 50%),
+          radial-gradient(circle at 86% 86%, rgba(199, 155, 255, 0.1), rgba(199, 155, 255, 0) 42%);
+      }
+      .ag-chip {
+        position: absolute;
+        top: 88px;
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+        width: fit-content;
+        padding: 9px 18px;
+        border-radius: 999px;
+        border: 1px solid rgba(108, 232, 255, 0.45);
+        background: rgba(8, 20, 30, 0.85);
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        color: var(--cyan);
+        z-index: 3;
+      }
+      .ag-card {
+        position: absolute;
+        top: 142px;
+        width: 368px;
+        height: 384px;
+        padding: 20px 24px;
+        border-radius: 18px;
+        background: rgba(5, 15, 23, 0.93);
+        border: 1px solid rgba(155, 212, 255, 0.3);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+        z-index: 2;
+      }
+      .ag-card--day {
+        left: 56px;
+      }
+      .ag-card--night {
+        left: 456px;
+        border-color: rgba(199, 155, 255, 0.45);
+      }
+      .ag-card--dawn {
+        right: 56px;
+        border-color: rgba(255, 193, 94, 0.5);
+      }
+      .ag-time {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(196, 212, 224, 0.8);
+      }
+      .ag-title {
+        margin-top: 5px;
+        font-size: 31px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #fff;
+      }
+      .ag-sky {
+        position: absolute;
+        top: 18px;
+        right: 20px;
+        width: 46px;
+        height: 46px;
+        border-radius: 999px;
+      }
+      .sky-sun {
+        background: radial-gradient(circle, #ffd98a, #ffb24e);
+        box-shadow: 0 0 26px rgba(255, 193, 94, 0.85);
+      }
+      .sky-moon {
+        background: radial-gradient(circle at 35% 35%, #e8f1f9, #9bb6cc);
+        box-shadow: 0 0 22px rgba(155, 212, 255, 0.65);
+      }
+      .sky-dawn {
+        background: radial-gradient(circle, #ffe0a8, #ff8a5e);
+        box-shadow: 0 0 26px rgba(255, 138, 94, 0.75);
+      }
+      .ag-bubble {
+        margin-top: 18px;
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid rgba(155, 212, 255, 0.38);
+        background: rgba(10, 24, 36, 0.85);
+        font-size: 21px;
+        font-weight: 750;
+        line-height: 1.45;
+        color: rgba(240, 247, 253, 0.96);
+      }
+      .ag-bubble .who {
+        display: block;
+        margin-bottom: 7px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: var(--cyan);
+      }
+      .ag-stars {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .ag-stars i {
+        position: absolute;
+        width: 3px;
+        height: 3px;
+        border-radius: 99px;
+        background: #cfe6ff;
+        opacity: 0.9;
+      }
+      .ag-term {
+        margin-top: 16px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(199, 155, 255, 0.4);
+        background: #0a0f1a;
+      }
+      .ag-term-bar {
+        display: flex;
+        gap: 6px;
+        padding: 9px 12px;
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .ag-term-bar i {
+        width: 9px;
+        height: 9px;
+        border-radius: 99px;
+        background: rgba(196, 212, 224, 0.4);
+      }
+      .ag-term-body {
+        padding: 11px 14px 4px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 15px;
+        line-height: 1.62;
+        color: #9fe8c0;
+      }
+      .ag-term-body .ln {
+        display: block;
+        white-space: nowrap;
+      }
+      .ag-term-body .ln.dim {
+        color: rgba(196, 212, 224, 0.7);
+      }
+      .ag-prog {
+        margin: 8px 14px 14px;
+        height: 9px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      .ag-prog i {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #c79bff, #6ce8ff);
+        transform-origin: left center;
+      }
+      .ag-diff {
+        margin-top: 22px;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+      }
+      .ag-diff .add {
+        color: var(--green);
+        font-size: 38px;
+        font-weight: 900;
+      }
+      .ag-diff .del {
+        color: var(--red);
+        font-size: 38px;
+        font-weight: 900;
+      }
+      .ag-tests {
+        display: inline-block;
+        margin-top: 14px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        border: 1px solid rgba(95, 227, 154, 0.55);
+        color: var(--green);
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 17px;
+        font-weight: 850;
+      }
+      .ag-hand {
+        margin-top: 16px;
+        font-size: 20px;
+        font-weight: 750;
+        line-height: 1.4;
+        color: rgba(232, 241, 249, 0.92);
+      }
+      .ag-arrow {
+        position: absolute;
+        top: 552px;
+        left: 56px;
+        width: 1000px;
+        height: 2px;
+        background: rgba(108, 232, 255, 0.45);
+        box-shadow: 0 0 10px rgba(108, 232, 255, 0.4);
+        transform-origin: left center;
+        z-index: 1;
+      }
+      .ag-arrowlbl {
+        position: absolute;
+        top: 562px;
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+        width: fit-content;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(155, 212, 255, 0.9);
+        z-index: 2;
+      }
+
+      /* ---- T3 · Safety gates ---- */
+      .sf-glow {
+        background: radial-gradient(circle at 50% 42%, rgba(255, 193, 94, 0.08), rgba(255, 193, 94, 0) 55%),
+          radial-gradient(circle at 8% 30%, rgba(47, 156, 255, 0.13), rgba(47, 156, 255, 0) 40%);
+      }
+      .sf-lane {
+        position: absolute;
+        height: 2px;
+        background: repeating-linear-gradient(
+          90deg,
+          rgba(155, 212, 255, 0.5) 0 14px,
+          rgba(155, 212, 255, 0) 14px 26px
+        );
+        transform-origin: left center;
+        z-index: 1;
+      }
+      .sf-lane--v {
+        width: 2px !important;
+        background: repeating-linear-gradient(
+          180deg,
+          rgba(255, 193, 94, 0.55) 0 14px,
+          rgba(255, 193, 94, 0) 14px 26px
+        );
+        transform-origin: center top;
+      }
+      #sf-dotlayer {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+      }
+      .sf-dot {
+        position: absolute;
+        left: 148px;
+        top: 293px;
+        width: 14px;
+        height: 14px;
+        opacity: 0;
+      }
+      .sf-dot i {
+        display: block;
+        width: 14px;
+        height: 14px;
+        border-radius: 99px;
+        background: #6ce8ff;
+        box-shadow: 0 0 12px rgba(108, 232, 255, 0.9);
+      }
+      .sf-port {
+        position: absolute;
+        width: 190px;
+        text-align: center;
+        z-index: 2;
+      }
+      .sf-port .node {
+        display: grid;
+        place-items: center;
+        width: 74px;
+        height: 74px;
+        margin: 0 auto;
+        border-radius: 999px;
+        border: 2px solid rgba(155, 212, 255, 0.7);
+        background: rgba(10, 24, 36, 0.92);
+        box-shadow: 0 0 30px rgba(47, 156, 255, 0.35);
+        font-size: 28px;
+        font-weight: 900;
+        color: var(--cyan);
+      }
+      .sf-port .node--blue {
+        border-color: rgba(108, 232, 255, 0.8);
+        color: var(--green);
+      }
+      .sf-port .node--amber {
+        border-color: rgba(255, 193, 94, 0.8);
+        box-shadow: 0 0 30px rgba(255, 193, 94, 0.35);
+        color: var(--amber);
+      }
+      .sf-port .plbl {
+        margin-top: 10px;
+        font-size: 19px;
+        font-weight: 850;
+        color: #fff;
+        text-shadow: var(--ol);
+      }
+      .sf-port .plbl small {
+        display: block;
+        margin-top: 2px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(196, 212, 224, 0.8);
+      }
+      .sf-port--in {
+        left: 60px;
+        top: 263px;
+      }
+      .sf-port--ok {
+        right: 50px;
+        top: 263px;
+      }
+      .sf-port--fb {
+        right: 50px;
+        top: 473px;
+      }
+      .sf-wall {
+        position: absolute;
+        left: 520px;
+        top: 150px;
+        width: 240px;
+        display: grid;
+        gap: 14px;
+        z-index: 2;
+      }
+      .sf-gate {
+        padding: 15px 18px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 193, 94, 0.5);
+        background: rgba(18, 13, 5, 0.94);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+      }
+      .sf-gate .gnum {
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 14px;
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        color: var(--amber-soft);
+      }
+      .sf-gate .gname {
+        margin-top: 3px;
+        font-size: 24px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #fff;
+      }
+      .sf-gate .gsub {
+        margin-top: 2px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(255, 224, 168, 0.75);
+      }
+      #sf-flash {
+        position: absolute;
+        inset: -4px;
+        border: 2px solid #ffc15e;
+        border-radius: 16px;
+        box-shadow: 0 0 34px rgba(255, 193, 94, 0.7);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .sf-count {
+        position: absolute;
+        left: 820px;
+        top: 192px;
+        z-index: 2;
+      }
+      .sf-count b {
+        display: block;
+        font-size: 48px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: var(--cyan);
+        font-variant-numeric: tabular-nums;
+        text-shadow: var(--ol), 0 0 24px rgba(108, 232, 255, 0.4);
+      }
+      .sf-count span {
+        display: block;
+        margin-top: 2px;
+        font-size: 18px;
+        font-weight: 800;
+        color: rgba(232, 241, 249, 0.92);
+        text-shadow: var(--ol);
+      }
+      .sf-count--amber {
+        top: 538px;
+      }
+      .sf-count--amber b {
+        font-size: 36px;
+        color: var(--amber);
+        text-shadow: var(--ol), 0 0 24px rgba(255, 193, 94, 0.4);
+      }
+      .sf-note {
+        position: absolute;
+        bottom: 32px;
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+        width: fit-content;
+        padding: 12px 22px;
+        border: 1px solid rgba(255, 193, 94, 0.5);
+        border-left: 4px solid var(--amber);
+        border-radius: 12px;
+        background: rgba(20, 14, 4, 0.85);
+        font-size: 24px;
+        font-weight: 800;
+        color: rgba(240, 247, 253, 0.95);
+        z-index: 4;
+      }
+      .sf-note b {
+        color: var(--amber);
+      }
+
+      /* ---- T4 · Heavy machinery ---- */
+      .mc-glow {
+        background: radial-gradient(circle at 76% 38%, rgba(255, 193, 94, 0.13), rgba(255, 193, 94, 0) 46%),
+          radial-gradient(circle at 14% 70%, rgba(47, 156, 255, 0.11), rgba(47, 156, 255, 0) 42%);
+      }
+      .mc-card {
+        position: absolute;
+        top: 112px;
+        height: 400px;
+        padding: 22px 28px;
+        border-radius: 18px;
+        background: rgba(5, 15, 23, 0.93);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+        z-index: 2;
+      }
+      .mc-card--s {
+        left: 64px;
+        width: 440px;
+        border: 1px solid rgba(155, 212, 255, 0.32);
+      }
+      .mc-card--b {
+        right: 64px;
+        width: 560px;
+        border: 1px solid rgba(255, 193, 94, 0.6);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), inset 0 0 40px rgba(255, 193, 94, 0.08);
+      }
+      .mc-head {
+        font-size: 31px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #fff;
+      }
+      .mc-sub {
+        margin-top: 4px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(196, 212, 224, 0.8);
+      }
+      .mc-card--b .mc-sub {
+        color: var(--amber-soft);
+      }
+      .mc-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 13px;
+      }
+      .mc-list span {
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(196, 212, 224, 0.35);
+        font-size: 18px;
+        font-weight: 750;
+        color: rgba(232, 241, 249, 0.92);
+      }
+      .mc-card--b .mc-list span {
+        border-color: rgba(255, 193, 94, 0.45);
+        color: var(--amber-soft);
+      }
+      .mc-stage {
+        position: relative;
+        margin-top: 12px;
+        height: 178px;
+        overflow: hidden;
+      }
+      .mc-hammer {
+        position: absolute;
+        left: 24px;
+        bottom: 0;
+      }
+      .mc-tower {
+        position: absolute;
+        left: 60px;
+        bottom: 10px;
+        display: grid;
+        grid-template-columns: repeat(4, 30px);
+        gap: 4px;
+      }
+      .mc-tower i {
+        width: 30px;
+        height: 22px;
+        border-radius: 3px;
+        background: rgba(155, 212, 255, 0.28);
+        border: 1px solid rgba(155, 212, 255, 0.45);
+      }
+      .mc-exc {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+      }
+      .mc-stamp {
+        position: absolute;
+        right: 10px;
+        top: 8px;
+        padding: 9px 18px;
+        border: 3px solid;
+        border-radius: 12px;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        z-index: 3;
+        white-space: nowrap;
+      }
+      .mc-stamp--no {
+        color: var(--red);
+        border-color: rgba(255, 123, 132, 0.85);
+        background: rgba(40, 8, 12, 0.55);
+      }
+      .mc-stamp--yes {
+        color: var(--green);
+        border-color: rgba(95, 227, 154, 0.85);
+        background: rgba(6, 30, 18, 0.55);
+      }
+      .mc-done {
+        position: absolute;
+        left: 16px;
+        bottom: 56px;
+        padding: 10px 16px;
+        border-radius: 10px;
+        border: 1px solid rgba(95, 227, 154, 0.6);
+        background: rgba(6, 30, 18, 0.88);
+        color: var(--green);
+        font-size: 21px;
+        font-weight: 850;
+        white-space: nowrap;
+        z-index: 2;
+      }
+      .mc-price {
+        margin-top: 12px;
+        font-family: "SF Mono", "IBM Plex Mono", monospace;
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: rgba(196, 212, 224, 0.85);
+        font-variant-numeric: tabular-nums;
+      }
+      .mc-vs {
+        position: absolute;
+        left: 543px;
+        top: 286px;
+        display: grid;
+        place-items: center;
+        width: 74px;
+        height: 74px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 248, 234, 0.4);
+        background: rgba(6, 16, 24, 0.85);
+        font-family: Georgia, "Times New Roman", serif;
+        font-style: italic;
+        font-size: 30px;
+        font-weight: 900;
+        color: rgba(255, 248, 234, 0.95);
+        z-index: 3;
+      }
+
+      /* ================================================================
+         INS · full-screen seam covers — short chapter / statement cards
+         that hide the stitch points between the source video slices.
+         ================================================================ */
+      .ins {
+        z-index: 20; /* seam covers sit above everything, incl. takeovers */
+      }
+
+      .ins .scene-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 30px 110px 50px;
+      }
+
+      .ins-glow {
+        background: radial-gradient(ellipse at 50% 26%, rgba(47, 156, 255, 0.17), rgba(47, 156, 255, 0) 56%),
+          radial-gradient(ellipse at 82% 92%, rgba(199, 155, 255, 0.09), rgba(199, 155, 255, 0) 44%);
+      }
+      .ins--amber .ins-glow {
+        background: radial-gradient(ellipse at 50% 26%, rgba(255, 193, 94, 0.14), rgba(255, 193, 94, 0) 56%),
+          radial-gradient(ellipse at 16% 90%, rgba(47, 156, 255, 0.1), rgba(47, 156, 255, 0) 44%);
+      }
+
+      .ins-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 16px;
+        font-family: "SF Mono", "IBM Plex Mono", "Courier New", monospace;
+        font-size: 19px;
+        font-weight: 800;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--blue-soft);
+        text-shadow: 0 0 18px rgba(47, 156, 255, 0.55);
+      }
+      .ins-kicker::before,
+      .ins-kicker::after {
+        content: "";
+        width: 58px;
+        height: 1px;
+        background: linear-gradient(90deg, rgba(155, 212, 255, 0), rgba(155, 212, 255, 0.75));
+      }
+      .ins-kicker::after {
+        background: linear-gradient(90deg, rgba(155, 212, 255, 0.75), rgba(155, 212, 255, 0));
+      }
+      .ins--amber .ins-kicker {
+        color: var(--amber-soft);
+        text-shadow: 0 0 18px rgba(255, 193, 94, 0.5);
+      }
+      .ins--amber .ins-kicker::before {
+        background: linear-gradient(90deg, rgba(255, 224, 168, 0), rgba(255, 224, 168, 0.7));
+      }
+      .ins--amber .ins-kicker::after {
+        background: linear-gradient(90deg, rgba(255, 224, 168, 0.7), rgba(255, 224, 168, 0));
+      }
+
+      .ins-big {
+        margin: 30px 0 0;
+        max-width: 1040px;
+        font-size: 60px;
+        font-weight: 900;
+        letter-spacing: -0.035em;
+        line-height: 1.18;
+        color: #fff;
+        text-shadow: 0 8px 44px rgba(0, 0, 0, 0.65);
+      }
+      .ins-big b {
+        color: var(--cyan);
+      }
+      .ins--amber .ins-big b {
+        color: var(--amber);
+      }
+
+      .ins-sub {
+        margin-top: 24px;
+        font-size: 25px;
+        font-weight: 750;
+        letter-spacing: 0.01em;
+        color: rgba(214, 229, 241, 0.92);
+      }
+      .ins-sub b {
+        color: var(--cyan);
+      }
+      .ins--amber .ins-sub b {
+        color: var(--amber);
+      }
+
+      /* Big-number variant */
+      .ins-num {
+        margin-top: 20px;
+        font-size: 168px;
+        font-weight: 900;
+        letter-spacing: -0.05em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        background: linear-gradient(180deg, #ffffff 18%, #9bd4ff 90%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 10px 40px rgba(47, 156, 255, 0.3));
+      }
+      .ins-num small {
+        font-size: 76px;
+        font-weight: 900;
+      }
+
+      /* Quote variant */
+      .ins-qmark {
+        height: 52px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 150px;
+        line-height: 1;
+        color: rgba(255, 193, 94, 0.55);
+      }
+
+      /* End-card */
+      .ie-group {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 30px 110px 50px;
+      }
+      .ie-chip {
+        margin-top: 34px;
+        padding: 11px 26px;
+        border-radius: 999px;
+        border: 1px solid rgba(108, 232, 255, 0.5);
+        background: rgba(8, 20, 30, 0.85);
+        font-size: 23px;
+        font-weight: 850;
+        letter-spacing: 0.04em;
+        color: var(--cyan);
+        box-shadow: 0 0 30px rgba(47, 156, 255, 0.25);
+      }
+    </style>
+  </head>
+  <body>
+    <div data-hf-id="hf-rfp1" id="recap" data-composition-id="recap" data-start="0" data-duration="337.792" data-width="1280" data-height="720">
+      <video data-hf-id="hf-m5sj" id="source-video" data-start="0" data-duration="337.792" data-track-index="0" src="video.mp4" muted playsinline></video>
+      <audio data-hf-id="hf-riw2" id="source-audio" data-start="0" data-duration="337.792" data-track-index="1" src="video.mp4" data-volume="1"></audio>
+
+      <!-- SFX · card entrances (whoosh variants rotate, track 4) -->
+      <audio id="sfx02" data-hf-id="hf-sw01" data-start="1.55" data-track-index="4" data-duration="0.5" src="assets/sfx/whoosh1.wav" data-volume="0.4"></audio>
+      <audio id="sfx03" data-hf-id="hf-sw02" data-start="34.15" data-track-index="4" data-duration="0.55" src="assets/sfx/whoosh2.wav" data-volume="0.4"></audio>
+      <audio id="sfx04" data-hf-id="hf-sw03" data-start="54.05" data-track-index="4" data-duration="0.38" src="assets/sfx/whoosh3.wav" data-volume="0.4"></audio>
+      <audio id="sfx05" data-hf-id="hf-sw04" data-start="54.6" data-track-index="6" data-duration="0.5" src="assets/sfx/whoosh1.wav" data-volume="0.35"></audio>
+      <audio id="sfx06" data-hf-id="hf-sw05" data-start="78.35" data-track-index="4" data-duration="0.55" src="assets/sfx/whoosh2.wav" data-volume="0.4"></audio>
+      <audio id="sfx07" data-hf-id="hf-sw06" data-start="92.5" data-track-index="4" data-duration="0.38" src="assets/sfx/whoosh3.wav" data-volume="0.35"></audio>
+      <audio id="sfx08" data-hf-id="hf-sw07" data-start="154.35" data-track-index="4" data-duration="0.5" src="assets/sfx/whoosh1.wav" data-volume="0.4"></audio>
+      <audio id="sfx09" data-hf-id="hf-sw08" data-start="181.05" data-track-index="4" data-duration="0.38" src="assets/sfx/whoosh3.wav" data-volume="0.4"></audio>
+      <audio id="sfx10" data-hf-id="hf-sw09" data-start="202.05" data-track-index="4" data-duration="0.55" src="assets/sfx/whoosh2.wav" data-volume="0.4"></audio>
+      <audio id="sfx11" data-hf-id="hf-sw10" data-start="210.7" data-track-index="4" data-duration="0.38" src="assets/sfx/whoosh3.wav" data-volume="0.35"></audio>
+      <audio id="sfx12" data-hf-id="hf-sw11" data-start="244.65" data-track-index="4" data-duration="0.5" src="assets/sfx/whoosh1.wav" data-volume="0.4"></audio>
+      <audio id="sfx13" data-hf-id="hf-sw12" data-start="303.65" data-track-index="4" data-duration="0.55" src="assets/sfx/whoosh2.wav" data-volume="0.4"></audio>
+
+      <!-- SFX · content lines appearing (tick variants shuffled, track 5) -->
+      <audio id="sfx14" data-hf-id="hf-st01" data-start="4.4" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx15" data-hf-id="hf-st02" data-start="6.5" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx16" data-hf-id="hf-st03" data-start="36.6" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx17" data-hf-id="hf-st04" data-start="38.4" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+      <audio id="sfx18" data-hf-id="hf-st05" data-start="56.3" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx19" data-hf-id="hf-st06" data-start="63.6" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx20" data-hf-id="hf-st07" data-start="65.6" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx21" data-hf-id="hf-st08" data-start="68.5" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx22" data-hf-id="hf-st09" data-start="73.4" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+      <audio id="sfx23" data-hf-id="hf-st10" data-start="79.2" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx24" data-hf-id="hf-st11" data-start="86.1" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx25" data-hf-id="hf-st12" data-start="90.2" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx26" data-hf-id="hf-st13" data-start="155.1" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx27" data-hf-id="hf-st14" data-start="164.8" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+      <audio id="sfx28" data-hf-id="hf-st15" data-start="184.2" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx29" data-hf-id="hf-st16" data-start="186.8" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx30" data-hf-id="hf-st17" data-start="190.3" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx31" data-hf-id="hf-st18" data-start="203.2" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx32" data-hf-id="hf-st19" data-start="205.6" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+      <audio id="sfx33" data-hf-id="hf-st20" data-start="222.3" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx34" data-hf-id="hf-st21" data-start="229.6" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx35" data-hf-id="hf-st22" data-start="245.9" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx36" data-hf-id="hf-st23" data-start="247.3" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx37" data-hf-id="hf-st24" data-start="248.5" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+      <audio id="sfx38" data-hf-id="hf-st25" data-start="249.8" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx39" data-hf-id="hf-st26" data-start="306.1" data-track-index="5" data-duration="0.12" src="assets/sfx/tick1.wav" data-volume="0.45"></audio>
+      <audio id="sfx40" data-hf-id="hf-st27" data-start="307.1" data-track-index="5" data-duration="0.09" src="assets/sfx/tick3.wav" data-volume="0.45"></audio>
+      <audio id="sfx41" data-hf-id="hf-st28" data-start="308.5" data-track-index="5" data-duration="0.14" src="assets/sfx/tick2.wav" data-volume="0.45"></audio>
+      <audio id="sfx42" data-hf-id="hf-st29" data-start="313.9" data-track-index="5" data-duration="0.16" src="assets/sfx/tick4.wav" data-volume="0.45"></audio>
+
+      <!-- 1 · HERO (1.5–10.0) hook + thesis -->
+      <section data-hf-id="hf-na9i" id="s-hero" class="clip scene" data-start="1.5" data-duration="8.5" data-track-index="2">
+        <div data-hf-id="hf-97sb" class="scene-inner">
+          <div data-hf-id="hf-lcw0" class="ghost" data-layout-ignore="">5</div>
+          <div data-hf-id="hf-nlj6" class="lcol">
+            <div data-hf-id="hf-7j0z" class="kicker"><span data-hf-id="hf-n2k4" class="tick">▦</span><span data-hf-id="hf-d7j9">ANTHROPIC · 2026.06.09</span></div>
+            <h1 data-hf-id="hf-erem" class="lead" data-cue="4.4">同一个底座<span data-hf-id="hf-zgor" class="line2">两个世界</span></h1>
+            <div data-hf-id="hf-x3s9" class="lead-sub" data-cue="6.5"><span data-hf-id="hf-qwz1" class="nw">Claude <b data-hf-id="hf-qbve">Fable 5</b> × <b data-hf-id="hf-g34i">Mythos 5</b></span><span data-hf-id="hf-qwz2" class="ls2">最强模型来了，但你未必拿得到完整版</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2 · TAKEOVER: one base, two worlds (10.3–29.8) -->
+      <section data-hf-id="hf-9z5b" id="t-split" class="clip scene takeover" data-start="10.3" data-duration="19.5" data-track-index="2">
+        <div data-hf-id="hf-z70e" class="tk-glow sp-glow"></div>
+        <div data-hf-id="hf-15w0" class="tk-grid"></div>
+        <div data-hf-id="hf-i99b" class="tk-frame"></div>
+        <div data-hf-id="hf-skgb" class="scene-inner">
+          <div data-hf-id="hf-blse" class="kicker tk-pos" id="sp-kicker"><span data-hf-id="hf-xdb3" class="tick">⊟</span><span data-hf-id="hf-bk2w">THE SPLIT · 一个底座 · 两个世界</span></div>
+          <div data-hf-id="hf-y607" id="sp-ringw" data-layout-ignore=""><div data-hf-id="hf-4su7" id="sp-ring"></div></div>
+          <div data-hf-id="hf-3shc" id="sp-core">
+            <div data-hf-id="hf-ab54" class="sp-core-tag">ONE BASE MODEL</div>
+            <div data-hf-id="hf-cbao" class="sp-core-name">Mythos-class 底座</div>
+          </div>
+          <div data-hf-id="hf-p1yn" id="sp-seam"></div>
+          <div data-hf-id="hf-56v8" class="sp-card sp-card--l" id="sp-cardl">
+            <div data-hf-id="hf-xy8g" class="sc-tag">PUBLIC · 面向大众</div>
+            <div data-hf-id="hf-43jz" class="sc-name">Fable 5</div>
+            <div data-hf-id="hf-mu7v" class="sc-sub sc-sub--blue">普通用户 · API · 企业客户</div>
+            <div data-hf-id="hf-p0ed" class="sp-dotgrid sp-dots--l"></div>
+            <div data-hf-id="hf-0jec" class="sc-cap" id="sp-capl">所有人都能用</div>
+            <div data-hf-id="hf-rt0d" class="sp-guard sp-guard--on" id="sp-guardl">护栏 ON · 三类安全分类器</div>
+          </div>
+          <div data-hf-id="hf-884s" class="sp-card sp-card--r" id="sp-cardr">
+            <div data-hf-id="hf-ad1r" class="sc-tag sc-tag--amber">RESTRICTED · 面向少数</div>
+            <div data-hf-id="hf-5hhp" class="sc-name">Mythos 5</div>
+            <div data-hf-id="hf-5203" class="sc-sub sc-sub--amber">通过审核的可信机构</div>
+            <div data-hf-id="hf-z7tn" class="sp-dotgrid sp-dots--r"></div>
+            <div data-hf-id="hf-b6kq" class="sc-cap" id="sp-capr">只点亮少数过审者</div>
+            <div data-hf-id="hf-s4ku" class="sp-guard sp-guard--off" id="sp-guardr">护栏 − 部分解除</div>
+          </div>
+          <div data-hf-id="hf-faq9" class="tk-tagline" id="sp-tagline">听起来是产品分层 —— 其实<b data-hf-id="hf-47ru">问题很大</b></div>
+        </div>
+      </section>
+
+      <!-- 3 · The question (34.1–45.0) -->
+      <section data-hf-id="hf-1r4a" id="s-question" class="clip scene" data-start="34.1" data-duration="10.9" data-track-index="2">
+        <div data-hf-id="hf-s65a" class="scene-inner">
+          <div data-hf-id="hf-cw12" class="lcol">
+            <div data-hf-id="hf-lbcm" class="kicker amber"><span data-hf-id="hf-5ben" class="tick">?</span><span data-hf-id="hf-8zyb">真正刺人的问题</span></div>
+            <h1 data-hf-id="hf-bnsw" class="lead" data-cue="36.6">完整版<span data-hf-id="hf-0go9" class="line2">该给谁？</span></h1>
+            <div data-hf-id="hf-61lt" class="lead-sub" data-cue="38.4">你用的是同一个模型 —— 还是一个被 <b data-hf-id="hf-8cqd">降速 · 绕路 · 重新定价</b> 的版本？</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 · Fable 5 spec & pricing + source card (54–78.3) -->
+      <section data-hf-id="hf-pz7i" id="s-spec" class="clip scene" data-start="54" data-duration="24.3" data-track-index="2">
+        <div data-hf-id="hf-rru9" class="scene-inner">
+          <div data-hf-id="hf-dac3" class="lcol">
+            <div data-hf-id="hf-h303" class="kicker"><span data-hf-id="hf-otnr" class="tick">◇</span><span data-hf-id="hf-c8oy">CLAUDE FABLE 5 · 规格 &amp; 定价</span></div>
+            <div data-hf-id="hf-hnc7" class="rows">
+              <div data-hf-id="hf-thy4" class="row" data-cue="56.3"><div data-hf-id="hf-t7wa" class="k">定位</div><div data-hf-id="hf-ev3m" class="v">首个广泛开放的 <span data-hf-id="hf-uhej" class="hl-blue nw">Mythos-class</span></div></div>
+              <div data-hf-id="hf-lt04" class="row" data-cue="63.6"><div data-hf-id="hf-k1xp" class="k">上下文</div><div data-hf-id="hf-sgdh" class="v">1,000,000 <small data-hf-id="hf-6rsm">tokens</small></div></div>
+              <div data-hf-id="hf-km31" class="row" data-cue="65.6"><div data-hf-id="hf-1p6z" class="k">最大输出</div><div data-hf-id="hf-kbln" class="v">128,000 <small data-hf-id="hf-kryy">tokens</small></div></div>
+              <div data-hf-id="hf-l0e2" class="row" data-cue="68.5"><div data-hf-id="hf-0elk" class="k">价格</div><div data-hf-id="hf-tehk" class="v"><b data-hf-id="hf-smki">$10</b> /M 输入 · <b data-hf-id="hf-tjt2">$50</b> /M 输出</div></div>
+              <div data-hf-id="hf-mzx7" class="row" data-cue="73.4"><div data-hf-id="hf-x1jq" class="k">对比</div><div data-hf-id="hf-mvt7" class="v">≈ <span class="nw" data-hf-id="hf-f3lz">Opus 4.8</span> 的 <b data-hf-id="hf-f3ly">2×</b></div></div>
+            </div>
+          </div>
+          <div data-hf-id="hf-2ava" class="paper" data-cue="54.6">
+            <div data-hf-id="hf-25im" class="paper-bar"><i data-hf-id="hf-wt6k"></i><i data-hf-id="hf-zeb8"></i><i data-hf-id="hf-y7e5"></i><span data-hf-id="hf-slz2">anthropic.com/news</span></div>
+            <div data-hf-id="hf-v2u6" class="paper-head">Claude Fable 5 and Claude Mythos 5</div>
+            <div data-hf-id="hf-5ckb" class="paper-logo">✳ Anthropic · 2026-06-09</div>
+            <div data-hf-id="hf-kt2u" class="paper-image"></div>
+            <div data-hf-id="hf-3wk4" class="paper-lines"><span data-hf-id="hf-kgmw" style="width: 96%"></span><span data-hf-id="hf-lbcf" style="width: 80%"></span><span data-hf-id="hf-bv6f" style="width: 88%"></span></div>
+            <div data-hf-id="hf-ekno" class="source-tag">SOURCE · ANTHROPIC</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5 · Proof: Stripe + SWE-Bench (78.3–97.0) -->
+      <section data-hf-id="hf-kkmp" id="s-proof" class="clip scene" data-start="78.3" data-duration="18.7" data-track-index="2">
+        <div data-hf-id="hf-rdj8" class="scene-inner">
+          <div data-hf-id="hf-don4" class="lcol">
+            <div data-hf-id="hf-8jdm" class="kicker amber"><span data-hf-id="hf-v0oo" class="tick">▲</span><span data-hf-id="hf-i3kh">早测信号 · EARLY SIGNAL</span></div>
+            <div data-hf-id="hf-rhep" class="stats">
+              <div data-hf-id="hf-xa0m" class="stat" data-cue="79.2">
+                <div data-hf-id="hf-cihj" class="stat-lbl">Stripe · 5000 万行 Ruby 代码迁移</div>
+                <div data-hf-id="hf-6gxk" class="stat-val"><b data-hf-id="hf-1v9j">1 天</b><span data-hf-id="hf-vyuk" class="arrow">←</span>原本团队 <span data-hf-id="hf-l5b5" style="color:#fff">2+ 个月</span></div>
+              </div>
+              <div data-hf-id="hf-tx7e" class="stat" data-cue="86.1">
+                <div data-hf-id="hf-963s" class="stat-lbl">SWE-Bench Pro</div>
+                <div data-hf-id="hf-czb0" class="stat-val"><b data-hf-id="hf-zfl5">80.3%</b><span data-hf-id="hf-qs54" class="badge">高分</span></div>
+              </div>
+            </div>
+            <div data-hf-id="hf-oqfl" class="tagline" data-cue="90.2">不是“帮我写个函数”，而是能在大仓库里反复读改、自查的<b data-hf-id="hf-nmgp">智能体</b></div>
+          </div>
+          <div data-hf-id="hf-1nsn" class="datacard" data-cue="92.5">
+            <div data-hf-id="hf-rmt9" class="dc-head">长任务自主性</div>
+            <div data-hf-id="hf-a9fp" class="dc-sub">SLAY THE SPIRE · 文件记忆增益</div>
+            <div data-hf-id="hf-rpum" class="dc-bars">
+              <div data-hf-id="hf-yeow">
+                <div data-hf-id="hf-chb5" class="dc-bar-top"><span data-hf-id="hf-08j5" class="l">Fable 5 · 带记忆</span><span data-hf-id="hf-6j19" class="n blue">3×</span></div>
+                <div data-hf-id="hf-irmt" class="dc-track"><div data-hf-id="hf-9hkm" class="bar-fill blue" style="width:100%" data-cue="93.3"></div></div>
+              </div>
+              <div data-hf-id="hf-y7yw">
+                <div data-hf-id="hf-n6ph" class="dc-bar-top"><span data-hf-id="hf-kska" class="l">Opus 4.8</span><span data-hf-id="hf-ye1r" class="n dim">1×</span></div>
+                <div data-hf-id="hf-0e61" class="dc-track"><div data-hf-id="hf-myt1" class="bar-fill dim" style="width:33%" data-cue="93.8"></div></div>
+              </div>
+            </div>
+            <div data-hf-id="hf-742s" class="dc-note"><div data-hf-id="hf-dvv2">到达终章次数同样 ≈ <b data-hf-id="hf-9qi7">3×</b></div></div>
+            <div data-hf-id="hf-mpep" class="dc-src">SOURCE · ANTHROPIC.COM</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6 · TAKEOVER: the overnight colleague (101–130) -->
+      <section data-hf-id="hf-rcks" id="t-agent" class="clip scene takeover" data-start="101" data-duration="29" data-track-index="2">
+        <div data-hf-id="hf-g3p9" class="tk-glow ag-glow"></div>
+        <div data-hf-id="hf-20h4" class="tk-grid"></div>
+        <div data-hf-id="hf-5xwf" class="tk-frame"></div>
+        <div data-hf-id="hf-qz87" class="scene-inner">
+          <div data-hf-id="hf-ax65" class="kicker tk-pos" id="ag-kicker"><span data-hf-id="hf-omau" class="tick">⌘</span><span data-hf-id="hf-p8r3">AGENT MODE · 一个能熬夜干活的同事</span></div>
+          <div data-hf-id="hf-8wp3" class="ag-chip" id="ag-task">TASK · 5000 万行 Ruby 仓库迁移</div>
+
+          <div data-hf-id="hf-kbc7" class="ag-card ag-card--day" id="ag-day">
+            <div data-hf-id="hf-1art" class="ag-sky sky-sun" id="ag-sun"></div>
+            <div data-hf-id="hf-c1c8" class="ag-time">DAY · 18:00</div>
+            <div data-hf-id="hf-df7f" class="ag-title">白天 · 交代</div>
+            <div data-hf-id="hf-8q1i" class="ag-bubble" id="ag-bubble"><span data-hf-id="hf-48ru" class="who">你 → FABLE 5</span>“把这批文件迁到新框架，跑通全部测试。”</div>
+          </div>
+
+          <div data-hf-id="hf-h6zj" class="ag-card ag-card--night" id="ag-night">
+            <div data-hf-id="hf-gse4" class="ag-stars"></div>
+            <div data-hf-id="hf-ybgx" class="ag-sky sky-moon" id="ag-moon"></div>
+            <div data-hf-id="hf-3n1b" class="ag-time">NIGHT · 02:37</div>
+            <div data-hf-id="hf-eta0" class="ag-title">夜里 · 自己跑</div>
+            <div data-hf-id="hf-sz2k" class="ag-term" id="ag-term">
+              <div data-hf-id="hf-w717" class="ag-term-bar"><i data-hf-id="hf-ylp6"></i><i data-hf-id="hf-0l8b"></i><i data-hf-id="hf-0zjc"></i></div>
+              <div data-hf-id="hf-xsww" class="ag-term-body">
+                <span data-hf-id="hf-4k69" class="ln dim">▸ scan repo … 49,812 files</span>
+                <span data-hf-id="hf-fpjy" class="ln">✓ migrate payments/ledger.rb</span>
+                <span data-hf-id="hf-k3e4" class="ln">✓ migrate billing/invoice.rb</span>
+                <span data-hf-id="hf-rl49" class="ln dim">▸ run specs … 3,204 passed</span>
+                <span data-hf-id="hf-9z7w" class="ln">✓ fix flaky specs ×7</span>
+                <span data-hf-id="hf-q3qn" class="ln dim">▸ self-review diff … OK</span>
+              </div>
+              <div data-hf-id="hf-4vtx" class="ag-prog"><i data-hf-id="hf-8rb9" id="ag-progfill"></i></div>
+            </div>
+          </div>
+
+          <div data-hf-id="hf-r23d" class="ag-card ag-card--dawn" id="ag-dawn">
+            <div data-hf-id="hf-bmv7" class="ag-sky sky-dawn" id="ag-sundawn"></div>
+            <div data-hf-id="hf-egls" class="ag-time">MORNING · 09:00</div>
+            <div data-hf-id="hf-kz5t" class="ag-title">早上 · 接手</div>
+            <div data-hf-id="hf-eiuy" class="ag-diff" id="ag-diffwrap"><span data-hf-id="hf-7qdz" class="add">+2,431</span>&#160;&#160;<span data-hf-id="hf-ub6c" class="del">−1,876</span></div>
+            <div data-hf-id="hf-r36d" class="ag-tests" id="ag-tests">TESTS ✓ 全部通过</div>
+            <div data-hf-id="hf-puzp" class="ag-hand" id="ag-hand">你只做两件事：看 diff → 接手关键决策</div>
+          </div>
+
+          <div data-hf-id="hf-f4f6" class="ag-arrow" id="ag-arrow"></div>
+          <div data-hf-id="hf-i5jf" class="ag-arrowlbl" id="ag-arrowlbl">无人值守 · 一整晚</div>
+          <div data-hf-id="hf-1uiu" class="tk-tagline" id="ag-tagline">这种工作流一旦稳定 —— <b data-hf-id="hf-nsnl">软件团队的编制和节奏都会变</b></div>
+        </div>
+      </section>
+
+      <!-- 7 · TAKEOVER: classifier gates & fallback pipeline (132.5–154.0) -->
+      <section data-hf-id="hf-8sdt" id="t-safety" class="clip scene takeover" data-start="132.5" data-duration="21.5" data-track-index="2">
+        <div data-hf-id="hf-dvt0" class="tk-glow sf-glow"></div>
+        <div data-hf-id="hf-0tk1" class="tk-grid"></div>
+        <div data-hf-id="hf-5jle" class="tk-frame"></div>
+        <div data-hf-id="hf-qkx6" class="scene-inner">
+          <div data-hf-id="hf-z6e1" class="kicker amber tk-pos" id="sf-kicker"><span data-hf-id="hf-q2ry" class="tick">⚠</span><span data-hf-id="hf-bbr3">SAFETY GATES · 三道安全闸门</span></div>
+
+          <div data-hf-id="hf-nxw7" class="sf-lane" id="sf-lanemain" style="left: 155px; top: 299px; width: 980px"></div>
+          <div data-hf-id="hf-5kxt" class="sf-lane sf-lane--v" id="sf-lanedrop" style="left: 504px; top: 300px; height: 210px"></div>
+          <div data-hf-id="hf-kamx" class="sf-lane" id="sf-lanefb" style="left: 505px; top: 509px; width: 630px"></div>
+
+          <div data-hf-id="hf-pb43" id="sf-dotlayer"></div>
+
+          <div data-hf-id="hf-ieu7" class="sf-port sf-port--in" id="sf-portin">
+            <div data-hf-id="hf-u5sa" class="node">→</div>
+            <div data-hf-id="hf-poy7" class="plbl">你的请求<small data-hf-id="hf-ub6y">REQUESTS</small></div>
+          </div>
+
+          <div data-hf-id="hf-o3ra" class="sf-wall" id="sf-wall">
+            <div data-hf-id="hf-abgb" class="sf-gate sf-gate--1"><div data-hf-id="hf-arf2" class="gnum">01</div><div data-hf-id="hf-9gry" class="gname">网络安全</div><div data-hf-id="hf-jtei" class="gsub">CYBERSECURITY</div></div>
+            <div data-hf-id="hf-zfyo" class="sf-gate sf-gate--2"><div data-hf-id="hf-b5q3" class="gnum">02</div><div data-hf-id="hf-0ejd" class="gname">生物 · 化学</div><div data-hf-id="hf-7qty" class="gsub">BIO &amp; CHEM</div></div>
+            <div data-hf-id="hf-07mh" class="sf-gate sf-gate--3"><div data-hf-id="hf-bk14" class="gnum">03</div><div data-hf-id="hf-kd3z" class="gname">模型蒸馏</div><div data-hf-id="hf-hcuj" class="gsub">DISTILLATION</div></div>
+            <div data-hf-id="hf-n3x3" id="sf-flash"></div>
+          </div>
+
+          <div data-hf-id="hf-l6ep" class="sf-port sf-port--ok" id="sf-portok">
+            <div data-hf-id="hf-zyiz" class="node node--blue">✓</div>
+            <div data-hf-id="hf-jumd" class="plbl">Fable 5 作答<small data-hf-id="hf-400s">FULL POWER</small></div>
+          </div>
+          <div data-hf-id="hf-luxh" class="sf-port sf-port--fb" id="sf-portfb">
+            <div data-hf-id="hf-qjpq" class="node node--amber">↩</div>
+            <div data-hf-id="hf-139h" class="plbl">回退 Opus 4.8<small data-hf-id="hf-mdia">FALLBACK</small></div>
+          </div>
+
+          <div data-hf-id="hf-xf04" class="sf-count" id="sf-countok"><b data-hf-id="hf-y3or">95%+</b><span data-hf-id="hf-8zmg">会话不触发回退 · 直接作答</span></div>
+          <div data-hf-id="hf-gz6u" class="sf-count sf-count--amber" id="sf-countfb"><b data-hf-id="hf-vhel">&lt;5%</b><span data-hf-id="hf-c6yp">被拦下 → 换人作答</span></div>
+
+          <div data-hf-id="hf-ytqn" class="sf-note" id="sf-note">分类器偏保守 —— <b data-hf-id="hf-az2l">正常问题也可能被误伤</b></div>
+        </div>
+      </section>
+
+      <!-- 8 · Evaluation ambiguity (154.3–173.5) -->
+      <section data-hf-id="hf-ftb7" id="s-eval" class="clip scene" data-start="154.3" data-duration="19.2" data-track-index="2">
+        <div data-hf-id="hf-q6m5" class="scene-inner">
+          <div data-hf-id="hf-bp3z" class="lcol">
+            <div data-hf-id="hf-gae1" class="kicker"><span data-hf-id="hf-ge9e" class="tick">“</span><span data-hf-id="hf-oh6n">一个很现实的问题</span></div>
+            <h1 data-hf-id="hf-9k28" class="lead mid" data-cue="155.1">你以为在用 <span class="nw" data-hf-id="hf-9k29">Fable 5</span><span data-hf-id="hf-qhwj" class="line2">其实已被换成 <span class="nw" data-hf-id="hf-9k30">Opus 4.8</span></span></h1>
+            <div data-hf-id="hf-rhnz" class="lead-sub" data-cue="164.8">你评估的，是 <b data-hf-id="hf-kgw9">Fable</b>？还是 <b data-hf-id="hf-pab4">Fable ＋ 回退系统</b>？</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9 · Distillation double-read / moat (181–195) -->
+      <section data-hf-id="hf-imm0" id="s-moat" class="clip scene" data-start="181" data-duration="14" data-track-index="2">
+        <div data-hf-id="hf-w57k" class="scene-inner">
+          <div data-hf-id="hf-c3f0" class="lcol">
+            <div data-hf-id="hf-9bzo" class="kicker amber"><span data-hf-id="hf-t712" class="tick">◈</span><span data-hf-id="hf-mywr">模型蒸馏 · 最微妙的一条</span></div>
+            <div data-hf-id="hf-z7vw" class="steps">
+              <div data-hf-id="hf-ll2j" class="step" data-cue="184.2"><div data-hf-id="hf-sv6r" class="num">A</div><div data-hf-id="hf-z3y6" class="lbl">防止能力扩散<small data-hf-id="hf-9rqp">这是安全</small></div></div>
+              <div data-hf-id="hf-lzdk" class="step" data-cue="186.8"><div data-hf-id="hf-3d85" class="num amber">B</div><div data-hf-id="hf-ee4a" class="lbl">防止对手拿 <span class="nw" data-hf-id="hf-ee4b">Fable</span> 训模型<small data-hf-id="hf-05l3">这是护城河</small></div></div>
+            </div>
+            <div data-hf-id="hf-g4e9" class="tagline" data-cue="190.3">安全 与 <b data-hf-id="hf-os88">商业护城河</b>，在这里被绑在了一起</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10 · Who is trusted / access (202–233) -->
+      <section data-hf-id="hf-cqio" id="s-who" class="clip scene" data-start="202" data-duration="31" data-track-index="2">
+        <div data-hf-id="hf-vqwj" class="scene-inner">
+          <div data-hf-id="hf-9b9t" class="lcol">
+            <div data-hf-id="hf-fw30" class="kicker"><span data-hf-id="hf-2alb" class="tick">⊟</span><span data-hf-id="hf-mxbp">谁有资格拿到完整能力？</span></div>
+            <div data-hf-id="hf-y39j" class="rows">
+              <div data-hf-id="hf-ne88" class="row" data-cue="203.2"><div data-hf-id="hf-xy90" class="k">Fable 5</div><div data-hf-id="hf-mgih" class="v">大众 · <span data-hf-id="hf-7ovv" class="hl-blue">戴护栏</span></div></div>
+              <div data-hf-id="hf-m7b5" class="row" data-cue="205.6"><div data-hf-id="hf-dd7k" class="k">Mythos 5</div><div data-hf-id="hf-g57g" class="v">少数机构 · <b data-hf-id="hf-1y7k">松绑</b></div></div>
+            </div>
+            <div data-hf-id="hf-wjbf" class="lead-sub" style="margin-top:22px" data-cue="222.3">防御方需要攻击者级工具 —— 消防员不能只看“儿童版火灾”</div>
+            <div data-hf-id="hf-0mhq" class="tagline" data-cue="229.6">可是，谁来认定你<b data-hf-id="hf-tqoe">“可信”</b>？标准是什么？</div>
+          </div>
+          <div data-hf-id="hf-uwte" class="datacard" data-cue="210.7">
+            <div data-hf-id="hf-tlni" class="dc-head">Mythos 5 · 科研实测</div>
+            <div data-hf-id="hf-1uep" class="dc-sub">为什么“可信方”要完整能力</div>
+            <div data-hf-id="hf-u4mn" class="dc-bars">
+              <div data-hf-id="hf-w8fr">
+                <div data-hf-id="hf-p68m" class="dc-bar-top"><span data-hf-id="hf-zdni" class="l">新假设盲评偏好</span><span data-hf-id="hf-9ktg" class="n blue">≈80%</span></div>
+                <div data-hf-id="hf-z78y" class="dc-track"><div data-hf-id="hf-zpr6" class="bar-fill blue" style="width:80%" data-cue="211.5"></div></div>
+              </div>
+              <div data-hf-id="hf-wmqs">
+                <div data-hf-id="hf-orxl" class="dc-bar-top"><span data-hf-id="hf-kw6t" class="l">Opus 级</span><span data-hf-id="hf-ek12" class="n dim">≈20%</span></div>
+                <div data-hf-id="hf-ysxx" class="dc-track"><div data-hf-id="hf-ga0b" class="bar-fill dim" style="width:20%" data-cue="212"></div></div>
+              </div>
+            </div>
+            <div data-hf-id="hf-tuc5" class="dc-note">
+              <div data-hf-id="hf-r247">蛋白 / 药物设计提速 ≈ <b data-hf-id="hf-o3bd">10×</b></div>
+              <div data-hf-id="hf-y6r6">基因组：小 <b data-hf-id="hf-ywa9">100×</b> 仍超越《Science》模型</div>
+            </div>
+            <div data-hf-id="hf-wtq4" class="dc-src">SOURCE · ANTHROPIC.COM</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 11 · Tiering / license (244.6–254) -->
+      <section data-hf-id="hf-wodp" id="s-tier" class="clip scene" data-start="244.6" data-duration="9.4" data-track-index="2">
+        <div data-hf-id="hf-j0wx" class="scene-inner">
+          <div data-hf-id="hf-9pku" class="lcol">
+            <div data-hf-id="hf-9qap" class="kicker amber"><span data-hf-id="hf-o9h7" class="tick">▣</span><span data-hf-id="hf-ibn2">前沿模型 · 不再一键全量上线</span></div>
+            <div data-hf-id="hf-ytkv" class="steps">
+              <div data-hf-id="hf-mdol" class="step" data-cue="245.9"><div data-hf-id="hf-r6oe" class="num amber">01</div><div data-hf-id="hf-duq6" class="lbl">能力分层<small data-hf-id="hf-fqlu">Capability</small></div></div>
+              <div data-hf-id="hf-mrzm" class="step" data-cue="247.3"><div data-hf-id="hf-iss7" class="num amber">02</div><div data-hf-id="hf-pa93" class="lbl">风险分层<small data-hf-id="hf-q1g7">Risk</small></div></div>
+              <div data-hf-id="hf-mphq" class="step" data-cue="248.5"><div data-hf-id="hf-2tek" class="num amber">03</div><div data-hf-id="hf-ha79" class="lbl">客户分层<small data-hf-id="hf-y4xq">Access</small></div></div>
+            </div>
+            <div data-hf-id="hf-49kf" class="tagline" data-cue="249.8">用得起 ≠ 拿得到 ；拿得到 ≠ <b data-hf-id="hf-dbsh">完整能力</b></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 12 · TAKEOVER: heavy machinery economics (264–290.6) -->
+      <section data-hf-id="hf-ecqn" id="t-machine" class="clip scene takeover" data-start="264" data-duration="26.6" data-track-index="2">
+        <div data-hf-id="hf-1c51" class="tk-glow mc-glow"></div>
+        <div data-hf-id="hf-17v2" class="tk-grid"></div>
+        <div data-hf-id="hf-55ad" class="tk-frame"></div>
+        <div data-hf-id="hf-jf7y" class="scene-inner">
+          <div data-hf-id="hf-8ksg" class="kicker amber tk-pos" id="mc-kicker"><span data-hf-id="hf-u7pr" class="tick">⛏</span><span data-hf-id="hf-b0qp">HEAVY MACHINERY · AI 里的重型机械</span></div>
+
+          <div data-hf-id="hf-huai" class="mc-card mc-card--s" id="mc-cardl">
+            <div data-hf-id="hf-aut5" class="mc-head">锤钉子的活</div>
+            <div data-hf-id="hf-qims" class="mc-sub">SMALL TASKS · 用它不划算</div>
+            <div data-hf-id="hf-qwq1" class="mc-list"><span data-hf-id="hf-tzu1">改个小 bug</span><span data-hf-id="hf-d0oq">写文档</span><span data-hf-id="hf-z1vg">会议纪要</span></div>
+            <div data-hf-id="hf-1899" class="mc-stage" data-layout-allow-overflow="">
+              <svg data-hf-id="hf-kujp" class="mc-hammer" viewBox="0 0 130 120" width="170" height="155" data-layout-ignore="">
+                <g data-hf-id="hf-7qx1" id="mc-hammerg">
+                  <rect data-hf-id="hf-scg8" x="14" y="14" width="48" height="24" rx="5" fill="#9bd4ff" />
+                  <rect data-hf-id="hf-inmg" x="34" y="38" width="11" height="62" rx="4" fill="#c4d4e0" />
+                </g>
+                <rect data-hf-id="hf-7ar7" x="84" y="84" width="7" height="22" rx="2" fill="#ffc15e" />
+                <rect data-hf-id="hf-4v0c" x="76" y="80" width="23" height="6" rx="2" fill="#ffd98a" />
+                <rect data-hf-id="hf-2ej5" x="8" y="106" width="112" height="4" rx="2" fill="rgba(196,212,224,0.45)" />
+              </svg>
+              <div data-hf-id="hf-jw1i" class="mc-stamp mc-stamp--no" id="mc-stampno" data-layout-allow-overflow="">不划算</div>
+            </div>
+            <div data-hf-id="hf-5t46" class="mc-price">$10/M 输入 · $50/M 输出 · 单价 ×2</div>
+          </div>
+
+          <div data-hf-id="hf-hyfl" class="mc-vs" id="mc-vs">VS</div>
+
+          <div data-hf-id="hf-le7p" class="mc-card mc-card--b" id="mc-cardr">
+            <div data-hf-id="hf-rbwz" class="mc-head">拆一栋楼的活</div>
+            <div data-hf-id="hf-vk0h" class="mc-sub">HEAVY JOBS · 它的主场</div>
+            <div data-hf-id="hf-o7x9" class="mc-list"><span data-hf-id="hf-5l5k">大仓库迁移</span><span data-hf-id="hf-dcgk">长研究</span><span data-hf-id="hf-fzfv">跨文件排查</span></div>
+            <div data-hf-id="hf-p2rl" class="mc-stage" data-layout-allow-overflow="">
+              <div data-hf-id="hf-nyax" class="mc-tower" data-layout-allow-overflow=""></div>
+              <svg data-hf-id="hf-umnl" class="mc-exc" viewBox="0 0 260 160" width="300" height="185" data-layout-ignore="">
+                <g data-hf-id="hf-06nh" id="mc-boom">
+                  <polygon data-hf-id="hf-r7w1" points="150,108 92,52 104,44 158,98" fill="#ffb24e" />
+                  <polygon data-hf-id="hf-69ak" points="92,52 56,70 50,60 86,44" fill="#ffc15e" />
+                  <path data-hf-id="hf-onzy" d="M56,70 l-18,8 8,18 16,-6 z" fill="#e8a84e" />
+                </g>
+                <rect data-hf-id="hf-h6ey" x="138" y="88" width="56" height="34" rx="6" fill="#ffc15e" />
+                <rect data-hf-id="hf-urge" x="150" y="70" width="30" height="22" rx="4" fill="#ffd98a" />
+                <rect data-hf-id="hf-l3j2" x="130" y="122" width="76" height="18" rx="9" fill="#8a93a0" />
+                <circle data-hf-id="hf-v3qm" cx="146" cy="131" r="6" fill="#3a4450" />
+                <circle data-hf-id="hf-qv4a" cx="168" cy="131" r="6" fill="#3a4450" />
+                <circle data-hf-id="hf-nhnj" cx="190" cy="131" r="6" fill="#3a4450" />
+              </svg>
+              <div data-hf-id="hf-579s" class="mc-done" id="mc-done">✓ 1 天完成 · 省下 2 个月人力</div>
+              <div data-hf-id="hf-3jek" class="mc-stamp mc-stamp--yes" id="mc-stampyes" data-layout-allow-overflow="">便宜得离谱</div>
+            </div>
+            <div data-hf-id="hf-rgw0" class="mc-price">5000 万行迁移 · 失败代价高 · 人力最贵</div>
+          </div>
+
+          <div data-hf-id="hf-uv6c" class="tk-tagline" id="mc-tagline">跑分只是入场分 —— <b data-hf-id="hf-59uy">账单，才是重点</b></div>
+        </div>
+      </section>
+
+      <!-- 13 · Closing checklist + question (303.6–325.4) -->
+      <section data-hf-id="hf-ijye" id="s-close" class="clip scene" data-start="303.6" data-duration="21.8" data-track-index="2">
+        <div data-hf-id="hf-jtiz" class="scene-inner">
+          <div data-hf-id="hf-lyd1" class="lcol">
+            <div data-hf-id="hf-f3gy" class="kicker"><span data-hf-id="hf-uokr" class="tick">✓</span><span data-hf-id="hf-yg2m">放到最难的任务上 · 记三件事</span></div>
+            <div data-hf-id="hf-00hy" class="steps">
+              <div data-hf-id="hf-mb6p" class="step" data-cue="306.1"><div data-hf-id="hf-okxf" class="num">1</div><div data-hf-id="hf-y4uf" class="lbl">省了多少人力</div></div>
+              <div data-hf-id="hf-ni3s" class="step" data-cue="307.1"><div data-hf-id="hf-lju2" class="num">2</div><div data-hf-id="hf-3yiy" class="lbl">触发了几次回退</div></div>
+              <div data-hf-id="hf-n3sr" class="step" data-cue="308.5"><div data-hf-id="hf-kgi5" class="num">3</div><div data-hf-id="hf-jrto" class="lbl">账单能不能接受</div></div>
+            </div>
+            <div data-hf-id="hf-b2b3" class="tagline" data-cue="313.9">负责任的安全设计？还是 <b data-hf-id="hf-tn6k">最强能力牌照化</b> 的开始？</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           SEAM COVERS — short full-screen cards hiding slice stitches.
+           Track 3 sits above the track-2 overlays/takeovers.
+           ============================================================ -->
+
+      <!-- seam 32.0 · "第一个像同事的 AI" -->
+      <section data-hf-id="hf-ic01" id="i-coworker" class="clip scene takeover ins" data-start="23.21" data-duration="16.14" data-track-index="3">
+        <div data-hf-id="hf-ic02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ic03" class="tk-grid"></div>
+        <div data-hf-id="hf-ic04" class="tk-frame"></div>
+        <div data-hf-id="hf-ic05" class="scene-inner">
+          <div data-hf-id="hf-ic06" class="ins-kicker">First Impression · 开发者视角</div>
+          <div data-hf-id="hf-ic07" class="ins-big">第一个真正<b data-hf-id="hf-ic08">「像同事」</b>的 AI</div>
+          <div data-hf-id="hf-ic09" class="ins-sub">不是问答机器人 —— 是能接活的搭档</div>
+        </div>
+      </section>
+
+      <!-- seam 45.5–50.5 (静帧停顿) · chapter card -->
+      <section data-hf-id="hf-if01" id="i-facts" class="clip scene takeover ins" data-start="44.7" data-duration="7.0" data-track-index="3">
+        <div data-hf-id="hf-if02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-if03" class="tk-grid"></div>
+        <div data-hf-id="hf-if04" class="tk-frame"></div>
+        <div data-hf-id="hf-if05" class="scene-inner">
+          <div data-hf-id="hf-if06" class="ins-kicker">Anthropic · 2026.06.09 · 官方发布</div>
+          <div data-hf-id="hf-if07" class="ins-big">先把<b data-hf-id="hf-if08">事实</b>，摆上桌</div>
+          <div data-hf-id="hf-if09" class="ins-sub">规格 · 价格 · 实测案例 —— 一条一条看</div>
+        </div>
+      </section>
+
+      <!-- seam 69.5 · Mythos whitelist -->
+      <section data-hf-id="hf-iw01" id="i-whitelist" class="clip scene takeover ins ins--amber" data-start="67.7" data-duration="3.6" data-track-index="3">
+        <div data-hf-id="hf-iw02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-iw03" class="tk-grid"></div>
+        <div data-hf-id="hf-iw04" class="tk-frame"></div>
+        <div data-hf-id="hf-iw05" class="scene-inner">
+          <div data-hf-id="hf-iw06" class="ins-kicker">Mythos 5 · Restricted</div>
+          <div data-hf-id="hf-iw07" class="ins-big">真正的怪物，<b data-hf-id="hf-iw08">白名单制</b></div>
+          <div data-hf-id="hf-iw09" class="ins-sub">只对少数大客户与政府机构开放</div>
+        </div>
+      </section>
+
+      <!-- seam 86.4 · SWE-Bench number -->
+      <section data-hf-id="hf-ib01" id="i-bench" class="clip scene takeover ins" data-start="84.6" data-duration="3.7" data-track-index="3">
+        <div data-hf-id="hf-ib02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ib03" class="tk-grid"></div>
+        <div data-hf-id="hf-ib04" class="tk-frame"></div>
+        <div data-hf-id="hf-ib05" class="scene-inner">
+          <div data-hf-id="hf-ib06" class="ins-kicker">SWE-Bench Verified</div>
+          <div data-hf-id="hf-ib07" class="ins-num">83.9<small data-hf-id="hf-ib08">%</small></div>
+          <div data-hf-id="hf-ib09" class="ins-sub">更难的 SWE-Bench Pro · 也拿到 <b data-hf-id="hf-ib10">80.3%</b></div>
+        </div>
+      </section>
+
+      <!-- seam 97.6 · "不是工具，是智能体" → 直接接入 T2 -->
+      <section data-hf-id="hf-ia01" id="i-agentlead" class="clip scene takeover ins" data-start="96.3" data-duration="5.3" data-track-index="3">
+        <div data-hf-id="hf-ia02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ia03" class="tk-grid"></div>
+        <div data-hf-id="hf-ia04" class="tk-frame"></div>
+        <div data-hf-id="hf-ia05" class="scene-inner">
+          <div data-hf-id="hf-ia06" class="ins-kicker">Not a Tool · It's an Agent</div>
+          <div data-hf-id="hf-ia07" class="ins-big">不是「帮我写个函数」<br data-hf-id="hf-ia08">是<b data-hf-id="hf-ia09">能自己干活</b>的智能体</div>
+          <div data-hf-id="hf-ia10" class="ins-sub">读大仓库 · 反复改 · 自查 —— 然后，通宵跑</div>
+        </div>
+      </section>
+
+      <!-- seam 171.4 · the refusal quote -->
+      <section data-hf-id="hf-ir01" id="i-refuse" class="clip scene takeover ins ins--amber" data-start="169.6" data-duration="3.7" data-track-index="3">
+        <div data-hf-id="hf-ir02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ir03" class="tk-grid"></div>
+        <div data-hf-id="hf-ir04" class="tk-frame"></div>
+        <div data-hf-id="hf-ir05" class="scene-inner">
+          <div data-hf-id="hf-ir06" class="ins-qmark">“</div>
+          <div data-hf-id="hf-ir07" class="ins-big" style="margin-top:10px">建议咨询<b data-hf-id="hf-ir08">专业人士</b></div>
+          <div data-hf-id="hf-ir09" class="ins-sub">同样的问题 —— 以前能答，现在只剩这句</div>
+        </div>
+      </section>
+
+      <!-- seam 185.6 · guessing the safety layer's mood -->
+      <section data-hf-id="hf-im01" id="i-mood" class="clip scene takeover ins ins--amber" data-start="183.9" data-duration="3.6" data-track-index="3">
+        <div data-hf-id="hf-im02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-im03" class="tk-grid"></div>
+        <div data-hf-id="hf-im04" class="tk-frame"></div>
+        <div data-hf-id="hf-im05" class="scene-inner">
+          <div data-hf-id="hf-im06" class="ins-kicker">Debugging · 体感</div>
+          <div data-hf-id="hf-im07" class="ins-big">你以为在<b data-hf-id="hf-im08">调参数</b><br data-hf-id="hf-im09">其实在猜<b data-hf-id="hf-im10">安全层的心情</b></div>
+          <div data-hf-id="hf-im11" class="ins-sub">同一个 prompt · 两种命运</div>
+        </div>
+      </section>
+
+      <!-- seam 202.7 · the real question -->
+      <section data-hf-id="hf-iy01" id="i-why" class="clip scene takeover ins" data-start="200.5" data-duration="4.4" data-track-index="3">
+        <div data-hf-id="hf-iy02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-iy03" class="tk-grid"></div>
+        <div data-hf-id="hf-iy04" class="tk-frame"></div>
+        <div data-hf-id="hf-iy05" class="scene-inner">
+          <div data-hf-id="hf-iy06" class="ins-kicker">The Real Question</div>
+          <div data-hf-id="hf-iy07" class="ins-big">为什么同一个模型<br data-hf-id="hf-iy08">要切成<b data-hf-id="hf-iy09">两个版本</b>？</div>
+          <div data-hf-id="hf-iy10" class="ins-sub">别只问它比 GPT 强多少 —— 先问这一句</div>
+        </div>
+      </section>
+
+      <!-- seam 220.2 · firefighter metaphor -->
+      <section data-hf-id="hf-ig01" id="i-fire" class="clip scene takeover ins ins--amber" data-start="218.6" data-duration="3.5" data-track-index="3">
+        <div data-hf-id="hf-ig02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ig03" class="tk-grid"></div>
+        <div data-hf-id="hf-ig04" class="tk-frame"></div>
+        <div data-hf-id="hf-ig05" class="scene-inner">
+          <div data-hf-id="hf-ig06" class="ins-kicker">防御方的困境</div>
+          <div data-hf-id="hf-ig07" class="ins-big">消防员，不能只拿到<br data-hf-id="hf-ig08">「<b data-hf-id="hf-ig09">儿童版</b>」火灾模拟器</div>
+          <div data-hf-id="hf-ig10" class="ins-sub">防御方需要攻击者级别的工具</div>
+        </div>
+      </section>
+
+      <!-- seam 233.5 · licensed arsenal -->
+      <section data-hf-id="hf-il01" id="i-arsenal" class="clip scene takeover ins ins--amber" data-start="231.9" data-duration="3.6" data-track-index="3">
+        <div data-hf-id="hf-il02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-il03" class="tk-grid"></div>
+        <div data-hf-id="hf-il04" class="tk-frame"></div>
+        <div data-hf-id="hf-il05" class="scene-inner">
+          <div data-hf-id="hf-il06" class="ins-kicker">Licensed Arsenal</div>
+          <div data-hf-id="hf-il07" class="ins-big">最锋利的工具，放进了<br data-hf-id="hf-il08">「<b data-hf-id="hf-il09">有牌照的军火库</b>」</div>
+          <div data-hf-id="hf-il10" class="ins-sub">能力越强 · 门越窄</div>
+        </div>
+      </section>
+
+      <!-- seam 252.4 · price gate -->
+      <section data-hf-id="hf-ip01" id="i-price" class="clip scene takeover ins ins--amber" data-start="250.9" data-duration="4.6" data-track-index="3">
+        <div data-hf-id="hf-ip02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ip03" class="tk-grid"></div>
+        <div data-hf-id="hf-ip04" class="tk-frame"></div>
+        <div data-hf-id="hf-ip05" class="scene-inner">
+          <div data-hf-id="hf-ip06" class="ins-kicker">Pricing · 价格即门槛</div>
+          <div data-hf-id="hf-ip07" class="ins-big"><b data-hf-id="hf-ip08">$10</b> /M 输入 · <b data-hf-id="hf-ip09">$50</b> /M 输出</div>
+          <div data-hf-id="hf-ip10" class="ins-sub">订阅用户 6.22 前免费试 · 之后消耗 usage credits</div>
+        </div>
+      </section>
+
+      <!-- seam 308.4 · silky degradation -->
+      <section data-hf-id="hf-id01" id="i-degrade" class="clip scene takeover ins" data-start="307.4" data-duration="3.2" data-track-index="3">
+        <div data-hf-id="hf-id02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-id03" class="tk-grid"></div>
+        <div data-hf-id="hf-id04" class="tk-frame"></div>
+        <div data-hf-id="hf-id05" class="scene-inner">
+          <div data-hf-id="hf-id06" class="ins-kicker">Checklist · 别忘了</div>
+          <div data-hf-id="hf-id07" class="ins-big">别让你的用户，遇到<b data-hf-id="hf-id08">「丝滑降级」</b></div>
+          <div data-hf-id="hf-id09" class="ins-sub">测能力，也要测被换掉的那一刻</div>
+        </div>
+      </section>
+
+      <!-- seams 326.6 + 332.4–336.6 (片尾静帧) · two-beat end card -->
+      <section data-hf-id="hf-ie01" id="i-end" class="clip scene takeover ins" data-start="325.4" data-duration="12.39" data-track-index="3">
+        <div data-hf-id="hf-ie02" class="tk-glow ins-glow"></div>
+        <div data-hf-id="hf-ie03" class="tk-grid"></div>
+        <div data-hf-id="hf-ie04" class="tk-frame"></div>
+        <div data-hf-id="hf-ie05" class="scene-inner">
+          <div data-hf-id="hf-ie06" class="ie-group" id="ie-a">
+            <div data-hf-id="hf-ie07" class="ins-kicker">Share This · 转给只盯跑分的他</div>
+            <div data-hf-id="hf-ie08" class="ins-big">别只看「最强模型来了」<br data-hf-id="hf-ie09">也看看它<b data-hf-id="hf-ie10">被谁拿走了</b></div>
+          </div>
+          <div data-hf-id="hf-ie11" class="ie-group" id="ie-b">
+            <div data-hf-id="hf-ie12" class="ins-kicker">Anthropic · Fable 5 × Mythos 5</div>
+            <div data-hf-id="hf-ie13" class="ins-big">同一个底座 · <b data-hf-id="hf-ie14">两个世界</b></div>
+            <div data-hf-id="hf-ie15" class="ins-sub">关注我 · 继续拆 AI 公司不愿讲透的商业逻辑</div>
+            <div data-hf-id="hf-ie16" class="ie-chip">下期再见 →</div>
+          </div>
+        </div>
+      </section>
+
+      <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+      <script>
+        window.__timelines = window.__timelines || {};
+        const tl = gsap.timeline({ paused: true });
+
+        // [selector, fromVars, toVars, defaultOffset(s), defaultStagger(s), swingDeg]
+        // Each element may carry data-cue="<absolute seconds>" to land exactly on
+        // the moment it is spoken; otherwise it falls back to offset + i*stagger.
+        // swingDeg: card swings in around the Y axis (hinged on its outer edge)
+        // and wobbles forward/back before settling.
+
+        // Absolutely-positioned side elements — slide in, no layout reflow.
+        const SIDE = [
+          [".ghost", { x: 50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.8, ease: "power2.out" }, 0.1, 0, 0],
+          [".panel--left", { x: -44, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 0.34, 0, 22],
+          [".panel--right", { x: 44, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 0.46, 0, -22],
+          [".paper", { x: 40, opacity: 0, scale: 0.98 }, { x: 0, opacity: 1, scale: 1, duration: 0.54, ease: "expo.out" }, 0.5, 0, -22],
+          [".datacard", { x: 42, opacity: 0, scale: 0.98 }, { x: 0, opacity: 1, scale: 1, duration: 0.52, ease: "expo.out" }, 0.5, 0, -22],
+        ];
+
+        // Z-axis swing: rotate in from `deg` around the outer edge, overshoot
+        // past 0 and oscillate (elastic) — like a card settling on a hinge.
+        function swingIn(el, deg, at) {
+          if (!deg) return;
+          tl.fromTo(
+            el,
+            { rotationY: deg, transformPerspective: 1100, transformOrigin: deg > 0 ? "left center" : "right center" },
+            { rotationY: 0, duration: 1.25, ease: "elastic.out(1, 0.42)", overwrite: false },
+            at
+          );
+        }
+
+        // Idle sway: once settled, the card drifts gently around all four
+        // directions on the Z axis (up / right / down / left) until scene end.
+        function idleSway(el, at, until) {
+          const span = until - at;
+          if (span <= 1.5) return;
+          const cycle = 5;
+          tl.to(
+            el,
+            {
+              keyframes: [
+                { rotationX: 4.5, rotationY: 1.5, duration: cycle / 5 },
+                { rotationX: 0.5, rotationY: 5.5, duration: cycle / 5 },
+                { rotationX: -4.5, rotationY: -1, duration: cycle / 5 },
+                { rotationX: -0.5, rotationY: -5.5, duration: cycle / 5 },
+                { rotationX: 0, rotationY: 0, duration: cycle / 5 },
+              ],
+              ease: "sine.inOut",
+              repeat: Math.max(0, Math.ceil(span / cycle) - 1),
+              transformPerspective: 1100,
+              transformOrigin: "50% 50%",
+            },
+            at
+          );
+        }
+
+        // Border light band — one global angle drives every panel's ::before
+        // conic streak; ~9s per lap, constant speed across the whole video.
+        const COMP_END = 338;
+        tl.fromTo(
+          document.documentElement,
+          { "--sweep": "0deg" },
+          { "--sweep": Math.round((COMP_END / 9) * 360) + "deg", duration: COMP_END, ease: "none" },
+          0
+        );
+
+        // Text lines inside .lcol — pre-laid-out at natural size; each simply
+        // fades/slides in at its cue. The panel never grows or re-flows.
+        const STACK = ".kicker, .lead, .lead-sub, .row, .step, .stat, .callout, .tagline";
+
+        function revealScene(id, start, duration) {
+          const scene = document.getElementById(id);
+
+          // Overlay container fades in over the talking head.
+          tl.fromTo(scene, { opacity: 0 }, { opacity: 1, duration: 0.22, ease: "power2.out", overwrite: "auto" }, start);
+
+          // Glass panel fades in and swings on the Z axis (hinged left edge).
+          // Centring lives in the CSS `translate` property, so GSAP transforms
+          // can't disturb it.
+          const col = scene.querySelector(".lcol");
+          if (col) {
+            const colAt = start + 0.05;
+            tl.fromTo(col, { opacity: 0 }, { opacity: 1, duration: 0.45, ease: "power2.out", overwrite: "auto" }, colAt);
+            swingIn(col, 22, colAt);
+            idleSway(col, colAt + 1.35, start + duration - 0.3);
+          }
+
+          // Side cards / panels: slide in + Z-axis swing, held hidden until cue.
+          SIDE.forEach(([sel, fromVars, toVars, offset, stagger, swing]) => {
+            scene.querySelectorAll(sel).forEach((el, i) => {
+              tl.set(el, { opacity: 0 }, start);
+              const cue = el.getAttribute("data-cue");
+              const at = cue !== null ? parseFloat(cue) : start + offset + i * stagger;
+              tl.fromTo(el, fromVars, { ...toVars, overwrite: "auto" }, at);
+              swingIn(el, swing, at);
+              if (swing) idleSway(el, at + 1.35, start + duration - 0.3);
+            });
+          });
+
+          // Lines: hidden at scene start, slide in from the left at their cue.
+          scene.querySelectorAll(STACK).forEach((el, i) => {
+            const cue = el.getAttribute("data-cue");
+            const at = cue !== null ? parseFloat(cue) : start + 0.3 + i * 0.22;
+            tl.set(el, { opacity: 0, x: -22 }, start);
+            tl.to(el, { opacity: 1, x: 0, duration: 0.55, ease: "power3.out", overwrite: "auto" }, at);
+          });
+
+          // Data-comparison bars grow from 0 (scaleX) at their own cue.
+          scene.querySelectorAll(".bar-fill").forEach((el) => {
+            tl.set(el, { scaleX: 0, transformOrigin: "left center" }, start);
+            const cue = el.getAttribute("data-cue");
+            const at = cue !== null ? parseFloat(cue) : start + 0.9;
+            tl.fromTo(el, { scaleX: 0 }, { scaleX: 1, duration: 0.72, ease: "power3.out", overwrite: "auto" }, at);
+          });
+
+          // Overlay clears out to reveal the presenter again.
+          tl.to(scene, { opacity: 0, duration: 0.32, ease: "power2.in", overwrite: "auto" }, start + duration - 0.32);
+          tl.set(scene, { opacity: 0 }, start + duration);
+        }
+
+        revealScene("s-hero", 1.5, 8.5);
+        revealScene("s-question", 34.1, 10.9);
+        revealScene("s-spec", 54, 24.3);
+        revealScene("s-proof", 78.3, 18.7);
+        revealScene("s-eval", 154.3, 19.2);
+        revealScene("s-moat", 181, 14);
+        revealScene("s-who", 202, 31);
+        revealScene("s-tier", 244.6, 9.4);
+        revealScene("s-close", 303.6, 21.8);
+
+        // ==================================================================
+        // TAKEOVER INSERTS — full-screen animated explainers over the VO.
+        // ==================================================================
+
+        // --- DOM generation (deterministic, runs before tween construction) ---
+        (function buildSplitDots() {
+          const l = document.querySelector(".sp-dots--l");
+          const r = document.querySelector(".sp-dots--r");
+          const LIT = [3, 7, 14, 19, 26, 31];
+          for (let i = 0; i < 36; i++) {
+            l.appendChild(document.createElement("i"));
+            const d = document.createElement("i");
+            if (LIT.includes(i)) d.className = "lit";
+            r.appendChild(d);
+          }
+        })();
+
+        (function buildStars() {
+          const host = document.querySelector(".ag-stars");
+          const P = [[16, 16], [52, 38], [96, 10], [138, 30], [184, 14], [226, 40], [262, 18], [298, 32], [70, 56], [200, 58], [248, 64], [312, 52]];
+          P.forEach(([x, y]) => {
+            const s = document.createElement("i");
+            s.style.left = x + "px";
+            s.style.top = y + "px";
+            host.appendChild(s);
+          });
+        })();
+
+        (function buildSafetyDots() {
+          const host = document.getElementById("sf-dotlayer");
+          for (let i = 0; i < 14; i++) {
+            const w = document.createElement("div");
+            w.className = "sf-dot";
+            w.appendChild(document.createElement("i"));
+            host.appendChild(w);
+          }
+        })();
+
+        (function buildTower() {
+          const t = document.querySelector(".mc-tower");
+          for (let i = 0; i < 20; i++) t.appendChild(document.createElement("i"));
+        })();
+
+        // --- Helpers ---
+        // Scene container fade in / out with a soft settle-in scale.
+        function takeover(id, start, duration) {
+          const scene = document.getElementById(id);
+          tl.fromTo(
+            scene,
+            { opacity: 0, scale: 1.03 },
+            { opacity: 1, scale: 1, duration: 0.55, ease: "power2.out" },
+            start
+          );
+          tl.to(scene, { opacity: 0, duration: 0.4, ease: "power2.in" }, start + duration - 0.4);
+          tl.set(scene, { opacity: 0 }, start + duration);
+        }
+
+        // Hold an element hidden from scene start, reveal it at its cue.
+        function cueIn(target, hidden, shown, at, sceneStart) {
+          tl.set(target, hidden, sceneStart);
+          tl.to(target, shown, at);
+        }
+
+        // --- T1 · The Split (10.3–29.8) ---
+        {
+          const S = 10.3;
+          takeover("t-split", S, 19.5);
+          cueIn("#sp-kicker", { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 10.9, S);
+          cueIn("#sp-ringw", { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.7, ease: "power2.out" }, 11.0, S);
+          tl.fromTo("#sp-ring", { rotation: 0 }, { rotation: 150, duration: 18, ease: "none" }, 11.0);
+          cueIn("#sp-core", { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.6, ease: "back.out(1.6)" }, 11.2, S);
+          // The split moment — core collapses into a bright seam, two worlds slide out.
+          tl.to("#sp-core", { scale: 0.6, opacity: 0, duration: 0.4, ease: "power2.in" }, 12.9);
+          tl.to("#sp-ringw", { opacity: 0, duration: 0.35, ease: "power1.in" }, 12.9);
+          tl.set("#sp-seam", { scaleY: 0 }, S);
+          tl.to("#sp-seam", { scaleY: 1, duration: 0.5, ease: "power3.out" }, 13.0);
+          cueIn("#sp-cardl", { x: 230, opacity: 0 }, { x: 0, opacity: 1, duration: 0.7, ease: "expo.out" }, 13.2, S);
+          tl.set(".sp-dots--l i", { opacity: 0, scale: 0 }, S);
+          tl.to(".sp-dots--l i", { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)", stagger: 0.022 }, 13.9);
+          cueIn("#sp-capl", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 15.0, S);
+          cueIn("#sp-cardr", { x: -230, opacity: 0 }, { x: 0, opacity: 1, duration: 0.7, ease: "expo.out" }, 17.6, S);
+          tl.set(".sp-dots--r i", { opacity: 0 }, S);
+          tl.to(".sp-dots--r i", { opacity: 1, duration: 0.4, ease: "power1.out", stagger: 0.02 }, 18.2);
+          tl.fromTo(".sp-dots--r i.lit", { scale: 0.4 }, { scale: 1.35, duration: 0.45, ease: "back.out(3)", immediateRender: false, stagger: 0.06 }, 19.4);
+          tl.to(".sp-dots--r i.lit", { scale: 1, duration: 0.3, ease: "power2.out", stagger: 0.06 }, 19.95);
+          cueIn("#sp-capr", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 19.2, S);
+          cueIn("#sp-guardl", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 22.6, S);
+          cueIn("#sp-guardr", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 24.6, S);
+          cueIn("#sp-tagline", { y: 36, opacity: 0, scale: 1.08 }, { y: 0, opacity: 1, scale: 1, duration: 0.5, ease: "power4.out" }, 27.2, S);
+          // Ambient — public dots shimmer.
+          tl.to(".sp-dots--l i", { opacity: 0.55, duration: 0.9, yoyo: true, repeat: 12, ease: "sine.inOut", stagger: { each: 0.04, from: "center" } }, 15.6);
+        }
+
+        // --- T2 · The overnight colleague (101–130) ---
+        {
+          const S = 101;
+          takeover("t-agent", S, 29);
+          cueIn("#ag-kicker", { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 101.7, S);
+          cueIn("#ag-task", { y: -26, opacity: 0, scale: 0.92 }, { y: 0, opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, 103.8, S);
+          ["#ag-day", "#ag-night", "#ag-dawn"].forEach((sel, i) => {
+            cueIn(sel, { y: 56, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "expo.out" }, 105.2 + i * 0.42, S);
+          });
+          // Sky ambients
+          tl.to("#ag-sun", { scale: 1.14, duration: 1.4, yoyo: true, repeat: 15, ease: "sine.inOut" }, 106.0);
+          tl.to("#ag-moon", { scale: 1.1, duration: 1.9, yoyo: true, repeat: 11, ease: "sine.inOut" }, 106.4);
+          tl.to("#ag-sundawn", { scale: 1.12, duration: 1.6, yoyo: true, repeat: 13, ease: "sine.inOut" }, 106.8);
+          tl.to(".ag-stars i", { opacity: 0.25, duration: 0.9, yoyo: true, repeat: 22, ease: "sine.inOut", stagger: { each: 0.13 } }, 106.4);
+          // Payloads land on their spoken cues
+          cueIn("#ag-bubble", { scale: 0.85, opacity: 0, y: 14 }, { scale: 1, opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.7)" }, 112.3, S);
+          cueIn("#ag-term", { scale: 0.92, opacity: 0, y: 18 }, { scale: 1, opacity: 1, y: 0, duration: 0.5, ease: "expo.out" }, 114.4, S);
+          document.querySelectorAll("#ag-term .ln").forEach((ln, i) => {
+            tl.set(ln, { opacity: 0, x: -8 }, S);
+            tl.to(ln, { opacity: 1, x: 0, duration: 0.3, ease: "power1.out" }, 114.9 + i * 1.3);
+          });
+          tl.set("#ag-progfill", { scaleX: 0 }, S);
+          tl.to("#ag-progfill", { scaleX: 1, duration: 9.2, ease: "power1.inOut" }, 115.2);
+          cueIn("#ag-diffwrap", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 116.8, S);
+          cueIn("#ag-tests", { scale: 0.7, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2)" }, 117.7, S);
+          cueIn("#ag-hand", { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }, 118.6, S);
+          tl.set("#ag-arrow", { scaleX: 0 }, S);
+          tl.to("#ag-arrow", { scaleX: 1, duration: 3.6, ease: "power1.inOut" }, 120.4);
+          cueIn("#ag-arrowlbl", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 121.2, S);
+          cueIn("#ag-tagline", { y: 34, opacity: 0, scale: 1.06 }, { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: "power4.out" }, 126.4, S);
+        }
+
+        // --- T3 · Safety gates & fallback (132.5–152.5) ---
+        {
+          const S = 132.5;
+          takeover("t-safety", S, 21.5);
+          cueIn("#sf-kicker", { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 133.1, S);
+          cueIn("#sf-portin", { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.8)" }, 133.8, S);
+          tl.set("#sf-lanemain", { scaleX: 0 }, S);
+          tl.to("#sf-lanemain", { scaleX: 1, duration: 0.7, ease: "power2.inOut" }, 134.2);
+          [".sf-gate--1", ".sf-gate--2", ".sf-gate--3"].forEach((sel, i) => {
+            cueIn(sel, { x: 46, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, [135.3, 136.4, 137.5][i], S);
+          });
+          cueIn("#sf-portok", { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.8)" }, 138.2, S);
+          cueIn("#sf-portfb", { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.8)" }, 141.0, S);
+          tl.set("#sf-lanedrop", { scaleY: 0 }, S);
+          tl.to("#sf-lanedrop", { scaleY: 1, duration: 0.4, ease: "power2.out" }, 141.3);
+          tl.set("#sf-lanefb", { scaleX: 0 }, S);
+          tl.to("#sf-lanefb", { scaleX: 1, duration: 0.5, ease: "power2.inOut" }, 141.5);
+          tl.set("#sf-flash", { opacity: 0 }, S);
+          // Request dots — most pass straight through, two get deflected down.
+          const SF_T = [139.0, 140.0, 140.9, 142.0, 143.1, 143.9, 144.8, 145.9, 146.8, 147.8, 148.8, 149.6, 150.7, 151.7];
+          const SF_DEFLECT = [3, 8];
+          document.querySelectorAll(".sf-dot").forEach((d, i) => {
+            const b = d.querySelector("i");
+            const t = SF_T[i];
+            tl.set(d, { x: 0, opacity: 0 }, S);
+            tl.set(b, { y: 0 }, S);
+            tl.to(d, { opacity: 1, duration: 0.12, ease: "power1.out" }, t);
+            if (SF_DEFLECT.includes(i)) {
+              tl.to(d, { x: 350, duration: 0.85, ease: "none" }, t);
+              tl.to(b, { y: 210, backgroundColor: "#ffc15e", boxShadow: "0 0 12px rgba(255,193,94,0.9)", duration: 0.45, ease: "power1.in" }, t + 0.9);
+              tl.to(d, { x: 980, duration: 0.85, ease: "none" }, t + 1.4);
+              tl.to(d, { opacity: 0, duration: 0.15 }, t + 2.1);
+              tl.to("#sf-flash", { opacity: 1, duration: 0.12, ease: "power2.out" }, t + 0.8);
+              tl.to("#sf-flash", { opacity: 0, duration: 0.4, ease: "power2.in" }, t + 1.0);
+            } else {
+              tl.to(d, { x: 980, duration: 1.45, ease: "none" }, t);
+              tl.to(d, { opacity: 0, duration: 0.15 }, t + 1.32);
+            }
+          });
+          cueIn("#sf-countok", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 144.6, S);
+          cueIn("#sf-countfb", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 145.5, S);
+          cueIn("#sf-note", { y: 24, opacity: 0, scale: 1.05 }, { y: 0, opacity: 1, scale: 1, duration: 0.5, ease: "power4.out" }, 148.6, S);
+        }
+
+        // --- T4 · Heavy machinery (264–288) ---
+        {
+          const S = 264;
+          takeover("t-machine", S, 26.6);
+          cueIn("#mc-kicker", { x: -34, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 264.7, S);
+          cueIn("#mc-cardl", { x: -70, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "expo.out" }, 265.4, S);
+          tl.set("#mc-cardl .mc-list span", { opacity: 0, y: 10 }, S);
+          tl.to("#mc-cardl .mc-list span", { opacity: 1, y: 0, duration: 0.35, ease: "power2.out", stagger: 0.12 }, 266.0);
+          tl.set("#mc-hammerg", { rotation: -26, svgOrigin: "46 100" }, S);
+          tl.to("#mc-hammerg", { rotation: 18, duration: 0.22, ease: "power2.in", yoyo: true, repeat: 5, repeatDelay: 0.12 }, 266.6);
+          tl.set("#mc-stampno", { opacity: 0, rotation: -10 }, S);
+          tl.fromTo("#mc-stampno", { scale: 2.2 }, { scale: 1, opacity: 1, duration: 0.35, ease: "power4.out", immediateRender: false }, 268.7);
+          cueIn("#mc-vs", { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(2.2)" }, 270.2, S);
+          cueIn("#mc-cardr", { x: 70, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "expo.out" }, 270.6, S);
+          tl.set("#mc-cardr .mc-list span", { opacity: 0, y: 10 }, S);
+          tl.to("#mc-cardr .mc-list span", { opacity: 1, y: 0, duration: 0.35, ease: "power2.out", stagger: 0.12 }, 271.3);
+          tl.set(".mc-tower i", { opacity: 0, y: -16 }, S);
+          tl.to(".mc-tower i", { opacity: 1, y: 0, duration: 0.3, ease: "power1.out", stagger: 0.035 }, 272.0);
+          tl.set("#mc-boom", { rotation: 0, svgOrigin: "150 108" }, S);
+          tl.to("#mc-boom", { rotation: -16, duration: 0.55, ease: "sine.inOut", yoyo: true, repeat: 5 }, 276.6);
+          tl.to(".mc-tower i", { y: 250, opacity: 0, duration: 0.65, ease: "power2.in", rotation: (i) => (i % 2 ? 40 : -34), stagger: { each: 0.04, from: "end" } }, 278.0);
+          // Deterministic hard-kill: park fallen blocks back inside the stage, invisible.
+          tl.set(".mc-tower i", { y: 0, rotation: 0, opacity: 0 }, 279.7);
+          cueIn("#mc-done", { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2)" }, 280.6, S);
+          tl.set("#mc-stampyes", { opacity: 0, rotation: -8 }, S);
+          tl.fromTo("#mc-stampyes", { scale: 2.2 }, { scale: 1, opacity: 1, duration: 0.35, ease: "power4.out", immediateRender: false }, 281.4);
+          cueIn("#mc-tagline", { y: 36, opacity: 0, scale: 1.06 }, { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: "power4.out" }, 283.4, S);
+        }
+
+        // ==================================================================
+        // SEAM COVERS — quick full-screen statement cards over each stitch.
+        // ==================================================================
+        function insert(id, start, duration) {
+          const sc = document.getElementById(id);
+          tl.fromTo(
+            sc,
+            { opacity: 0, scale: 1.04 },
+            { opacity: 1, scale: 1, duration: 0.38, ease: "power1.out" },
+            start
+          );
+          sc.querySelectorAll(".ins-kicker, .ins-qmark, .ins-big, .ins-num, .ins-sub").forEach((el, i) => {
+            tl.set(el, { opacity: 0, y: 34 }, start);
+            tl.to(el, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, start + 0.16 + i * 0.13);
+          });
+          const glow = sc.querySelector(".tk-glow");
+          tl.fromTo(glow, { scale: 1.0 }, { scale: 1.16, duration: duration, ease: "sine.inOut" }, start);
+          const grid = sc.querySelector(".tk-grid");
+          tl.fromTo(grid, { backgroundPosition: "0px 0px" }, { backgroundPosition: "0px -22px", duration: duration, ease: "none" }, start);
+          tl.to(sc, { opacity: 0, duration: 0.36, ease: "power2.in" }, start + duration - 0.36);
+          tl.set(sc, { opacity: 0 }, start + duration);
+        }
+
+        insert("i-coworker", 30.6, 3.3);
+        insert("i-facts", 44.7, 7.0);
+        insert("i-whitelist", 67.7, 3.6);
+        insert("i-bench", 84.6, 3.7);
+        insert("i-agentlead", 96.3, 5.3);
+        insert("i-refuse", 169.6, 3.7);
+        insert("i-mood", 183.9, 3.6);
+        insert("i-why", 200.5, 4.4);
+        insert("i-fire", 218.6, 3.5);
+        insert("i-arsenal", 231.9, 3.6);
+        insert("i-price", 250.9, 4.6);
+        insert("i-degrade", 307.4, 3.2);
+
+        // End card — beat A (share/think) cross-fades into beat B (brand + CTA).
+        {
+          const S = 325.4,
+            D = 12.39,
+            SWAP = 331.3;
+          const sc = document.getElementById("i-end");
+          tl.fromTo(sc, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power1.out" }, S);
+          document.querySelectorAll("#ie-a .ins-kicker, #ie-a .ins-big").forEach((el, i) => {
+            tl.set(el, { opacity: 0, y: 34 }, S);
+            tl.to(el, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, S + 0.2 + i * 0.14);
+          });
+          tl.to("#ie-a", { opacity: 0, y: -24, duration: 0.45, ease: "power2.in" }, SWAP - 0.45);
+          tl.set("#ie-b", { opacity: 0 }, S);
+          tl.to("#ie-b", { opacity: 1, duration: 0.3 }, SWAP);
+          document.querySelectorAll("#ie-b .ins-kicker, #ie-b .ins-big, #ie-b .ins-sub, #ie-b .ie-chip").forEach((el, i) => {
+            tl.set(el, { opacity: 0, y: 30 }, S);
+            tl.to(el, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, SWAP + 0.05 + i * 0.14);
+          });
+          tl.fromTo(sc.querySelector(".tk-glow"), { scale: 1.0 }, { scale: 1.18, duration: D, ease: "sine.inOut" }, S);
+          // Hold to the very last frame — no fade-out, the video ends here.
+        }
+
+        window.__timelines["recap"] = tl;
+      </script>
+    </div>
+  </body>
+</html>

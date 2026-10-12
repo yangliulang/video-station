@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>video-work · 口播成片生产流程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-deep: #07080f;
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-hover: rgba(255, 255, 255, 0.07);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f4f4f8;
+      --text-secondary: rgba(244, 244, 248, 0.72);
+      --text-tertiary: rgba(244, 244, 248, 0.42);
+      --accent: #7c6cff;
+      --accent-2: #38bdf8;
+      --accent-glow: rgba(124, 108, 255, 0.35);
+      --success: #34d399;
+      --warning: #fbbf24;
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 22px;
+      --radius-full: 999px;
+      --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.45);
+      --motion-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      --motion-normal: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Source Han Sans SC", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sidebar-w: 72px;
+      --toolbar-h: 68px;
+      /* 屏幕适配字号 — 大屏更大 */
+      --fs-body: clamp(19px, 1.1vw + 15px, 26px);
+      --fs-body-sm: clamp(17px, 0.9vw + 14px, 22px);
+      --fs-h1: clamp(38px, 3.8vw + 18px, 58px);
+      --fs-h2: clamp(22px, 1.6vw + 14px, 30px);
+      --fs-tag: clamp(12px, 0.5vw + 10px, 14px);
+      --fs-note: clamp(16px, 0.8vw + 13px, 20px);
+      --fs-pipeline: clamp(15px, 0.7vw + 12px, 18px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      background: var(--bg-deep);
+      color: var(--text);
+      overflow: hidden;
+      height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ambient { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .ambient__orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.45; transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1); }
+    .ambient__orb--1 { width: 55vw; height: 55vw; top: -20%; left: -10%; background: radial-gradient(circle, var(--accent) 0%, transparent 70%); }
+    .ambient__orb--2 { width: 45vw; height: 45vw; bottom: -25%; right: -5%; background: radial-gradient(circle, var(--accent-2) 0%, transparent 70%); }
+    .ambient__grid {
+      position: absolute; inset: 0;
+      background-image: linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, black 20%, transparent 75%);
+    }
+
+    .progress-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100; background: rgba(255,255,255,0.06); }
+    .progress-bar__fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width var(--motion-normal); box-shadow: 0 0 20px var(--accent-glow); }
+
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: var(--toolbar-h); width: var(--sidebar-w); z-index: 50;
+      display: flex; flex-direction: column; align-items: center; padding: 20px 0 16px; gap: 6px;
+      border-right: 1px solid var(--border); background: rgba(7, 8, 15, 0.6); backdrop-filter: blur(20px);
+    }
+    .sidebar__logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-size: 14px; font-weight: 700; margin-bottom: 12px; box-shadow: 0 8px 24px var(--accent-glow);
+    }
+    .nav-dot {
+      width: 10px; height: 10px; border-radius: var(--radius-full); border: none;
+      background: rgba(255,255,255,0.12); cursor: pointer; transition: all var(--motion-fast); position: relative;
+    }
+    .nav-dot:hover { background: rgba(255,255,255,0.28); transform: scale(1.15); }
+    .nav-dot.active { background: var(--accent); box-shadow: 0 0 12px var(--accent-glow); transform: scale(1.25); }
+    .nav-dot::after {
+      content: attr(data-label); position: absolute; left: calc(100% + 12px); top: 50%;
+      transform: translateY(-50%) translateX(-6px); white-space: nowrap; font-size: 12px; font-weight: 500;
+      color: var(--text-secondary); opacity: 0; pointer-events: none; transition: opacity var(--motion-fast), transform var(--motion-fast);
+      background: rgba(12,14,24,0.95); padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border);
+    }
+    .nav-dot:hover::after { opacity: 1; transform: translateY(-50%) translateX(0); }
+
+    .deck {
+      position: relative; z-index: 1;
+      height: 100vh;
+      margin-left: var(--sidebar-w);
+      padding-bottom: var(--toolbar-h);
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: clamp(24px, 3vh, 44px) clamp(32px, 3.5vw, 56px) clamp(16px, 2vh, 24px) clamp(32px, 3vw, 48px);
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateX(28px) scale(0.985);
+      transition: opacity var(--motion-normal), transform var(--motion-normal), visibility 0s linear var(--motion-normal);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: none;
+      transition: opacity var(--motion-normal), transform var(--motion-normal), visibility 0s;
+      pointer-events: auto;
+    }
+    /* 单页内可上下滚动，避免内容被裁切 */
+    .slide-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      padding-right: 4px;
+      padding-bottom: 12px;
+    }
+    .slide-scroll::-webkit-scrollbar { width: 6px; }
+    .slide-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.18);
+      border-radius: 999px;
+    }
+    .slide.exit-left { transform: translateX(-28px) scale(0.985); opacity: 0; }
+
+    .slide__meta { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(12px, 2vh, 20px); flex-shrink: 0; }
+    .phase-tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: var(--fs-tag); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 7px 14px; border-radius: var(--radius-full); border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--accent-2);
+    }
+    .phase-tag__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 2s ease infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.85); } }
+    .slide-num { font-size: var(--fs-tag); font-weight: 500; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+    /* 双栏：文案 + SVG */
+    .slide-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.85fr);
+      gap: clamp(24px, 3vw, 48px);
+      flex: 1;
+      min-height: 0;
+      align-items: center;
+    }
+    .slide-body--full { grid-template-columns: 1fr; align-items: start; }
+    .slide-content { min-width: 0; display: flex; flex-direction: column; }
+    .slide-visual {
+      display: flex; align-items: center; justify-content: center;
+      min-height: clamp(160px, 24vh, 280px);
+      max-height: min(32vh, 300px);
+      padding: clamp(12px, 2vw, 20px);
+      border-radius: var(--radius-lg);
+      background: linear-gradient(145deg, rgba(255,255,255,0.05), rgba(255,255,255,0.01));
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-lg);
+      flex-shrink: 0;
+      opacity: 0; transform: scale(0.96) translateY(12px);
+      transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.15s, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.15s;
+    }
+    .slide-visual--banner {
+      min-height: auto;
+      max-height: none;
+      margin-top: clamp(12px, 2vh, 20px);
+      padding: clamp(10px, 1.5vw, 16px) clamp(12px, 2vw, 20px);
+    }
+    .slide-visual--banner svg { max-width: 100%; max-height: 120px; }
+    .slide.active .slide-visual { opacity: 1; transform: none; }
+    .slide-visual svg { width: 100%; max-width: 320px; height: auto; max-height: min(28vh, 260px); }
+
+    h1 {
+      font-size: var(--fs-h1); font-weight: 700; line-height: 1.1; letter-spacing: -0.03em;
+      margin-bottom: clamp(8px, 1.2vh, 14px);
+      background: linear-gradient(135deg, #fff 30%, rgba(255,255,255,0.75));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    h2 {
+      font-size: var(--fs-h2); font-weight: 400; color: var(--text-secondary);
+      margin-bottom: clamp(16px, 2.5vh, 28px); line-height: 1.45;
+    }
+
+    .bullet-list { list-style: none; }
+    .bullet-list li {
+      display: flex; gap: clamp(12px, 1.2vw, 18px); align-items: flex-start;
+      padding: clamp(12px, 1.2vh, 16px) clamp(14px, 1.2vw, 20px);
+      margin-bottom: clamp(6px, 0.8vh, 10px);
+      border-radius: var(--radius-md); border: 1px solid transparent;
+      font-size: var(--fs-body); line-height: 1.5; color: rgba(244,244,248,0.92);
+      opacity: 0; transform: translateY(12px);
+      transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1), transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), background var(--motion-fast), border-color var(--motion-fast);
+    }
+    .slide.active .bullet-list li { opacity: 1; transform: none; }
+    .slide.active .bullet-list li:nth-child(1) { transition-delay: 0.05s; }
+    .slide.active .bullet-list li:nth-child(2) { transition-delay: 0.1s; }
+    .slide.active .bullet-list li:nth-child(3) { transition-delay: 0.15s; }
+    .slide.active .bullet-list li:nth-child(4) { transition-delay: 0.2s; }
+    .slide.active .bullet-list li:nth-child(5) { transition-delay: 0.25s; }
+    .slide.active .bullet-list li:nth-child(6) { transition-delay: 0.3s; }
+    .bullet-list li:hover { background: var(--surface); border-color: var(--border); }
+    .bullet-list li .icon {
+      flex-shrink: 0; width: clamp(32px, 3vw, 38px); height: clamp(32px, 3vw, 38px);
+      border-radius: 10px; display: grid; place-items: center;
+      font-size: clamp(14px, 1.2vw, 17px);
+      background: rgba(124, 108, 255, 0.15); color: var(--accent); margin-top: 2px;
+    }
+    .bullet-list li.highlight .icon { background: rgba(251, 191, 36, 0.18); color: var(--warning); }
+    .bullet-list li strong { color: #fff; font-weight: 600; }
+    code, .skill {
+      font-family: var(--mono); font-size: 0.86em; font-weight: 500;
+      padding: 3px 8px; border-radius: 6px;
+      background: rgba(56, 189, 248, 0.12); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.18);
+    }
+    .skill { background: rgba(124, 108, 255, 0.14); color: #a5b4fc; border-color: rgba(124, 108, 255, 0.22); }
+
+    .note {
+      margin-top: clamp(12px, 2vh, 20px); padding: clamp(14px, 1.5vh, 18px) clamp(16px, 1.5vw, 22px);
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, rgba(251,191,36,0.1), rgba(251,191,36,0.02));
+      border: 1px solid rgba(251,191,36,0.2); color: var(--text-secondary);
+      font-size: var(--fs-note); display: flex; gap: 12px; align-items: flex-start;
+      opacity: 0; transform: translateY(8px);
+      transition: all 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.35s;
+    }
+    .slide.active .note { opacity: 1; transform: none; }
+    .note__icon { font-size: 1.25em; line-height: 1; }
+
+    .pipeline {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(10px, 1vw, 14px);
+      margin: clamp(8px, 1.5vh, 16px) 0 clamp(20px, 3vh, 32px);
+    }
+    @media (max-width: 900px) { .pipeline { grid-template-columns: repeat(2, 1fr); } }
+    .pipeline__step {
+      padding: clamp(14px, 1.2vw, 18px) clamp(12px, 1vw, 16px);
+      border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border);
+      cursor: pointer; transition: all var(--motion-fast); text-align: left;
+    }
+    .pipeline__step:hover { background: var(--surface-hover); border-color: var(--border-strong); transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+    .pipeline__step-num { font-size: var(--fs-tag); font-weight: 700; color: var(--accent); letter-spacing: 0.06em; margin-bottom: 6px; }
+    .pipeline__step-title { font-size: var(--fs-pipeline); font-weight: 600; color: var(--text); line-height: 1.3; }
+    .pipeline__step-sub { font-size: clamp(13px, 0.6vw + 11px, 15px); color: var(--text-tertiary); margin-top: 4px; }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(16px, 2vw, 24px); }
+    @media (max-width: 768px) { .two-col { grid-template-columns: 1fr; } }
+    .glass-card {
+      padding: clamp(18px, 2vw, 26px); border-radius: var(--radius-lg);
+      background: linear-gradient(160deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+      border: 1px solid var(--border); backdrop-filter: blur(12px);
+    }
+    .glass-card h3 {
+      font-size: clamp(14px, 0.8vw + 12px, 16px); font-weight: 600; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--accent-2); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .glass-card h3::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: linear-gradient(180deg, var(--accent), var(--accent-2)); }
+    .glass-card .bullet-list li { font-size: var(--fs-body-sm); padding: 10px 0; margin: 0; background: none !important; border: none !important; border-bottom: 1px solid var(--border) !important; border-radius: 0 !important; }
+    .glass-card .bullet-list li:last-child { border-bottom: none !important; }
+    .glass-card .bullet-list li .icon { display: none; }
+
+    .checklist { max-width: 100%; }
+    .check-item {
+      display: flex; align-items: center; gap: clamp(12px, 1.2vw, 16px);
+      padding: clamp(14px, 1.2vh, 18px) clamp(16px, 1.2vw, 20px);
+      margin-bottom: clamp(8px, 0.8vh, 10px);
+      border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface);
+      cursor: pointer; transition: all var(--motion-fast); user-select: none;
+    }
+    .check-item:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+    .check-item.done { opacity: 0.55; }
+    .check-item.done .check-item__text { text-decoration: line-through; color: var(--text-tertiary); }
+    .check-box {
+      width: clamp(24px, 2.2vw, 28px); height: clamp(24px, 2.2vw, 28px);
+      border-radius: 8px; border: 2px solid var(--border-strong);
+      display: grid; place-items: center; flex-shrink: 0; transition: all var(--motion-fast);
+      font-size: 14px; color: transparent;
+    }
+    .check-item.done .check-box { background: var(--success); border-color: var(--success); color: #042f1a; }
+    .check-item__text { font-size: var(--fs-body-sm); line-height: 1.45; }
+
+    .hero-badge-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: clamp(8px, 1vh, 14px); }
+    .hero-badge {
+      font-size: clamp(14px, 0.7vw + 12px, 16px); padding: 8px 14px;
+      border-radius: var(--radius-full); background: var(--surface); border: 1px solid var(--border); color: var(--text-secondary);
+    }
+
+    /* SVG 动效 — 仅 active 页播放 */
+    .slide.active .anim-draw { stroke-dashoffset: 0; }
+    .anim-draw { stroke-dasharray: 400; stroke-dashoffset: 400; transition: stroke-dashoffset 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.2s; }
+    .slide.active .anim-fade { opacity: 1; }
+    .anim-fade { opacity: 0; transition: opacity 0.8s ease 0.3s; }
+    .slide.active .anim-float { animation: svgFloat 3s ease-in-out infinite; }
+    @keyframes svgFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    .slide.active .anim-spin-slow { animation: svgSpin 12s linear infinite; }
+    @keyframes svgSpin { to { transform: rotate(360deg); } }
+    .slide.active .anim-pulse-ring { animation: ringPulse 2s ease infinite; }
+    @keyframes ringPulse { 0%, 100% { opacity: 0.35; r: 42; } 50% { opacity: 0.8; r: 48; } }
+    .slide.active .anim-wave path { animation: waveBar 1.2s ease-in-out infinite; }
+    .anim-wave path:nth-child(1) { animation-delay: 0s; }
+    .anim-wave path:nth-child(2) { animation-delay: 0.1s; }
+    .anim-wave path:nth-child(3) { animation-delay: 0.2s; }
+    .anim-wave path:nth-child(4) { animation-delay: 0.15s; }
+    .anim-wave path:nth-child(5) { animation-delay: 0.25s; }
+    @keyframes waveBar { 0%, 100% { transform: scaleY(0.5); } 50% { transform: scaleY(1); } }
+    .slide.active .anim-orbit { animation: orbit 8s linear infinite; transform-origin: 120px 120px; }
+    @keyframes orbit { to { transform: rotate(360deg); } }
+    .slide.active .anim-check path { stroke-dashoffset: 0; }
+    .anim-check path { stroke-dasharray: 80; stroke-dashoffset: 80; transition: stroke-dashoffset 0.6s ease 0.5s; }
+
+    .toolbar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: var(--toolbar-h);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px 0 calc(var(--sidebar-w) + 20px);
+      background: rgba(7, 8, 15, 0.82); border-top: 1px solid var(--border); backdrop-filter: blur(24px); z-index: 100;
+    }
+    .toolbar__left, .toolbar__right { display: flex; align-items: center; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px;
+      border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font-family: var(--font);
+      font-size: clamp(14px, 0.6vw + 12px, 16px); font-weight: 500; cursor: pointer; transition: all var(--motion-fast);
+    }
+    .btn:hover { background: var(--surface-hover); border-color: rgba(124, 108, 255, 0.4); transform: translateY(-1px); }
+    .btn--primary { background: linear-gradient(135deg, var(--accent), #5b4fd4); border-color: transparent; box-shadow: 0 8px 24px var(--accent-glow); }
+    .btn--ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+    .btn--ghost:hover { color: var(--text); background: var(--surface); }
+    .toolbar__progress { font-size: clamp(14px, 0.6vw + 12px, 16px); font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; min-width: 72px; text-align: center; }
+    .kbd-hint { font-size: 12px; color: var(--text-tertiary); display: flex; gap: 8px; align-items: center; }
+    .kbd { display: inline-block; padding: 3px 8px; border-radius: 5px; border: 1px solid var(--border-strong); background: rgba(255,255,255,0.04); font-family: var(--mono); font-size: 11px; }
+
+    @media (max-width: 1024px) {
+      .slide-body { grid-template-columns: 1fr; align-items: start; }
+      .slide-visual { min-height: clamp(140px, 20vh, 200px); max-height: 200px; }
+      .slide-visual svg { max-height: 160px; }
+    }
+    @media (max-width: 640px) {
+      :root { --sidebar-w: 0px; }
+      .sidebar { display: none; }
+      .deck { margin-left: 0; }
+      .slide { padding: 20px 16px 12px; }
+      .toolbar { padding-left: 16px; }
+      .kbd-hint { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+    @media print {
+      body { overflow: visible; background: white; color: #111; }
+      .ambient, .sidebar, .toolbar, .progress-bar, .slide-visual { display: none !important; }
+      .slide { position: relative !important; display: flex !important; opacity: 1 !important; visibility: visible !important; transform: none !important; left: 0; page-break-after: always; min-height: 90vh; padding: 40px; }
+      .slide-body { grid-template-columns: 1fr; }
+      h1 { -webkit-text-fill-color: #111; color: #111; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="ambient__orb ambient__orb--1" id="orb1"></div>
+    <div class="ambient__orb ambient__orb--2" id="orb2"></div>
+    <div class="ambient__grid"></div>
+  </div>
+  <div class="progress-bar"><div class="progress-bar__fill" id="progressFill"></div></div>
+  <nav class="sidebar" aria-label="幻灯片导航"><div class="sidebar__logo" title="video-work">VW</div></nav>
+
+  <main class="deck" id="deck">
+
+    <!-- 0 封面 -->
+    <section class="slide active" data-phase="intro" data-label="封面">
+      <div class="slide-scroll">
+        <div class="slide__meta">
+          <span class="phase-tag"><span class="phase-tag__dot"></span>VIDEO-WORK</span>
+          <span class="slide-num">01 / 11</span>
+        </div>
+        <div class="slide-body slide-body--full">
+          <div class="slide-content">
+            <h1>口播成片生产流程</h1>
+            <h2>从 Cursor 起稿到 Web Studio 远程渲染 — 完整管线一图读懂</h2>
+            <div class="pipeline" id="pipelineNav">
+              <button type="button" class="pipeline__step" data-goto="1"><div class="pipeline__step-num">01</div><div class="pipeline__step-title">起稿</div><div class="pipeline__step-sub">Skills · JSON5</div></button>
+              <button type="button" class="pipeline__step" data-goto="2"><div class="pipeline__step-num">02</div><div class="pipeline__step-title">审稿</div><div class="pipeline__step-sub">Review</div></button>
+              <button type="button" class="pipeline__step" data-goto="3"><div class="pipeline__step-num">03</div><div class="pipeline__step-title">确认</div><div class="pipeline__step-sub">定稿</div></button>
+              <button type="button" class="pipeline__step" data-goto="4"><div class="pipeline__step-num">04</div><div class="pipeline__step-title">GUI 加载</div><div class="pipeline__step-sub">Web Studio</div></button>
+              <button type="button" class="pipeline__step" data-goto="5"><div class="pipeline__step-num">05</div><div class="pipeline__step-title">远程 TTS</div><div class="pipeline__step-sub">MiniMax</div></button>
+              <button type="button" class="pipeline__step" data-goto="6"><div class="pipeline__step-num">06</div><div class="pipeline__step-title">LongCat</div><div class="pipeline__step-sub">对口型</div></button>
+              <button type="button" class="pipeline__step" data-goto="7"><div class="pipeline__step-num">07</div><div class="pipeline__step-title">底片+钩子</div><div class="pipeline__step-sub">background</div></button>
+              <button type="button" class="pipeline__step" data-goto="8"><div class="pipeline__step-num">08</div><div class="pipeline__step-title">全流程渲染</div><div class="pipeline__step-sub">成片</div></button>
+            </div>
+            <ul class="bullet-list">
+              <li><span class="icon">✦</span><span>内容阶段 <strong>Cursor Agent + Skills</strong></span></li>
+              <li><span class="icon">⚡</span><span>生产阶段 <strong>Web Studio</strong></span></li>
+            </ul>
+            <div class="hero-badge-row">
+              <span class="hero-badge">11 页 · 点击步骤跳转</span>
+              <span class="hero-badge">本页可上下滚动 · 空格翻页</span>
+            </div>
+            <div class="slide-visual slide-visual--banner" aria-hidden="true">
+              <svg viewBox="0 0 640 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs><linearGradient id="gFlow" x1="0" y1="0" x2="640" y2="0"><stop stop-color="#7c6cff"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+                <path class="anim-draw" d="M20 60 H600" stroke="url(#gFlow)" stroke-width="3" stroke-linecap="round"/>
+                <g class="anim-orbit"><circle cx="60" cy="60" r="14" fill="#7c6cff" opacity="0.9"/><circle cx="60" cy="60" r="22" stroke="#7c6cff" stroke-width="1" opacity="0.3" class="anim-pulse-ring"/></g>
+                <circle cx="130" cy="60" r="10" fill="#8b5cf6" class="anim-fade"/><circle cx="210" cy="60" r="10" fill="#6366f1" class="anim-fade" style="transition-delay:.15s"/><circle cx="290" cy="60" r="10" fill="#3b82f6" class="anim-fade" style="transition-delay:.3s"/><circle cx="370" cy="60" r="10" fill="#0ea5e9" class="anim-fade" style="transition-delay:.45s"/><circle cx="450" cy="60" r="10" fill="#22d3ee" class="anim-fade" style="transition-delay:.6s"/><circle cx="530" cy="60" r="10" fill="#34d399" class="anim-fade" style="transition-delay:.75s"/>
+                <text x="60" y="95" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="11" font-family="Inter,sans-serif">起稿</text>
+                <text x="210" y="95" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="11">审稿</text>
+                <text x="370" y="95" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="11">TTS</text>
+                <text x="530" y="95" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="11">成片</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1 起稿 -->
+    <section class="slide" data-phase="draft" data-label="起稿">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段一 · 起稿</span><span class="slide-num">02 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>选题、口播稿、分镜 JSON5</h1>
+          <h2>Agent 产出可加载的 scene 配置与口播正文</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">◇</span><span><span class="skill">trending-topic-scene-script</span> — 热点、素材、口播、<code>scene/*.json5</code></span></li>
+            <li><span class="icon">◇</span><span><span class="skill">oral-script-style</span> — 3 秒钩子、抖音节奏</span></li>
+            <li><span class="icon">📁</span><span>输出 <code>*_spoken_script.md</code> + <code>.json5</code></span></li>
+            <li><span class="icon">🎬</span><span>每镜 30–90 秒；首/尾镜 <code>bridge_after</code></span></li>
+          </ul>
+          <p class="note"><span class="note__icon">💡</span><span>/trending-topic-scene-script</span></p>
+        </div>
+        <div class="slide-visual anim-float" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="40" y="30" width="120" height="160" rx="12" stroke="#7c6cff" stroke-width="2" fill="rgba(124,108,255,0.08)"/><path class="anim-draw" d="M60 70h80M60 95h65M60 120h70M60 145h50" stroke="#a5b4fc" stroke-width="3" stroke-linecap="round"/><path d="M155 155l35 35" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/><path class="anim-draw" d="M155 190 L190 155" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" style="transition-delay:.6s"/><circle cx="175" cy="175" r="28" stroke="#38bdf8" stroke-width="1.5" opacity="0.4" class="anim-pulse-ring"/></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 2 审稿 -->
+    <section class="slide" data-phase="review" data-label="审稿">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段二 · 审稿</span><span class="slide-num">03 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>审校口播与分镜</h1>
+          <h2>改盘前须确认 — 默认只出报告</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">◇</span><span><span class="skill">spoken-script-review</span> — 逻辑、完播/互动</span></li>
+            <li><span class="icon">◇</span><span><span class="skill">chige-topic-logic-check</span> — 专题终检</span></li>
+            <li><span class="icon">✓</span><span>埋雷 / 树敌 / 递刀、合规、6–10 分钟</span></li>
+            <li><span class="icon">⚠</span><span>改 <code>scenes[].text</code> 需确认</span></li>
+          </ul>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><circle cx="110" cy="110" r="55" stroke="#38bdf8" stroke-width="3" fill="rgba(56,189,248,0.06)"/><path class="anim-draw" d="M152 152 L195 195" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/><path d="M85 110 L105 130 L135 90" stroke="#34d399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="anim-check"/><path d="M95 85h30M95 100h20" stroke="rgba(255,255,255,0.2)" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 3 确认 -->
+    <section class="slide" data-phase="confirm" data-label="确认">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段三 · 确认</span><span class="slide-num">04 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>定稿后进入 GUI</h1>
+          <h2>内容与配置对齐，再启动 Web Studio</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">☑</span><span><code>output_name</code> · <code>minimax</code> 参数</span></li>
+            <li><span class="icon">☑</span><span><code>canvas</code> · <code>disclaimer</code> · <code>hooks_defaults</code></span></li>
+            <li><span class="icon">☑</span><span>json5 与 spoken_script 一致</span></li>
+          </ul>
+        </div>
+        <div class="slide-visual anim-float" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="50" y="50" width="140" height="140" rx="16" stroke="#34d399" stroke-width="2" fill="rgba(52,211,153,0.06)"/><circle cx="120" cy="120" r="40" stroke="#34d399" stroke-width="2" opacity="0.5" class="anim-pulse-ring"/><path class="anim-check" d="M95 120 L115 140 L150 95" stroke="#34d399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="120" y="195" text-anchor="middle" fill="rgba(52,211,153,0.8)" font-size="14" font-weight="600">定稿</text></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 4 GUI -->
+    <section class="slide" data-phase="gui" data-label="GUI">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段四 · GUI</span><span class="slide-num">05 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>Web Studio 载入模版</h1>
+          <h2>127.0.0.1:8765 — 左栏编辑，右栏渲染</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">▶</span><span><code>python3 gui/web-studio/server.py</code></span></li>
+            <li><span class="icon">📂</span><span><strong>scene 模版</strong> → <strong>【加载】</strong></span></li>
+            <li><span class="icon">🎙</span><span>MiniMax <code>voice_id</code>、语速、情感</span></li>
+            <li><span class="icon">💾</span><span><strong>【应用分镜并编辑】</strong> 写回磁盘</span></li>
+          </ul>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 280 200" fill="none"><rect x="20" y="20" width="240" height="160" rx="10" stroke="#818cf8" stroke-width="2" fill="rgba(99,102,241,0.08)"/><rect x="20" y="20" width="240" height="28" rx="10" fill="rgba(99,102,241,0.2)"/><circle cx="38" cy="34" r="5" fill="#fb7185"/><circle cx="54" cy="34" r="5" fill="#fbbf24"/><circle cx="70" cy="34" r="5" fill="#34d399"/><rect x="32" y="58" width="70" height="108" rx="6" stroke="rgba(255,255,255,0.15)" stroke-width="1.5" fill="rgba(255,255,255,0.03)"/><rect x="110" y="58" width="138" height="108" rx="6" stroke="#7c6cff" stroke-width="1.5" fill="rgba(124,108,255,0.08)"/><rect x="120" y="72" width="90" height="8" rx="2" fill="rgba(255,255,255,0.15)" class="anim-fade"/><rect x="120" y="88" width="110" height="8" rx="2" fill="rgba(255,255,255,0.1)" class="anim-fade" style="transition-delay:.2s"/><rect x="120" y="130" width="60" height="22" rx="6" fill="#7c6cff" class="anim-fade" style="transition-delay:.4s"/></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 5 TTS -->
+    <section class="slide" data-phase="tts" data-label="TTS">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段五 · TTS</span><span class="slide-num">06 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>生成 voice 并试听</h1>
+          <h2>声音 OK 再进 LongCat</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">🔊</span><span><strong>【渲染全部分镜】</strong> → <code>voice/*_sNNN.mp3</code></span></li>
+            <li><span class="icon">🔑</span><span><code>account/minimax.env</code></span></li>
+            <li class="highlight"><span class="icon">★</span><span><strong>必做：逐镜试听 voice</strong></span></li>
+          </ul>
+          <p class="note"><span class="note__icon">⚠</span><span>不对 → 改参数或口播，重新 TTS</span></p>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><ellipse cx="120" cy="130" rx="35" ry="45" stroke="#f472b6" stroke-width="2" fill="rgba(244,114,182,0.08)"/><rect x="105" y="70" width="30" height="18" rx="8" stroke="#f472b6" stroke-width="2"/><g class="anim-wave" transform="translate(55,155)"><rect x="0" y="0" width="8" height="40" rx="4" fill="#7c6cff" transform-origin="4 40"/><rect x="16" y="0" width="8" height="55" rx="4" fill="#8b5cf6" transform-origin="20 55"/><rect x="32" y="0" width="8" height="35" rx="4" fill="#a78bfa" transform-origin="36 35"/><rect x="48" y="0" width="8" height="50" rx="4" fill="#38bdf8" transform-origin="52 50"/><rect x="64" y="0" width="8" height="30" rx="4" fill="#22d3ee" transform-origin="68 30"/><rect x="80" y="0" width="8" height="45" rx="4" fill="#34d399" transform-origin="84 45"/><rect x="96" y="0" width="8" height="38" rx="4" fill="#f472b6" transform-origin="100 38"/><rect x="112" y="0" width="8" height="52" rx="4" fill="#fb7185" transform-origin="116 52"/></g></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 6 LongCat -->
+    <section class="slide" data-phase="longcat" data-label="LongCat">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段六 · LongCat</span><span class="slide-num">07 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>参考图 + 分镜声音</h1>
+          <h2>WaveSpeed 对口型 → 拼接底片</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">📋</span><span><strong>【刷新计划】</strong> → <strong>【批量渲染】</strong></span></li>
+            <li><span class="icon">⏱</span><span>每镜 ≤15s 提交 WaveSpeed</span></li>
+            <li><span class="icon">🎞</span><span><code>longcat_stitched.mp4</code></span></li>
+          </ul>
+        </div>
+        <div class="slide-visual anim-float" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="50" y="40" width="140" height="160" rx="12" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.06)"/><ellipse cx="120" cy="95" rx="35" ry="42" stroke="#38bdf8" stroke-width="1.5" fill="rgba(56,189,248,0.1)"/><path d="M95 145 Q120 158 145 145" stroke="#38bdf8" stroke-width="2" fill="none" class="anim-draw"/><circle cx="105" cy="88" r="4" fill="#fff" opacity="0.8"/><circle cx="135" cy="88" r="4" fill="#fff" opacity="0.8"/><rect x="70" y="175" width="100" height="6" rx="3" fill="#7c6cff" opacity="0.6"><animate attributeName="width" values="20;100;20" dur="2s" repeatCount="indefinite"/></rect></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 7 钩子 -->
+    <section class="slide" data-phase="hooks" data-label="钩子">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段七 · 底片+钩子</span><span class="slide-num">08 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>绑定底片，插入钩子</h1>
+          <h2>background.media + hooks</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">🎬</span><span><code>background.media</code> → 底片</span></li>
+            <li><span class="icon">🪝</span><span><strong>【插入钩子】</strong> · hooks 配置</span></li>
+            <li><span class="icon">✨</span><span>热词 · <code>bridge_after</code></span></li>
+          </ul>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="40" y="50" width="160" height="120" rx="8" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/><path d="M120 30 C120 30 145 55 145 80 C145 95 133 105 120 105 C107 105 95 95 95 80 C95 55 120 30 120 30Z" stroke="#fbbf24" stroke-width="2.5" fill="rgba(251,191,36,0.15)" class="anim-float"/><rect x="55" y="65" width="90" height="36" rx="6" fill="rgba(251,191,36,0.25)" stroke="#fbbf24" stroke-width="1.5" class="anim-fade" style="transition-delay:.3s"/><text x="100" y="88" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="600">HOOK</text></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 8 成片 -->
+    <section class="slide" data-phase="render" data-label="成片">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>阶段八 · 渲染</span><span class="slide-num">09 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>字幕 · 钩子 · 品牌 → 成片</h1>
+          <h2>保存后再点全流程渲染</h2>
+          <ul class="bullet-list">
+            <li><span class="icon">🚀</span><span><strong>【渲染全部分镜（全流程）】</strong></span></li>
+            <li><span class="icon">📤</span><span><code>output/.../video.mp4</code></span></li>
+            <li><span class="icon">🔗</span><span><strong>【刷新预览】</strong> · <strong>【全镜拼接】</strong></span></li>
+          </ul>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="45" y="55" width="150" height="100" rx="8" stroke="#34d399" stroke-width="2" fill="rgba(52,211,153,0.06)"/><polygon points="105,105 105,85 130,105" fill="#34d399" class="anim-fade"/><circle cx="120" cy="105" r="32" stroke="#34d399" stroke-width="1" opacity="0.3" class="anim-pulse-ring"/><rect x="55" y="165" width="130" height="8" rx="4" fill="rgba(255,255,255,0.1)"/><rect x="55" y="165" width="90" height="8" rx="4" fill="#34d399"><animate attributeName="width" values="0;130;130" dur="3s" repeatCount="indefinite"/></rect></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 9 Skills -->
+    <section class="slide" data-phase="skills" data-label="Skills">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>附录 · Skills</span><span class="slide-num">10 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>Skill 与路径对照</h1>
+          <h2>内容 Skills · 生产路径</h2>
+          <div class="two-col">
+            <div class="glass-card"><h3>内容阶段</h3><ul class="bullet-list"><li><span class="icon">·</span><span><span class="skill">trending-topic-scene-script</span></span></li><li><span class="icon">·</span><span><span class="skill">spoken-script-review</span></span></li><li><span class="icon">·</span><span><span class="skill">scene-material-search</span></span></li></ul></div>
+            <div class="glass-card"><h3>关键路径</h3><ul class="bullet-list"><li><span class="icon">·</span><span><code>voice/*_sNNN.mp3</code></span></li><li><span class="icon">·</span><span><code>longcat_stitched.mp4</code></span></li><li><span class="icon">·</span><span><code>output/.../video.mp4</code></span></li></ul></div>
+          </div>
+        </div>
+        <div class="slide-visual" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><circle cx="120" cy="120" r="28" fill="#7c6cff" opacity="0.9"/><circle cx="120" cy="120" r="45" stroke="#7c6cff" stroke-width="1" opacity="0.3" class="anim-spin-slow"/><circle cx="60" cy="80" r="12" fill="#38bdf8" class="anim-fade"/><circle cx="180" cy="80" r="12" fill="#34d399" class="anim-fade" style="transition-delay:.2s"/><circle cx="60" cy="160" r="12" fill="#fbbf24" class="anim-fade" style="transition-delay:.4s"/><circle cx="180" cy="160" r="12" fill="#f472b6" class="anim-fade" style="transition-delay:.6s"/><path class="anim-draw" d="M72 88 L108 108 M168 88 L132 108 M72 152 L108 132 M168 152 L132 132" stroke="rgba(255,255,255,0.25)" stroke-width="1.5"/></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 10 清单 -->
+    <section class="slide" data-phase="checklist" data-label="清单">
+      <div class="slide-scroll">
+      <div class="slide__meta"><span class="phase-tag"><span class="phase-tag__dot"></span>附录 · 清单</span><span class="slide-num">11 / 11</span></div>
+      <div class="slide-body">
+        <div class="slide-content">
+          <h1>上线前逐项勾选</h1>
+          <h2>点击标记完成 — 本地保存</h2>
+          <div class="checklist" id="checklist">
+            <div class="check-item" data-id="c1"><div class="check-box">✓</div><span class="check-item__text">口播定稿 + review 通过</span></div>
+            <div class="check-item" data-id="c2"><div class="check-box">✓</div><span class="check-item__text">voice 逐镜试听 OK</span></div>
+            <div class="check-item" data-id="c3"><div class="check-box">✓</div><span class="check-item__text">底片写入 background.media</span></div>
+            <div class="check-item" data-id="c4"><div class="check-box">✓</div><span class="check-item__text">钩子 id 与配置对应</span></div>
+            <div class="check-item" data-id="c5"><div class="check-box">✓</div><span class="check-item__text">disclaimer / global_brand</span></div>
+            <div class="check-item" data-id="c6"><div class="check-box">✓</div><span class="check-item__text">PREFLIGHT_CHECKS 预检</span></div>
+          </div>
+        </div>
+        <div class="slide-visual anim-float" aria-hidden="true">
+          <svg viewBox="0 0 240 240" fill="none"><rect x="55" y="40" width="130" height="160" rx="10" stroke="#34d399" stroke-width="2" fill="rgba(52,211,153,0.05)"/><g transform="translate(75,65)"><rect width="90" height="14" rx="4" fill="rgba(255,255,255,0.08)"/><path d="M4 10 L8 14 L18 4" stroke="#34d399" stroke-width="2" fill="none"/></g><g transform="translate(75,90)"><rect width="90" height="14" rx="4" fill="rgba(255,255,255,0.08)"/><path d="M4 10 L8 14 L18 4" stroke="#34d399" stroke-width="2" fill="none" opacity="0.7"/></g><g transform="translate(75,115)"><rect width="90" height="14" rx="4" fill="rgba(255,255,255,0.08)"/><rect x="4" y="4" width="10" height="10" rx="2" stroke="#fbbf24" stroke-width="1.5" fill="none"><animate attributeName="stroke-dashoffset" values="20;0" dur="1.5s" repeatCount="indefinite"/></rect></g><g transform="translate(75,140)"><rect width="90" height="14" rx="4" fill="rgba(255,255,255,0.06)"/></g><g transform="translate(75,165)"><rect width="90" height="14" rx="4" fill="rgba(255,255,255,0.06)"/></g></svg>
+        </div>
+      </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="toolbar">
+    <div class="toolbar__left">
+      <button type="button" class="btn btn--ghost" id="btnFirst">首页</button>
+      <button type="button" class="btn" id="prev">← 上一页</button>
+    </div>
+    <div class="toolbar__progress" id="progress">1 / 11</div>
+    <div class="toolbar__right">
+      <span class="kbd-hint"><span class="kbd">←</span><span class="kbd">→</span> 翻页 · <span class="kbd">F</span> 全屏</span>
+      <button type="button" class="btn btn--primary" id="next">下一页 →</button>
+      <button type="button" class="btn btn--ghost" id="btnFs" title="全屏">⛶</button>
+    </div>
+  </footer>
+
+  <script>
+    const slides = [...document.querySelectorAll(".slide")];
+    const sidebar = document.querySelector(".sidebar");
+    const progressEl = document.getElementById("progress");
+    const progressFill = document.getElementById("progressFill");
+    const orb1 = document.getElementById("orb1");
+    const orb2 = document.getElementById("orb2");
+    let idx = 0;
+
+    slides.forEach((s, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "nav-dot" + (i === 0 ? " active" : "");
+      btn.dataset.label = s.dataset.label || `第 ${i + 1} 页`;
+      btn.setAttribute("aria-label", btn.dataset.label);
+      btn.addEventListener("click", () => go(i));
+      sidebar.appendChild(btn);
+    });
+    const navDots = [...document.querySelectorAll(".nav-dot")];
+
+    const phaseColors = {
+      intro: ["#7c6cff", "#38bdf8"], draft: ["#a78bfa", "#7c6cff"], review: ["#38bdf8", "#22d3ee"],
+      confirm: ["#34d399", "#38bdf8"], gui: ["#818cf8", "#6366f1"], tts: ["#f472b6", "#fb7185"],
+      longcat: ["#38bdf8", "#0ea5e9"], hooks: ["#fbbf24", "#f59e0b"], render: ["#34d399", "#10b981"],
+      skills: ["#7c6cff", "#a78bfa"], checklist: ["#34d399", "#6ee7b7"],
+    };
+
+    function setAmbient(phase) {
+      const c = phaseColors[phase] || phaseColors.intro;
+      orb1.style.background = `radial-gradient(circle, ${c[0]} 0%, transparent 70%)`;
+      orb2.style.background = `radial-gradient(circle, ${c[1]} 0%, transparent 70%)`;
+    }
+
+    function getActiveScrollEl() {
+      return slides[idx]?.querySelector(".slide-scroll");
+    }
+
+    function isScrollAtBottom(el) {
+      if (!el) return true;
+      return el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+    }
+
+    function go(i, direction) {
+      if (i === idx || i < 0 || i >= slides.length) return;
+      const dir = direction ?? (i > idx ? 1 : -1);
+      const prev = slides[idx];
+      prev.classList.remove("active");
+      if (dir < 0) prev.classList.add("exit-left");
+      setTimeout(() => prev.classList.remove("exit-left"), 450);
+      idx = i;
+      slides[idx].classList.add("active");
+      const scrollEl = getActiveScrollEl();
+      if (scrollEl) scrollEl.scrollTop = 0;
+      navDots.forEach((d, n) => d.classList.toggle("active", n === idx));
+      progressEl.textContent = `${idx + 1} / ${slides.length}`;
+      progressFill.style.width = `${((idx + 1) / slides.length) * 100}%`;
+      setAmbient(slides[idx].dataset.phase);
+      history.replaceState(null, "", `#${idx + 1}`);
+    }
+
+    document.getElementById("prev").onclick = () => go(idx - 1, -1);
+    document.getElementById("next").onclick = () => go(idx + 1, 1);
+    document.getElementById("btnFirst").onclick = () => go(0, -1);
+    document.querySelectorAll(".pipeline__step").forEach(btn => btn.addEventListener("click", () => go(Number(btn.dataset.goto), 1)));
+
+    document.addEventListener("keydown", (e) => {
+      const scrollEl = getActiveScrollEl();
+      const atBottom = isScrollAtBottom(scrollEl);
+      const atTop = !scrollEl || scrollEl.scrollTop < 8;
+
+      if (e.key === " " || e.key === "PageDown") {
+        if (e.key === " " && scrollEl && !atBottom) {
+          scrollEl.scrollBy({ top: scrollEl.clientHeight * 0.85, behavior: "smooth" });
+          e.preventDefault();
+          return;
+        }
+        if (atBottom) { e.preventDefault(); go(idx + 1, 1); }
+        return;
+      }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(idx + 1, 1); }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        if (e.key === "PageUp" && scrollEl && !atTop) {
+          scrollEl.scrollBy({ top: -scrollEl.clientHeight * 0.85, behavior: "smooth" });
+          e.preventDefault();
+          return;
+        }
+        go(idx - 1, -1);
+      }
+      if (e.key === "Home") go(0, -1);
+      if (e.key === "End") go(slides.length - 1, 1);
+      if (e.key === "f" || e.key === "F") toggleFs();
+    });
+
+    function toggleFs() {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+    document.getElementById("btnFs").onclick = toggleFs;
+
+    document.addEventListener("mousemove", (e) => {
+      const x = (e.clientX / window.innerWidth - 0.5) * 30;
+      const y = (e.clientY / window.innerHeight - 0.5) * 30;
+      orb1.style.transform = `translate(${x}px, ${y}px)`;
+      orb2.style.transform = `translate(${-x * 0.6}px, ${-y * 0.6}px)`;
+    });
+
+    const CK = "vw-workflow-checklist";
+    const saved = JSON.parse(localStorage.getItem(CK) || "{}");
+    document.querySelectorAll(".check-item").forEach(el => {
+      if (saved[el.dataset.id]) el.classList.add("done");
+      el.addEventListener("click", () => {
+        el.classList.toggle("done");
+        saved[el.dataset.id] = el.classList.contains("done");
+        localStorage.setItem(CK, JSON.stringify(saved));
+      });
+    });
+
+    const hash = parseInt(location.hash.replace("#", ""), 10);
+    if (hash >= 1 && hash <= slides.length) go(hash - 1);
+    setAmbient("intro");
+    progressFill.style.width = `${(1 / slides.length) * 100}%`;
+  </script>
+</body>
+</html>

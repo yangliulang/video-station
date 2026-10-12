@@ -1,8 +1,6 @@
 """
-LongCat 批量口播：按模版扫描 voice 下已生成片段；提交时把每镜源口播按完整句末切为
-多段（每段目标约 20s、可短于 20s，且**任何一段都不超过 20s 硬上限**，见
-LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC），逐段远程渲染后本地拼接为 ``sNNN.mp4``，
-使每镜成片总时长与源口播一致。
+LongCat 批量口播：按模版扫描 voice 下已生成片段；提交时默认只截取每镜源口播开头
+15 秒（短音频则取全长）上传给 WaveSpeed，远端渲染后落盘为 ``sNNN.mp4``。
 「拼接成片」优先读 manifest；无 manifest 时按模版 plan 补源口播时长以生成镜后留白，并回退扫描 sNNN/brNNN.mp4。
 """
 from __future__ import annotations
@@ -39,10 +37,9 @@ from load_json_config import scene_skips_render_continue, truncate_scenes_at_ren
 _FFPROBE = shutil.which("ffprobe") or "ffprobe"
 _FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
-# 批量提交远端时目标约 N 秒；优先在完整句末截断，但**任何一段都不得超过硬上限 20s**
-# （远端 LongCat 单次提交音频上限）。硬上限等于目标，确保切片时长 ≤ 20s。
-LONGCAT_BATCH_SUBMIT_AUDIO_SEC = 20.0
-LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC = 20.0
+# 批量提交远端时仅取源音频开头 N 秒；短音频则取全长。
+LONGCAT_BATCH_SUBMIT_AUDIO_SEC = 15.0
+LONGCAT_BATCH_SUBMIT_AUDIO_HARD_MAX_SEC = 15.0
 
 # 句末标点（与 pipeline 字幕分句一致的主句界）
 _SUBMIT_SENTENCE_END_RE = re.compile(r"[^。！？!?]+[。！？!?]?")
@@ -204,6 +201,19 @@ def plan_submit_audio_clips(
                         }
                     )
     return clips
+
+
+def plan_submit_audio_head_clip(
+    source_duration_sec: float,
+    *,
+    max_sec: float = LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
+) -> list[dict[str, Any]]:
+    """仅提交源口播开头一段；用于批量 LongCat 远端提交。"""
+    src = max(0.0, float(source_duration_sec))
+    if src <= 1e-6:
+        return []
+    dur = min(src, max(0.12, float(max_sec)))
+    return [{"clip_index": 0, "offset_sec": 0.0, "duration_sec": round(dur, 4)}]
 
 
 def estimate_submit_duration_sec(
@@ -701,7 +711,7 @@ def build_voice_segments_plan(
         audio_dur = ffprobe_duration(audio_path) if audio_exists else 0.0
         spoken = scene_narration_text(sc)
         submit_clips = (
-            plan_submit_audio_clips(audio_dur, spoken, target_sec=submit_audio_sec)
+            plan_submit_audio_head_clip(audio_dur, max_sec=submit_audio_sec)
             if audio_exists and audio_dur > 0
             else []
         )
@@ -756,7 +766,7 @@ def build_voice_segments_plan(
             if has_tts and tts_path is not None:
                 tts_dur = ffprobe_duration(tts_path)
                 tts_clips = (
-                    plan_submit_audio_clips(tts_dur, btxt, target_sec=submit_audio_sec)
+                    plan_submit_audio_head_clip(tts_dur, max_sec=submit_audio_sec)
                     if tts_dur > 0
                     else []
                 )
@@ -1262,8 +1272,10 @@ def batch_job_new() -> str:
             "created": time.time(),
             "segments_total": 0,
             "segments_done": 0,
+            "segments_failed": 0,
             "current": "",
             "error": None,
+            "errors": [],
             "outputs": [],
         }
     return jid
@@ -1275,6 +1287,25 @@ def batch_job_update(jid: str, **kwargs: Any) -> None:
         if not j:
             return
         j.update(kwargs)
+
+
+def batch_job_append_error(jid: str, message: str) -> list[str]:
+    """Record one non-fatal segment error on a batch job and return all errors."""
+    msg = str(message or "").strip()
+    if not msg:
+        return []
+    with _batch_lock:
+        j = _batch_jobs.get(jid)
+        if not j:
+            return []
+        errors = j.get("errors")
+        if not isinstance(errors, list):
+            errors = []
+        errors.append(msg)
+        j["errors"] = errors
+        j["segments_failed"] = int(j.get("segments_failed") or 0) + 1
+        j["error"] = msg
+        return list(errors)
 
 
 def batch_job_get(jid: str) -> dict[str, Any] | None:

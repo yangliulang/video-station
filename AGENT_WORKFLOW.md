@@ -4,6 +4,8 @@
 
 **流水线入口（文件名即阶段）**：根模板 `scene/pipeline_scene_template.json5`（配套说明：`docs/pipeline_scene_template.usage.md`）→ 起盘 `scripts/topic/pipeline_04_scaffold_topic.py` → 渲染 `scripts/render/pipeline_07_render_video.py`（主题侧配置仍为 `material/日期_主题/config_scenes.json`）。
 
+**Remotion Expert 包装（tzfilm-v7）** 已迁移至 sibling 仓库 **`RemationCat/`**（桌面 `RemationCat`）。本仓库只产出 `output/` 与 `scene/*.json5`；剪辑、预设与渲染见 [`docs/REMOTION.md`](docs/REMOTION.md) 与 RemationCat 内 `README.md`、`.cursor/skills/remotion-governance/SKILL.md`。
+
 ## 零、必读规则文档（流程升级）
 
 自动化执行前必须遵守的细则见：

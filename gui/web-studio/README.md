@@ -12,7 +12,13 @@
 
 ```bash
 pip install -r gui/web-studio/requirements.txt
-python3 gui/web-studio/server.py
+./gui/web-studio/start.sh
+```
+
+或前台调试（Ctrl+C 停止）：
+
+```bash
+./gui/web-studio/start.sh --foreground
 ```
 
 浏览器打开：<http://127.0.0.1:8765>
@@ -22,6 +28,8 @@ python3 gui/web-studio/server.py
 ```bash
 ./gui/web-studio/stop.sh
 ```
+
+**说明：** 请勿依赖 Cursor Agent 后台任务启动服务——Agent 会话结束后子进程可能被系统回收。请在本机「终端」执行 `./gui/web-studio/start.sh`，或 `--foreground` 保持窗口不关。
 
 开发态已内置页面热刷新：当 `gui/web-studio/server.py` 或 `gui/web-studio/static/` 下代码文件发生变化时，浏览器页面会自动刷新。
 

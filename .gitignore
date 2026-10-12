@@ -18,6 +18,14 @@ output/
 .DS_Store
 __pycache__/
 
+# Node 依赖与构建缓存（任何层级）
+node_modules/
+**/node_modules/
+**/.cache/
+*.log
+.env
+
+
 # gui/web-studio 本地运行态与凭据
 gui/web-studio/.runtime/
 gui/web-studio/ecs.env

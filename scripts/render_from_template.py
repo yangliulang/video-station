@@ -5,7 +5,7 @@
   1. 各镜 MiniMax T2A（需 account/minimax.env 中 MINIMAX_TTS_VOICE_ID 或场景 minimax.voice_id / --voice-id）
   2. 输出 voice/<stem>_sNNN.mp3，并写入 scenes[].audio
   3. 写出 scene/.<stem>.pipeline.json
-  4. 调用 pipeline_07_render_video 成片（字幕 / 角标 / BGM 等按模版）
+  4. 默认调用 pipeline_07_render_video 成片；也可只拼接并落盘完整口播音频
 
 用法（建议在 video-work 根目录执行）：
 
@@ -18,6 +18,7 @@
 
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --voice-id 已有音色ID
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --skip-render
+  python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --audio-only
   python3 scripts/render_from_template.py scene/pipeline_scene_template.json5 --no-minimax-cache
 
 依赖与说明见 scripts/minimax/pipeline_06_minimax_tts_render.py、account/minimax.env、requirements.txt。
@@ -29,6 +30,7 @@ import argparse
 import os
 import select
 import shutil
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -41,6 +43,7 @@ if str(SCRIPTS / "common") not in sys.path:
     sys.path.insert(0, str(SCRIPTS / "common"))
 
 from load_json_config import load_json_config  # noqa: E402  # type: ignore[import-untyped]
+from load_json_config import scene_skips_render_continue  # noqa: E402
 from minimax.pipeline_06_minimax_tts_render import run  # noqa: E402
 
 
@@ -522,6 +525,112 @@ def resolve_template_path(arg: str) -> Path:
     )
 
 
+def _default_audio_output(cfg: dict) -> Path:
+    """按 output_name 同目录生成 `<视频名>_spoken.mp3`（浏览器预览比 m4a 更稳）。"""
+    raw = str(cfg.get("output_name") or "").strip().replace("\\", "/")
+    if not raw or raw.startswith("/") or ".." in Path(raw).parts:
+        raise SystemExit("模版根级 output_name 为空或非法，无法确定拼接口播音频路径")
+    rel = Path(raw)
+    stem = rel.stem or "video"
+    return VIDEO_WORK / "output" / rel.parent / f"{stem}_spoken.mp3"
+
+
+def _resolve_audio_output(arg: str | None, cfg: dict) -> Path:
+    out = Path(arg).expanduser() if arg else _default_audio_output(cfg)
+    if not out.is_absolute():
+        out = VIDEO_WORK / out
+    out = out.resolve()
+    output_root = (VIDEO_WORK / "output").resolve()
+    try:
+        out.relative_to(output_root)
+    except ValueError as e:
+        raise SystemExit("拼接口播音频必须保存到 video-work/output/ 目录内") from e
+    if out.suffix.lower() not in {".mp3", ".m4a", ".mp4"}:
+        raise SystemExit("拼接口播音频输出仅支持 .mp3 / .m4a / .mp4")
+    return out
+
+
+def _concat_pipeline_narration(cfg_path: Path, output_path: Path) -> None:
+    """按分镜顺序拼接 pipeline_06 落盘的旁白；有 bridge 口播时紧随本镜加入。"""
+    pipeline_path = cfg_path.parent / f".{cfg_path.stem}.pipeline.json"
+    cfg = load_json_config(pipeline_path)
+    scenes = cfg.get("scenes")
+    if not isinstance(scenes, list):
+        raise SystemExit(f"中间配置 scenes 无效: {pipeline_path}")
+
+    parts: list[Path] = []
+    for i, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict) or scene_skips_render_continue(scene):
+            continue
+        audio = str(scene.get("audio") or "").strip()
+        if not audio:
+            raise SystemExit(f"镜{i}未生成 audio，无法拼接完整口播")
+        audio_path = (VIDEO_WORK / audio).resolve()
+        if not audio_path.is_file():
+            raise SystemExit(f"镜{i}音频不存在: {audio}")
+        parts.append(audio_path)
+        bridge = scene.get("bridge_after")
+        if isinstance(bridge, dict):
+            bridge_audio = str(bridge.get("_pipeline_bridge_tts_mp3") or "").strip()
+            if bridge_audio:
+                bridge_path = (VIDEO_WORK / bridge_audio).resolve()
+                if not bridge_path.is_file():
+                    raise SystemExit(f"镜{i} bridge 口播音频不存在: {bridge_audio}")
+                parts.append(bridge_path)
+
+    if not parts:
+        raise SystemExit("没有可拼接的口播音频")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit("未找到 ffmpeg，无法拼接口播音频")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    inputs: list[str] = []
+    filters: list[str] = []
+    # 源多为 MiniMax 32k mono mp3；统一到 44.1k mono 再一次编码，避免分段 AAC 时基/浏览器试听异常
+    for i, part in enumerate(parts):
+        inputs.extend(["-i", str(part)])
+        filters.append(
+            f"[{i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=mono[a{i}]"
+        )
+    labels = "".join(f"[a{i}]" for i in range(len(parts)))
+    filters.append(f"{labels}concat=n={len(parts)}:v=0:a=1[outa]")
+    ext = output_path.suffix.lower()
+    if ext == ".mp3":
+        encode = [
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-write_xing",
+            "1",
+        ]
+    else:
+        encode = [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+        ]
+    cmd = [
+        ffmpeg,
+        "-y",
+        *inputs,
+        "-filter_complex",
+        ";".join(filters),
+        "-map",
+        "[outa]",
+        *encode,
+        str(output_path),
+    ]
+    print(f"\n拼接口播音频 · {len(parts)} 段 → {output_path.relative_to(VIDEO_WORK)}", flush=True)
+    proc = subprocess.run(cmd, cwd=str(VIDEO_WORK), check=False)
+    if proc.returncode != 0:
+        raise SystemExit(proc.returncode)
+    print(f"完整口播音频已落盘: {output_path.relative_to(VIDEO_WORK)}", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description="模版驱动全流程：MiniMax 分镜 T2A + 成片渲染（需配置 voice_id）",
@@ -537,6 +646,18 @@ def main() -> None:
         "--skip-render",
         action="store_true",
         help="只生成旁白 MP3 与 .pipeline.json，不调用 pipeline_07",
+    )
+    ap.add_argument(
+        "--audio-only",
+        action="store_true",
+        help="生成各镜旁白后拼接为完整口播音频并落盘，不调用 pipeline_07 渲染视频",
+    )
+    ap.add_argument(
+        "--audio-output",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="完整口播音频路径，须位于 output/ 内；默认取 output_name 同目录的 <stem>_spoken.m4a",
     )
     ap.add_argument(
         "--voice-id",
@@ -557,6 +678,10 @@ def main() -> None:
         help="跳过缓存相关交互（MiniMax 远程/本地 或 本机 TTS 强制/允许；默认按允许缓存）",
     )
     ns = ap.parse_args()
+    if ns.skip_render and ns.audio_only:
+        ap.error("--skip-render 与 --audio-only 不能同时使用")
+    if ns.audio_output and not ns.audio_only:
+        ap.error("--audio-output 仅可与 --audio-only 一起使用")
 
     cfg_path = resolve_template_path(ns.template)
     cfg = load_json_config(cfg_path.resolve())
@@ -578,10 +703,15 @@ def main() -> None:
 
     run(
         cfg_path,
-        skip_render=ns.skip_render,
+        skip_render=ns.skip_render or ns.audio_only,
         reuse_voice_id=ns.voice_id,
         argv=argv_for_cache,
     )
+    if ns.audio_only:
+        _concat_pipeline_narration(
+            cfg_path,
+            _resolve_audio_output(ns.audio_output, cfg),
+        )
 
 
 if __name__ == "__main__":

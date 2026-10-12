@@ -102,6 +102,7 @@ from minimax_voice_cache import (  # noqa: E402
 )
 from pipeline_05_minimax_voice import (  # noqa: E402
     load_minimax_env_from_file,
+    minimax_pronunciation_dict_from_cfg,
     minimax_voice_setting_from_cfg,
     t2a_v2_endpoint_url,
     t2a_v2_to_mp3,
@@ -303,6 +304,7 @@ def _t2a_v2_remote(
     vol: float = 1.0,
     pitch: float = 0.0,
     emotion: str | None = None,
+    pronunciation_dict: dict[str, Any] | None = None,
 ) -> None:
     url = t2a_v2_endpoint_url()
     _log_stderr_line(f"POST {url}", indent=4, tone="dim")
@@ -317,6 +319,7 @@ def _t2a_v2_remote(
             vol=vol,
             pitch=pitch,
             emotion=emotion,
+            pronunciation_dict=pronunciation_dict,
         )
 
     _stderr_spinner_while(run, label="MiniMax T2A 合成中…")
@@ -552,6 +555,7 @@ def run(
     minimax_cfg = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
     model = str(minimax_cfg.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
     t2a_sp, t2a_vol, t2a_pitch, t2a_emotion = minimax_voice_setting_from_cfg(minimax_cfg)
+    t2a_pron = minimax_pronunciation_dict_from_cfg(minimax_cfg)
 
     cli_vid = (reuse_voice_id or "").strip()
     env_vid = os.environ.get("MINIMAX_TTS_VOICE_ID", "").strip()
@@ -585,6 +589,12 @@ def run(
             f"voice_id={voice_id}  "
             f"speed={t2a_sp}  vol={t2a_vol}  pitch={t2a_pitch}"
             + (f"  emotion={t2a_emotion}" if t2a_emotion else ""),
+            tone="dim",
+        )
+    if t2a_pron:
+        _log_stderr_line(
+            "MiniMax：pronunciation_dict.tone  "
+            + " · ".join(str(x) for x in t2a_pron.get("tone") or []),
             tone="dim",
         )
 
@@ -629,6 +639,7 @@ def run(
                 vol=t2a_vol,
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
             )
             tid_b = t2a_identity(
                 body_text,
@@ -638,6 +649,7 @@ def run(
                 vol=t2a_vol,
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
             )
             if cache_on:
                 miss_title = t2a_cache_miss_reason(abs_title, tid_t)
@@ -663,6 +675,7 @@ def run(
                         vol=t2a_vol,
                         pitch=t2a_pitch,
                         emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                     )
                     save_t2a_sidecar(abs_title, tid_t)
             else:
@@ -678,6 +691,7 @@ def run(
                     vol=t2a_vol,
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                 )
                 save_t2a_sidecar(abs_title, tid_t)
             if cache_on:
@@ -704,6 +718,7 @@ def run(
                         vol=t2a_vol,
                         pitch=t2a_pitch,
                         emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                     )
                     save_t2a_sidecar(abs_body, tid_b)
             else:
@@ -719,6 +734,7 @@ def run(
                     vol=t2a_vol,
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                 )
                 save_t2a_sidecar(abs_body, tid_b)
             sil = vw / MINIMAX_VOICE_DIR / f"_{stem}_gap_{i:03d}.mp3"
@@ -743,6 +759,7 @@ def run(
                 vol=t2a_vol,
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
             )
             if cache_on:
                 miss_one = t2a_cache_miss_reason(abs_mp3, tid)
@@ -768,6 +785,7 @@ def run(
                         vol=t2a_vol,
                         pitch=t2a_pitch,
                         emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                     )
                     save_t2a_sidecar(abs_mp3, tid)
             else:
@@ -783,6 +801,7 @@ def run(
                     vol=t2a_vol,
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                 )
                 save_t2a_sidecar(abs_mp3, tid)
         sc["audio"] = rel.as_posix()
@@ -800,6 +819,7 @@ def run(
                 vol=t2a_vol,
                 pitch=t2a_pitch,
                 emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
             )
             if cache_on:
                 miss_br = t2a_cache_miss_reason(abs_br, tid_br)
@@ -825,6 +845,7 @@ def run(
                         vol=t2a_vol,
                         pitch=t2a_pitch,
                         emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                     )
                     save_t2a_sidecar(abs_br, tid_br)
             else:
@@ -840,6 +861,7 @@ def run(
                     vol=t2a_vol,
                     pitch=t2a_pitch,
                     emotion=t2a_emotion,
+                pronunciation_dict=t2a_pron,
                 )
                 save_t2a_sidecar(abs_br, tid_br)
             br["_pipeline_bridge_tts_mp3"] = rel_br.as_posix()

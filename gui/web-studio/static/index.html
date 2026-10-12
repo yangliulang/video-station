@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Web Studio · 分镜编辑</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css?v=139" />
+  <link rel="stylesheet" href="/styles.css?v=140" />
 </head>
 <body>
   <header class="top">
@@ -99,6 +99,26 @@
               <input type="number" id="cfgMinimaxSpeed" min="0.5" max="2.5" step="0.01" placeholder="1.04" aria-describedby="rootMinimaxTtsParamsHint" />
             </label>
             <label class="hw-fld root-minimax-tts-fld">
+              <span class="hw-lbl">音量 <code>minimax.vol</code></span>
+              <select id="cfgMinimaxVol" aria-describedby="rootMinimaxTtsParamsHint" title="限定 1.5～2.5，越大越响">
+                <option value="">（默认 1）</option>
+                <option value="1.5">1.5</option>
+                <option value="1.8">1.8</option>
+                <option value="2">2.0</option>
+                <option value="2.2">2.2</option>
+                <option value="2.5">2.5</option>
+              </select>
+            </label>
+            <label class="hw-fld root-minimax-tts-fld">
+              <span class="hw-lbl">音高 <code>minimax.pitch</code></span>
+              <select id="cfgMinimaxPitch" aria-describedby="rootMinimaxTtsParamsHint" title="限定 2～4，越大越亮/高亢">
+                <option value="">（默认 0）</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label class="hw-fld root-minimax-tts-fld">
               <span class="hw-lbl">情感 <code>minimax.emotion</code></span>
               <select id="cfgMinimaxEmotion" aria-describedby="rootMinimaxTtsParamsHint">
                 <option value="">（不指定）</option>
@@ -113,7 +133,7 @@
               </select>
             </label>
           </div>
-          <p class="hint root-minimax-voice-hint" id="rootMinimaxTtsParamsHint">选项来自 <code>account/minimax.env</code> 的 <code>MINIMAX_TTS_VOICE_ID</code> / <code>MINIMAX_TTS_VOICE_ID_*</code>；按<strong>当前模版路径</strong>单独记忆。非空时全流程渲染会带 <code>--voice-id</code>（覆盖环境变量与模版里的音色）。勾选「本机 TTS」时 MiniMax 不参与，此项无效。<strong>语速 / 情感</strong>写入模版根级 <code>minimax.speed</code> · <code>minimax.emotion</code>，与 JSON 一致；留空保存则不在模版中保留该键（沿用管线默认）。口播正文内括号语气词（如 <code>(sighs)</code>）见下方分镜编辑器「插入语气词」，仅支持 <code>minimax.model</code> 为 <code>speech-2.8-hd</code> 或 <code>speech-2.8-turbo</code>。</p>
+          <p class="hint root-minimax-voice-hint" id="rootMinimaxTtsParamsHint">选项来自 <code>account/minimax.env</code> 的 <code>MINIMAX_TTS_VOICE_ID</code> / <code>MINIMAX_TTS_VOICE_ID_*</code>；按<strong>当前模版路径</strong>单独记忆。非空时全流程渲染会带 <code>--voice-id</code>（覆盖环境变量与模版里的音色）。勾选「本机 TTS」时 MiniMax 不参与，此项无效。<strong>语速 / 音量 / 音高 / 情感</strong>写入模版根级 <code>minimax.speed</code> · <code>minimax.vol</code> · <code>minimax.pitch</code> · <code>minimax.emotion</code>，与 JSON 一致并进入 MiniMax T2A <code>voice_setting</code>；留空保存则不在模版中保留该键（沿用管线默认：vol=1、pitch=0）。<code>vol</code> 下拉限定 <strong>1.5～2.5</strong>，<code>pitch</code> 下拉限定 <strong>2～4</strong>，避免手填越界。口播正文内括号语气词（如 <code>(sighs)</code>）见下方分镜编辑器「插入语气词」，仅支持 <code>minimax.model</code> 为 <code>speech-2.8-hd</code> 或 <code>speech-2.8-turbo</code>。</p>
         </div>
 
         <fieldset class="hw-fs root-canvas-fs" aria-labelledby="legendRootCanvas">
@@ -604,6 +624,8 @@
                   <option value="study_talkhead_clasped_v1">书房口播（交叠手·稳态 · seed 123）</option>
                   <option value="study_talkhead_clasped_v2">书房口播 v2（净齿·表情丰富·利落手势·眼部稳定 · seed 123）</option>
                   <option value="study_talkhead_clasped_v3">书房口播 v3（强化闭嘴无牙·手势更快更利落 · seed 123）</option>
+                  <option value="study_talkhead_clasped_v4">书房口播 v4（手势自然多变·头部摆动更大·眨眼灵动·身体随手势起伏 · seed 123）</option>
+                  <option value="study_talkhead_clasped_v5">书房口播 v5（真人实时节奏·手势头身利落起停 · seed 123）</option>
                   <option value="study_talkhead_reference_blue_wall_v1">参考图口播（蓝墙实拍·单人稳态·V3口型 · seed 123）</option>
                 </select>
               </label>
@@ -660,13 +682,13 @@
                     改了口播/参考图/分辨率/种子的分镜会自动识别为新任务并重新提交。
                   </li>
                   <li>
-                    「开始批量渲染 / 异步批量提交」会按<strong>完整句末</strong>把每镜源口播切成多段（每段目标约
-                    <strong>20 秒</strong>，可短于 20 秒；必要时单段略超），逐段上传 WaveSpeed 对口型渲染，再本地拼接为
-                    <code>sNNN.mp4</code>；源音频完整时长写入 <code>manifest.json</code> 的
+                    「开始批量渲染 / 异步批量提交」会截取每镜源口播<strong>开头 15 秒</strong>（短音频取全长）上传
+                    WaveSpeed 对口型渲染，落盘为
+                    <code>sNNN.mp4</code>；源音频完整时长仍写入 <code>manifest.json</code> 的
                     <code>source_audio_duration_sec</code>。
                   </li>
                   <li>
-                    <strong>拼接成片</strong>时，每镜总时长与源口播一致（多段远程成片顺序拼接；极短偏差时以尾帧定格补齐）。
+                    <strong>拼接成片</strong>时，使用每镜远程返回的首段成片顺序拼接；源口播完整时长仅作为 manifest 参考信息保留。
                   </li>
                   <li><strong>拼接成片</strong>时，留白垫片为<strong>紧邻上一段成片（口播镜或桥接镜）的最后一帧</strong>定格；若无前段可引用则仍为深色底。</li>
                   <li><strong>拼接成片</strong>只读输出目录内的 <code>manifest.json</code> 与已下载 <code>sNNN/brNNN.mp4</code>，与模版 <code>render_continue</code> 是否跳过成片的设置无关。</li>
@@ -674,6 +696,7 @@
               </div>
               <div class="row ws-lc-batch-row" role="group" aria-label="批量 LongCat 操作">
                 <button type="button" class="btn-mini" id="btnWsLcBatchPlan">刷新计划</button>
+                <button type="button" class="btn-mini" id="btnWsLcBatchResumeDownload">恢复远程下载</button>
                 <button type="button" class="primary" id="btnWsLcBatchStart" disabled>开始批量渲染</button>
                 <button type="button" class="btn-mini" id="btnWsLcBatchStartAsync" disabled>异步批量提交</button>
                 <button type="button" class="btn-mini" id="btnWsLcBatchStitch" disabled>拼接成片</button>
@@ -702,7 +725,7 @@
       </section>
       <section class="card card--collapsed preview-card">
         <div class="card__head">
-          <h2 id="headingPreview">成片预览</h2>
+          <h2 id="headingPreview">成片 / 语音预览</h2>
           <button
             type="button"
             class="card-collapse-btn"
@@ -712,10 +735,10 @@
           ></button>
         </div>
         <div class="card__body" id="cardBodyPreview">
-        <p class="hint">相对 <code>output/</code> 的路径，默认取模版根字段 <code>output_name</code>；可改后点刷新。</p>
+        <p class="hint">相对 <code>output/</code> 的视频或音频路径。加载模版时默认取 <code>output_name</code>；语音生成完成后自动切换到拼接音频。</p>
         <div class="row">
           <label class="grow">预览路径
-            <input type="text" id="previewPath" placeholder="2026-04-17/石油/video.mp4" />
+            <input type="text" id="previewPath" placeholder="2026-04-17/石油/video.mp4 或 video_spoken.mp3" />
           </label>
           <button type="button" id="btnPreviewRefresh">刷新预览</button>
         </div>
@@ -723,7 +746,7 @@
           <div class="preview-render-primary">
             <div class="preview-render-btns">
               <button type="button" id="btnRenderTemplate" class="primary">
-                渲染全部分镜（全流程）
+                生成全部分镜语音（全流程）
               </button>
               <button
                 type="button"
@@ -731,9 +754,9 @@
                 class="btn-mini btn-danger"
                 hidden
                 disabled
-                title="向子进程发送 SIGTERM 终止当前渲染任务"
+                title="向子进程发送 SIGTERM 终止当前任务"
               >
-                终止渲染
+                终止任务
               </button>
               <button
                 type="button"
@@ -743,17 +766,32 @@
                 全镜拼接成片
               </button>
             </div>
+            <div class="render-overlay-toggle-row" role="group" aria-label="成片叠层开关">
+              <label class="root-flag-label render-overlay-toggle">
+                <input type="checkbox" id="cfgBurnSubtitles" />
+                <span><code>render.burn_subtitles</code> 烧录字幕</span>
+              </label>
+              <label class="root-flag-label render-overlay-toggle">
+                <input type="checkbox" id="cfgDisclaimerEnabled" />
+                <span><code>disclaimer.enabled</code> 显示免责声明</span>
+              </label>
+              <label class="root-flag-label render-overlay-toggle">
+                <input type="checkbox" id="cfgGlobalBrandEnabled" />
+                <span><code>global_brand.enabled</code> 显示品牌角标</span>
+              </label>
+            </div>
             <p id="renderSceneHint" class="render-scene-hint" aria-live="polite"></p>
           </div>
         </div>
-        <p class="hint"><strong>渲染第 N 镜</strong>：若模版里已有 <code>render_continue: true</code>（单镜试跑），会先静默保存并同步到当前镜再渲染；否则只保存当前镜编辑、<strong>全镜</strong>跑管线（换镜不改变成片范围，与此前行为一致）。<strong>全镜拼接成片</strong>要求 <code>_studio_debug</code> 内齐全 <code>scene_001.mp4</code> … <code>scene_NNN.mp4</code>（NN 与分镜总数一致），按编号升序无损拼到根级 <code>output_name</code>（覆盖主成片），不修改模版。</p>
+        <p class="hint"><strong>生成第 N 镜语音</strong>：远程复刻各镜旁白，按分镜顺序拼接并保存为 <code>output_name</code> 同目录下的 <code>*_spoken.mp3</code>，不会继续渲染视频。若模版里已有 <code>render_continue: true</code>，会按当前单镜/截至当前镜范围生成。<strong>全镜拼接成片</strong>仍只用于已有调试视频的独立拼接。</p>
         <div class="render-status-row" id="renderStatusRow" aria-live="polite">
           <span class="render-spinner" id="renderSpinner" aria-hidden="true" hidden></span>
           <p class="preview-render-status" id="renderStatus"></p>
         </div>
         <pre id="renderLogBox" class="log render-log" hidden></pre>
         <video id="player" controls playsinline></video>
-        <p id="previewPlaceholder" class="preview-placeholder">加载模版或填写路径后显示成片画面</p>
+        <audio id="audioPlayer" controls preload="metadata" hidden></audio>
+        <p id="previewPlaceholder" class="preview-placeholder">加载模版或生成语音后可在这里预览</p>
         </div>
       </section>
     </aside>
@@ -1747,6 +1785,6 @@
     </footer>
   </dialog>
 
-  <script src="/app.js?v=187"></script>
+  <script src="/app.js?v=195"></script>
 </body>
 </html>

@@ -14,6 +14,7 @@
   - `subtitles.min_display_units`：合并过短的字幕行，减少「一个字一行」（默认约 10）
   - `subtitles.max_chars`：单行字幕显示宽度预算（不传则按画布与字号自动推算）
   - `subtitles.bridge_font_name` / `bridge_font_size` / `bridge_margin_v` / `bridge_italic` / `bridge_underline`：`bridge_after` 过渡段烧录字幕的 ASS 样式（与主字幕 Main 区分；默认 PingFang SC、略小字号、底边距略抬、默认非斜体、默认无下划线）
+  - `render.burn_subtitles`：是否把 ASS 字幕烧录进视频，默认 true；false 时仍会输出字幕 sidecar，且 disclaimer/global_brand 仍可单独叠加
   - `audio_fx`：按 `scenes[].emotion_tag` 从音效库混入短 SFX（默认关闭，见 docs/EMOTION_TAGS_AND_SFX.md）
   - `scenes[].tts_overrides`：可选，与根级 `tts` 浅合并后再合成该 scene 旁白（用于分镜级语速、参考音频等）
   - `scenes[].tts_text`：可选，仅用于 TTS 朗读的文案；未写时与原先一致（用 `text`）。若与 `text` 不同，字幕仍以 `text` 为准断句与显示；热词 `timing_mode=spoken_text` 若无法在朗读稿中定位，会依赖 `subtitle_match` / 字幕同步
@@ -100,7 +101,10 @@ from hook_overlay_segments import (
     overlay_segments_smart_window_sec,
 )
 
-from minimax.pipeline_05_minimax_voice import minimax_voice_setting_from_cfg
+from minimax.pipeline_05_minimax_voice import (
+    minimax_pronunciation_dict_from_cfg,
+    minimax_voice_setting_from_cfg,
+)
 
 from minimax.minimax_voice_cache import (
     minimax_cache_enabled,
@@ -1950,7 +1954,7 @@ def build_hook_mixin_timeline_spec(scene: dict, root: Path, cfg: dict) -> list[d
 
 def resolve_minimax_voice_for_hook_mixin(
     cfg: dict,
-) -> tuple[str | None, str, float, float, float, str | None]:
+) -> tuple[str | None, str, float, float, float, str | None, dict | None]:
     """is_mixin_timeline 分段口播：与 pipeline_06 整段 T2A 使用同一复刻音色与 ``voice_setting``。"""
     mc = cfg.get("minimax") if isinstance(cfg.get("minimax"), dict) else {}
     vid = str(
@@ -1961,7 +1965,8 @@ def resolve_minimax_voice_for_hook_mixin(
     ).strip()
     model = str(mc.get("_pipeline_t2a_model") or mc.get("model") or "speech-2.8-hd").strip() or "speech-2.8-hd"
     sp, vo, pit, emo = minimax_voice_setting_from_cfg(mc)
-    return (vid if vid else None, model, sp, vo, pit, emo)
+    pron = minimax_pronunciation_dict_from_cfg(mc)
+    return (vid if vid else None, model, sp, vo, pit, emo, pron)
 
 
 def synthesize_hook_mixin_body_m4a(
@@ -1979,6 +1984,7 @@ def synthesize_hook_mixin_body_m4a(
     minimax_vol: float = 1.0,
     minimax_pitch: float = 0.0,
     minimax_emotion: str | None = None,
+    minimax_pronunciation_dict: dict[str, Any] | None = None,
     minimax_t2a_cache_on: bool = True,
     mixin_t2a_mp3_dir: Path | None = None,
 ) -> tuple[Path, list[dict[str, Any]], float, list[dict[str, Any]]]:
@@ -2025,6 +2031,7 @@ def synthesize_hook_mixin_body_m4a(
                     vol=minimax_vol,
                     pitch=minimax_pitch,
                     emotion=minimax_emotion,
+                    pronunciation_dict=minimax_pronunciation_dict,
                 )
                 use_disk_cache = (
                     minimax_t2a_cache_on
@@ -2047,6 +2054,7 @@ def synthesize_hook_mixin_body_m4a(
                             vol=minimax_vol,
                             pitch=minimax_pitch,
                             emotion=minimax_emotion,
+                            pronunciation_dict=minimax_pronunciation_dict,
                         )
                         save_t2a_sidecar(dest_mp3, identity)
                         src_mp3 = dest_mp3
@@ -2061,6 +2069,7 @@ def synthesize_hook_mixin_body_m4a(
                         vol=minimax_vol,
                         pitch=minimax_pitch,
                         emotion=minimax_emotion,
+                        pronunciation_dict=minimax_pronunciation_dict,
                     )
                     src_mp3 = tmp_mp3
                 run(
@@ -8459,18 +8468,37 @@ def run_global_burnin_encode(
     canvas_h: int,
     disc_cfg: dict | None,
     brand_cfg: dict | None,
+    burn_subtitles: bool = True,
     cwd: Path | None = None,
 ) -> None:
-    """ass 字幕 → 可选 disclaimer → 可选 global_brand（文字用逗号滤镜链；图片用 filter_complex 第二路输入）。"""
+    """可选 ass 字幕 → 可选 disclaimer → 可选 global_brand（文字用逗号滤镜链；图片用 filter_complex 第二路输入）。"""
     _ = canvas_w
     canvas_h = int(canvas_h)
     use_image = brand_cfg is not None and brand_cfg.get("kind") == "image"
+    has_video_filter = bool(burn_subtitles or disc_cfg is not None or brand_cfg is not None)
+    if not has_video_filter:
+        run(
+            [
+                ffmpeg_bin(),
+                "-y",
+                "-i",
+                str(muxed),
+                "-c",
+                "copy",
+                str(out_path),
+            ],
+            cwd=cwd,
+        )
+        return
 
     if use_image:
         parts: list[str] = []
-        ass_f = f"ass={ffmpeg_escape_path(ass_path.resolve())}"
         cur = "gb0"
-        parts.append(f"[0:v]{ass_f}[{cur}]")
+        if burn_subtitles:
+            ass_f = f"ass={ffmpeg_escape_path(ass_path.resolve())}"
+            parts.append(f"[0:v]{ass_f}[{cur}]")
+        else:
+            parts.append(f"[0:v]null[{cur}]")
         if disc_cfg is not None:
             df = build_global_disclaimer_drawtext_filter(disc_cfg, canvas_h, work)
             nxt = "gb1"
@@ -8514,11 +8542,15 @@ def run_global_burnin_encode(
         run(cmd, cwd=cwd)
         return
 
-    vf_parts: list[str] = [f"ass={ass_path.resolve().as_posix()}"]
+    vf_parts: list[str] = []
+    if burn_subtitles:
+        vf_parts.append(f"ass={ass_path.resolve().as_posix()}")
     if disc_cfg is not None:
         vf_parts.append(build_global_disclaimer_drawtext_filter(disc_cfg, canvas_h, work))
     if brand_cfg is not None and brand_cfg.get("kind") == "text":
         vf_parts.append(build_global_brand_drawtext_filter(brand_cfg, canvas_h, work))
+    if not vf_parts:
+        vf_parts.append("null")
     vf = ",".join(vf_parts)
     run(
         [
@@ -13952,6 +13984,7 @@ def main() -> None:
                 mixin_t2a_vol,
                 mixin_t2a_pitch,
                 mixin_t2a_emotion,
+                mixin_t2a_pron,
             ) = resolve_minimax_voice_for_hook_mixin(cfg)
             mixin_t2a_cache_on = minimax_cache_enabled(cfg, sys.argv[1:])
             mixin_t2a_mp3_dir = minimax_cache_root(cfg, root) / "mixin_t2a"
@@ -13976,6 +14009,7 @@ def main() -> None:
                     minimax_vol=mixin_t2a_vol,
                     minimax_pitch=mixin_t2a_pitch,
                     minimax_emotion=mixin_t2a_emotion,
+                    minimax_pronunciation_dict=mixin_t2a_pron,
                     minimax_t2a_cache_on=mixin_t2a_cache_on,
                     mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                 )
@@ -14078,6 +14112,7 @@ def main() -> None:
                         minimax_vol=mixin_t2a_vol,
                         minimax_pitch=mixin_t2a_pitch,
                         minimax_emotion=mixin_t2a_emotion,
+                        minimax_pronunciation_dict=mixin_t2a_pron,
                         minimax_t2a_cache_on=mixin_t2a_cache_on,
                         mixin_t2a_mp3_dir=mixin_t2a_mp3_dir,
                     )
@@ -14770,9 +14805,20 @@ def main() -> None:
 
     disc_cfg = parse_global_disclaimer_config(cfg)
     brand_cfg = parse_global_brand_config(cfg, root)
+    render_cfg = cfg.get("render") if isinstance(cfg.get("render"), dict) else {}
+    burn_subtitles = _hook_truthy_config(render_cfg.get("burn_subtitles", True))
+    overlay_labels: list[str] = []
+    if burn_subtitles:
+        overlay_labels.append("ASS 字幕")
+    if disc_cfg is not None:
+        overlay_labels.append("disclaimer")
+    if brand_cfg is not None:
+        overlay_labels.append("global_brand")
+    overlay_label = " + ".join(overlay_labels) if overlay_labels else "无额外叠层"
     print(
-        "[pipeline_07] 烧录 ASS 字幕 + disclaimer + global_brand（整片再编码为 H.264，"
-        f"约 {duration:.1f}s，通常比分镜合成更久）…",
+        f"[pipeline_07] 整片叠加：{overlay_label}（"
+        + ("整片再编码为 H.264，" if overlay_labels else "无滤镜时 copy，")
+        + f"约 {duration:.1f}s，通常比分镜合成更久）…",
         flush=True,
     )
     run_global_burnin_encode(
@@ -14784,6 +14830,7 @@ def main() -> None:
         canvas_h=h,
         disc_cfg=disc_cfg,
         brand_cfg=brand_cfg,
+        burn_subtitles=burn_subtitles,
         cwd=root,
     )
 

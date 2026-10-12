@@ -13,6 +13,7 @@ import argparse
 import base64
 import difflib
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -44,6 +45,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from longcat_batch import (
     LONGCAT_BATCH_SUBMIT_AUDIO_SEC,
+    batch_job_append_error,
     batch_job_get,
     batch_job_new,
     batch_job_update,
@@ -51,7 +53,7 @@ from longcat_batch import (
     concat_segment_clip_mp4s,
     default_batch_dir_rel,
     ffprobe_duration as _longcat_ffprobe_duration,
-    plan_submit_audio_clips,
+    plan_submit_audio_head_clip,
     prepare_batch_submit_audio_clip,
     segment_clip_id,
     stitch_longcat_batch,
@@ -330,6 +332,14 @@ def safe_audio_library_file(rel: str) -> Path:
 
 
 def safe_output_video_path(rel: str) -> Path:
+    p = safe_output_media_path(rel)
+    if p.suffix.lower() not in (".mp4", ".webm", ".mov", ".mkv"):
+        raise HTTPException(status_code=400, detail="不支持的视频预览类型")
+    return p
+
+
+def safe_output_media_path(rel: str) -> Path:
+    """成片预览区可播放 output/ 下的视频或完整口播音频。"""
     rel = rel.strip().replace("\\", "/")
     if ".." in rel or rel.startswith("/"):
         raise HTTPException(status_code=400, detail="非法路径")
@@ -339,7 +349,19 @@ def safe_output_video_path(rel: str) -> Path:
         raise HTTPException(status_code=400, detail="须位于 output/ 下")
     if not p.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
-    if p.suffix.lower() not in (".mp4", ".webm", ".mov", ".mkv"):
+    if p.suffix.lower() not in (
+        ".mp4",
+        ".webm",
+        ".mov",
+        ".mkv",
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".flac",
+        ".aac",
+        ".ogg",
+        ".opus",
+    ):
         raise HTTPException(status_code=400, detail="不支持的预览类型")
     return p
 
@@ -564,11 +586,11 @@ class SaveBody(BaseModel):
 
 class RenderBody(BaseModel):
     template: str = Field(..., description="scene 下模版路径")
-    mode: str = Field("full", description="full | pipeline07")
+    mode: str = Field("full", description="full | audio | pipeline07")
     extra_args: list[str] = Field(default_factory=list)
     voice_id: str | None = Field(
         default=None,
-        description="MiniMax TTS voice_id；非空时仅 full 模式附加 --voice-id（覆盖 env / 模版）",
+        description="MiniMax TTS voice_id；非空时在 full/audio 模式附加 --voice-id（覆盖 env / 模版）",
     )
     studio_debug_scene_index: int | None = Field(
         default=None,
@@ -695,6 +717,11 @@ class LongcatBatchStitchBody(BaseModel):
         ...,
         description="批量 mp4 所在目录（相对项目根），如 material/longcat_batch/pipeline_scene_template",
     )
+
+
+class LongcatBatchResumeDownloadBody(BaseModel):
+    template_path: str = Field(..., description="与批量渲染时相同的 scene 模版路径")
+    dir_rel: str = Field(..., description="含 predictions.json 的输出目录（相对项目根）")
 
 
 class DuplicateBody(BaseModel):
@@ -1137,6 +1164,16 @@ def _download_url_bytes(
             raise HTTPException(
                 status_code=502,
                 detail=f"下载素材失败: {e.reason}.{hint}",
+            ) from e
+        except (http.client.IncompleteRead, http.client.RemoteDisconnected) as e:
+            msg = str(e)
+            last_detail = msg
+            if attempt < max_attempts - 1:
+                _sleep_backoff(attempt)
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail=f"下载素材失败: {msg[:280]}",
             ) from e
         except (TimeoutError, ssl.SSLError, OSError) as e:
             msg = str(e)
@@ -3894,15 +3931,15 @@ def start_studio_concat(body: StudioConcatBody) -> dict[str, str]:
 
 @app.post("/api/render")
 def start_render(body: RenderBody) -> dict[str, str]:
-    safe_scene_config_path(body.template)
+    template_path = safe_scene_config_path(body.template)
     mode = body.mode.strip().lower()
-    if mode not in ("full", "pipeline07"):
-        raise HTTPException(status_code=400, detail="mode 须为 full 或 pipeline07")
+    if mode not in ("full", "audio", "pipeline07"):
+        raise HTTPException(status_code=400, detail="mode 须为 full、audio 或 pipeline07")
     if body.studio_debug_scene_index is not None:
-        if mode != "full":
+        if mode not in ("full", "audio"):
             raise HTTPException(
                 status_code=400,
-                detail="studio_debug_scene_index 仅支持 mode=full",
+                detail="studio_debug_scene_index 仅支持 mode=full/audio",
             )
         if body.studio_debug_scene_index < 0:
             raise HTTPException(
@@ -3914,13 +3951,14 @@ def start_render(body: RenderBody) -> dict[str, str]:
     extra = list(body.extra_args)
     vid = (body.voice_id or "").strip()
     if vid:
-        if mode != "full":
+        if mode not in ("full", "audio"):
             raise HTTPException(
                 status_code=400,
-                detail="voice_id 仅支持 mode=full（全流程经 render_from_template --voice-id）",
+                detail="voice_id 仅支持 mode=full/audio（经 render_from_template --voice-id）",
             )
         extra = ["--voice-id", vid, *extra]
-    if mode == "full":
+    job_meta: dict[str, Any] | None = None
+    if mode in ("full", "audio"):
         cmd = [
             py,
             "scripts/render_from_template.py",
@@ -3928,6 +3966,32 @@ def start_render(body: RenderBody) -> dict[str, str]:
             "-y",
             *extra,
         ]
+        if mode == "audio":
+            try:
+                cfg = json5.loads(template_path.read_text(encoding="utf-8"))
+            except Exception as e:
+                raise HTTPException(status_code=400, detail=f"模版读取失败: {e}") from e
+            if not isinstance(cfg, dict):
+                raise HTTPException(status_code=400, detail="模版根级须为对象")
+            output_name = str(cfg.get("output_name") or "").strip().replace("\\", "/")
+            if not output_name or output_name.startswith("/") or ".." in Path(output_name).parts:
+                raise HTTPException(status_code=400, detail="模版根级 output_name 为空或非法")
+            output_rel_path = Path(output_name)
+            audio_rel = (
+                output_rel_path.parent / f"{output_rel_path.stem or 'video'}_spoken.mp3"
+            ).as_posix()
+            audio_abs = (VIDEO_WORK / "output" / audio_rel).resolve()
+            output_root = (VIDEO_WORK / "output").resolve()
+            if not _within_dir(audio_abs, output_root):
+                raise HTTPException(status_code=400, detail="完整口播音频路径须位于 output/ 下")
+            cmd.extend(["--audio-only", "--audio-output", str(audio_abs)])
+            job_meta = {
+                "kind": "audio_render",
+                "result_path": str(audio_abs),
+                "result_rel": audio_rel,
+                "result_media_kind": "audio",
+                "result_name": audio_abs.name,
+            }
     else:
         mid = _pipeline07_intermediate_path(body.template)
         mid_path = VIDEO_WORK / mid
@@ -3948,7 +4012,11 @@ def start_render(body: RenderBody) -> dict[str, str]:
     t = threading.Thread(
         target=_run_bg_cmd_job,
         args=(job_id, cmd, VIDEO_WORK),
-        kwargs={"studio_debug": studio_debug, "cleanup_paths": None},
+        kwargs={
+            "studio_debug": studio_debug if mode == "full" else None,
+            "cleanup_paths": None,
+            "job_meta": job_meta,
+        },
         daemon=True,
     )
     t.start()
@@ -4132,13 +4200,119 @@ def infinitetalk_result(job_id: str):
     )
 
 
+def _output_media_if_exists(rel: str) -> Path | None:
+    """相对 output/ 的媒体路径；非法或不存在时返回 None（不抛 404）。"""
+    rel = (rel or "").strip().replace("\\", "/")
+    if not rel or ".." in rel.split("/") or rel.startswith("/"):
+        return None
+    out_root = (VIDEO_WORK / "output").resolve()
+    p = (VIDEO_WORK / "output" / rel).resolve()
+    if not _within_dir(p, out_root) or not p.is_file():
+        return None
+    return p
+
+
+def spoken_audio_rel_candidates_from_output_name(output_name: str) -> list[str]:
+    """output_name 同目录可能的完整口播路径（优先 mp3，兼容旧 m4a）。"""
+    rel = (output_name or "").strip().replace("\\", "/")
+    rp = Path(rel)
+    stem = rp.stem or "video"
+    parent = rp.parent
+    names = [f"{stem}_spoken.mp3", f"{stem}_spoken.m4a"]
+    if str(parent) in (".", ""):
+        return names
+    base = parent.as_posix()
+    return [f"{base}/{n}" for n in names]
+
+
+def spoken_audio_rel_from_output_name(output_name: str) -> str:
+    """默认口播相对路径（mp3）。"""
+    cands = spoken_audio_rel_candidates_from_output_name(output_name)
+    return cands[0] if cands else "video_spoken.mp3"
+
+
+def preview_media_type_for_path(path: Path) -> str:
+    """浏览器 <audio>/<video> 可用的 Content-Type。
+
+    Python/macOS 对 ``.m4a`` 常误判为 ``audio/mp4a-latm``（LATM 裸流），
+    用在 MP4/M4A 容器上会导致进度条有时长、播到几十秒却突然断掉。
+    """
+    ext = path.suffix.lower()
+    override = {
+        ".m4a": "audio/mp4",
+        ".mp4": "video/mp4",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".aac": "audio/aac",
+        ".flac": "audio/flac",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+        ".webm": "video/webm",
+        ".mov": "video/quicktime",
+        ".mkv": "video/x-matroska",
+    }
+    if ext in override:
+        return override[ext]
+    return mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+@app.get("/api/preview/resolve")
+def preview_resolve(
+    output_name: str = Query(
+        ...,
+        description="模版根级 output_name（相对 output/），如 2026-07-22/topic/video.mp4",
+    ),
+):
+    """加载模版时解析预览：优先成片视频，否则同目录已生成的 *_spoken.mp3/.m4a。"""
+    rel = (output_name or "").strip().replace("\\", "/")
+    if not rel or ".." in rel.split("/") or rel.startswith("/"):
+        raise HTTPException(status_code=400, detail="非法 output_name")
+    spoken_cands = spoken_audio_rel_candidates_from_output_name(rel)
+    spoken_rel = spoken_cands[0]
+    video_p = _output_media_if_exists(rel)
+    if video_p is not None:
+        return JSONResponse(
+            content={
+                "exists": True,
+                "kind": "video",
+                "path": rel,
+                "spoken_path": spoken_rel,
+            }
+        )
+    for cand in spoken_cands:
+        if _output_media_if_exists(cand) is not None:
+            return JSONResponse(
+                content={
+                    "exists": True,
+                    "kind": "audio",
+                    "path": cand,
+                    "spoken_path": cand,
+                }
+            )
+    return JSONResponse(
+        content={
+            "exists": False,
+            "kind": "missing",
+            "path": rel,
+            "spoken_path": spoken_rel,
+        }
+    )
+
+
 @app.get("/api/preview")
-def preview_video(path: str = Query(..., description="相对 output/，如 2026-04-17/石油/video.mp4")):
-    p = safe_output_video_path(path)
+def preview_media(
+    path: str = Query(
+        ...,
+        description="相对 output/ 的视频或音频，如 2026-04-17/石油/video.mp4 或 video_spoken.mp3",
+    )
+):
+    p = safe_output_media_path(path)
+    media_type = preview_media_type_for_path(p)
     return FileResponse(
         p,
-        media_type="video/mp4",
+        media_type=media_type,
         filename=p.name,
+        content_disposition_type="inline",
         headers={
             # 预览成片可能被同路径反复覆盖；强制禁用缓存，避免播放器拿到旧内容。
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -5633,7 +5807,7 @@ def _longcat_seg_signature(
         [
             audio_sig,
             trunc_key,
-            "trunc_mode:sentence_chunks",
+            "trunc_mode:head_clip",
             str(image_url),
             str(resolution),
             str(seed_int),
@@ -5682,13 +5856,22 @@ def _longcat_pred_record(
             pass
 
 
-def _longcat_pred_set_status(out_dir: Path, sid: str, status: str) -> None:
+def _longcat_pred_set_status(
+    out_dir: Path,
+    sid: str,
+    status: str,
+    error: str | None = None,
+) -> None:
     with _LONGCAT_PRED_LOCK:
         data = _longcat_pred_load(out_dir)
         rec = data.get(sid)
         if not isinstance(rec, dict):
             return
         rec["status"] = str(status)
+        if error is not None:
+            rec["error"] = str(error)
+        elif str(status) != "failed":
+            rec.pop("error", None)
         rec["updated_at"] = datetime.now().isoformat(timespec="seconds")
         try:
             _longcat_pred_store_path(out_dir).write_text(
@@ -5724,7 +5907,7 @@ def _longcat_segment_submit_clips(seg: dict[str, Any]) -> list[dict[str, Any]]:
     spoken = _longcat_segment_spoken_text(seg)
     src = float(seg.get("source_audio_duration_sec") or seg.get("audio_duration_sec") or 0.0)
     if src > 1e-6:
-        return plan_submit_audio_clips(src, spoken, target_sec=LONGCAT_BATCH_SUBMIT_AUDIO_SEC)
+        return plan_submit_audio_head_clip(src, max_sec=LONGCAT_BATCH_SUBMIT_AUDIO_SEC)
     return []
 
 
@@ -5821,6 +6004,7 @@ def _longcat_batch_thread_async_submit(
     records: list[dict[str, Any] | None] = [None] * len(plan["segments"])
     pending: list[dict[str, Any]] = []
     submitted = 0
+    failed = 0
 
     for idx, seg in enumerate(plan["segments"]):
         kind = str(seg.get("kind", ""))
@@ -5959,11 +6143,27 @@ def _longcat_batch_thread_async_submit(
                     out_mp4 = item["out_mp4"]
                     out_mp4.write_bytes(_download_url_bytes(str(urls[0]).strip()))
                 except HTTPException as e:
-                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e.detail}")
-                    return
+                    msg = f"{clip_id} 下载成片失败：{e.detail}"
+                    _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                    batch_job_append_error(jid, msg)
+                    failed += 1
+                    batch_job_update(
+                        jid,
+                        segments_done=done,
+                        current=f"跳过失败 {done + failed}/{total} · {clip_id}",
+                    )
+                    continue
                 except Exception as e:
-                    batch_job_update(jid, status="failed", error=f"下载成片失败：{e}")
-                    return
+                    msg = f"{clip_id} 下载成片失败：{e}"
+                    _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                    batch_job_append_error(jid, msg)
+                    failed += 1
+                    batch_job_update(
+                        jid,
+                        segments_done=done,
+                        current=f"跳过失败 {done + failed}/{total} · {clip_id}",
+                    )
+                    continue
                 _longcat_pred_set_status(out_dir, clip_id, "done")
                 done += 1
                 batch_job_update(
@@ -5982,20 +6182,27 @@ def _longcat_batch_thread_async_submit(
                     err_s = str(err)
                 else:
                     err_s = ""
-                _longcat_pred_set_status(out_dir, clip_id, "failed")
+                msg = (err_s or f"WaveSpeed LongCat 任务失败：{clip_id}").strip()
+                _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                batch_job_append_error(jid, f"{clip_id}: {msg}")
+                failed += 1
                 batch_job_update(
                     jid,
-                    status="failed",
-                    error=(err_s or f"WaveSpeed LongCat 任务失败：{clip_id}").strip(),
+                    segments_done=done,
+                    current=f"跳过失败 {done + failed}/{total} · {clip_id}",
                 )
-                return
+                continue
             next_pending.append(item)
 
         pending = next_pending
         if pending:
             batch_job_update(
                 jid,
-                current=f"异步等待 WaveSpeed 成片 · 已完成 {done}/{total} · 剩余 {len(pending)}",
+                current=(
+                    f"异步等待 WaveSpeed 成片 · 成功 {done}/{total}"
+                    + (f" · 失败 {failed}" if failed else "")
+                    + f" · 剩余 {len(pending)}"
+                ),
             )
             time.sleep(poll_interval)
 
@@ -6028,7 +6235,184 @@ def _longcat_batch_thread_async_submit(
     )
     batch_job_update(
         jid,
-        status="done",
+        status="partial" if failed else "done",
+        current="",
+        out_dir_rel=out_dir.relative_to(root).as_posix(),
+        segments_done=done,
+    )
+
+
+def _longcat_batch_thread_resume_download(
+    jid: str,
+    body: LongcatBatchResumeDownloadBody,
+    cfg_path: Path,
+) -> None:
+    """只恢复监控/下载 predictions.json 中已提交的 WaveSpeed 任务；不上传、不提交。"""
+    root = VIDEO_WORK.resolve()
+    try:
+        api_key = _wavespeed_api_key()
+        cfg = json5.loads(cfg_path.read_text(encoding="utf-8"))
+        plan = build_voice_segments_plan(
+            cfg,
+            cfg_path,
+            root,
+            longcat_max_sec=_WAVESPEED_LONGCAT_MAX_AUDIO_SEC,
+        )
+        out_dir = safe_workspace_relpath(body.dir_rel)
+    except HTTPException as e:
+        batch_job_update(jid, status="failed", error=str(e.detail))
+        return
+    except Exception as e:
+        batch_job_update(jid, status="failed", error=str(e))
+        return
+
+    if not out_dir.is_dir():
+        batch_job_update(jid, status="failed", error="输出目录不存在")
+        return
+    preds = _longcat_pred_load(out_dir)
+    if not preds:
+        batch_job_update(jid, status="failed", error="未找到 predictions.json 或其中没有远端任务")
+        return
+
+    pending: list[dict[str, Any]] = []
+    done = 0
+    for clip_id, rec in sorted(preds.items()):
+        if not isinstance(rec, dict):
+            continue
+        pid = str(rec.get("prediction_id") or "").strip()
+        if not pid:
+            continue
+        out_mp4 = out_dir / f"{clip_id}.mp4"
+        if _longcat_batch_segment_mp4_ready(out_mp4):
+            done += 1
+            continue
+        pending.append(
+            {
+                "clip_id": str(clip_id),
+                "prediction_id": pid,
+                "out_mp4": out_mp4,
+            }
+        )
+
+    total = done + len(pending)
+    if total <= 0:
+        batch_job_update(jid, status="failed", error="predictions.json 中没有可恢复下载的任务")
+        return
+    batch_job_update(
+        jid,
+        status="running",
+        segments_total=total,
+        segments_done=done,
+        current=f"恢复远程下载 · 待下载 {len(pending)}",
+    )
+
+    failed = 0
+    poll_interval = max(
+        2.0,
+        float(os.environ.get("WAVESPEED_LONGCAT_BATCH_ASYNC_POLL_INTERVAL", "8.0")),
+    )
+    while pending:
+        next_pending: list[dict[str, Any]] = []
+        for item in pending:
+            clip_id = str(item["clip_id"])
+            pid = str(item["prediction_id"])
+            try:
+                pdata = _wavespeed_get_prediction_status(api_key, pid)
+            except HTTPException:
+                next_pending.append(item)
+                continue
+
+            urls = _wavespeed_collect_output_urls(pdata)
+            if urls:
+                try:
+                    Path(item["out_mp4"]).write_bytes(
+                        _download_url_bytes(str(urls[0]).strip())
+                    )
+                except HTTPException as e:
+                    msg = f"{clip_id} 下载成片失败：{e.detail}"
+                    _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                    batch_job_append_error(jid, msg)
+                    failed += 1
+                    continue
+                except Exception as e:
+                    msg = f"{clip_id} 下载成片失败：{e}"
+                    _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                    batch_job_append_error(jid, msg)
+                    failed += 1
+                    continue
+                _longcat_pred_set_status(out_dir, clip_id, "done")
+                done += 1
+                batch_job_update(
+                    jid,
+                    segments_done=done,
+                    current=f"恢复下载完成 {done}/{total} · {clip_id}",
+                )
+                continue
+
+            st = str(pdata.get("status", "")).strip().lower()
+            if st in ("failed", "error", "canceled", "cancelled"):
+                err = pdata.get("error")
+                if isinstance(err, dict):
+                    err_s = json.dumps(err, ensure_ascii=False)
+                elif err is not None:
+                    err_s = str(err)
+                else:
+                    err_s = ""
+                msg = (err_s or f"WaveSpeed LongCat 任务失败：{clip_id}").strip()
+                _longcat_pred_set_status(out_dir, clip_id, "failed", msg)
+                batch_job_append_error(jid, f"{clip_id}: {msg}")
+                failed += 1
+                continue
+            next_pending.append(item)
+
+        pending = next_pending
+        if pending:
+            batch_job_update(
+                jid,
+                current=(
+                    f"恢复远程下载中 · 成功 {done}/{total}"
+                    + (f" · 失败 {failed}" if failed else "")
+                    + f" · 剩余 {len(pending)}"
+                ),
+            )
+            time.sleep(poll_interval)
+
+    try:
+        records: list[dict[str, Any] | None] = []
+        for seg in plan.get("segments") or []:
+            kind = str(seg.get("kind", ""))
+            if kind == "silent":
+                records.append(_longcat_batch_manifest_silent(seg))
+                continue
+            if kind not in ("scene", "bridge"):
+                continue
+            sid = str(seg.get("id", ""))
+            clips = _longcat_segment_submit_clips(seg)
+            if _longcat_batch_merge_segment_if_ready(out_dir, sid, clips):
+                records.append(_longcat_batch_manifest_video(seg, out_dir / f"{sid}.mp4", root))
+        manifest_items = [item for item in records if item is not None]
+        if manifest_items:
+            _longcat_batch_write_manifest(
+                out_dir,
+                plan=plan,
+                stem=str(plan.get("stem") or cfg_path.stem),
+                body=LongcatBatchStartBody(
+                    template_path=body.template_path,
+                    image_url="",
+                    out_dir_rel=body.dir_rel,
+                    submit_mode="async",
+                ),
+                image_url="",
+                items=manifest_items,
+                root=root,
+            )
+    except Exception as e:
+        batch_job_append_error(jid, f"写 manifest 失败：{e}")
+        failed += 1
+
+    batch_job_update(
+        jid,
+        status="partial" if failed else "done",
         current="",
         out_dir_rel=out_dir.relative_to(root).as_posix(),
         segments_done=done,
@@ -6293,6 +6677,19 @@ def api_longcat_batch_start(body: LongcatBatchStartBody) -> dict[str, Any]:
     jid = batch_job_new()
     threading.Thread(
         target=_longcat_batch_thread_main,
+        args=(jid, body, cfg_path),
+        daemon=True,
+    ).start()
+    return {"job_id": jid}
+
+
+@app.post("/api/wavespeed/longcat/batch/resume-download")
+@app.post("/api/wavespeed/longcat/batch/resume-download/")
+def api_longcat_batch_resume_download(body: LongcatBatchResumeDownloadBody) -> dict[str, Any]:
+    cfg_path = safe_scene_config_path(body.template_path)
+    jid = batch_job_new()
+    threading.Thread(
+        target=_longcat_batch_thread_resume_download,
         args=(jid, body, cfg_path),
         daemon=True,
     ).start()

@@ -535,6 +535,31 @@ def minimax_voice_setting_from_cfg(
     return (spd, vol, pit, emo)
 
 
+def minimax_pronunciation_dict_from_cfg(
+    minimax: dict | None,
+) -> dict[str, Any] | None:
+    """解析根级 ``minimax.pronunciation_dict``（开放平台 T2A 注音词典）。
+
+    期望形如 ``{"tone": ["这一段/(zhe4)(yi2)(duan4)", ...]}``；无效或空则返回 ``None``。
+    """
+    if not isinstance(minimax, dict):
+        return None
+    raw = minimax.get("pronunciation_dict")
+    if not isinstance(raw, dict):
+        return None
+    tone = raw.get("tone")
+    if not isinstance(tone, list):
+        return None
+    rules: list[str] = []
+    for item in tone:
+        s = str(item).strip()
+        if s:
+            rules.append(s)
+    if not rules:
+        return None
+    return {"tone": rules}
+
+
 def t2a_v2_to_mp3(
     text: str,
     voice_id: str,
@@ -545,13 +570,21 @@ def t2a_v2_to_mp3(
     vol: float = 1.0,
     pitch: float = 0.0,
     emotion: str | None = None,
+    pronunciation_dict: dict[str, Any] | None = None,
     timeout_sec: float = 600.0,
 ) -> Path:
     """同步语音合成 POST /v1/t2a_v2，将返回的音频写入 MP3（hex 或 base64）。
 
     ``speed`` / ``vol`` / ``pitch`` / ``emotion`` 与开放平台 ``voice_setting`` 一致；也可通过
     ``minimax_voice_setting_from_cfg`` 从根配置解析后传入。
+    ``pronunciation_dict`` 与开放平台同名字段一致（如中文 ``原文/(pin1)(yin1)``）。
+    请求体只附带本段正文命中的 tone 规则（与 T2A 指纹过滤一致）。
     """
+    try:
+        from minimax_voice_cache import applicable_pronunciation_dict
+    except ImportError:  # scripts/ 作包根时（pipeline_07 等）
+        from minimax.minimax_voice_cache import applicable_pronunciation_dict
+
     t = str(text).strip()
     if not t:
         raise SystemExit("T2A 文本为空")
@@ -571,7 +604,7 @@ def t2a_v2_to_mp3(
     }
     if emo:
         voice_setting["emotion"] = emo
-    body = {
+    body: dict[str, Any] = {
         "model": model,
         "text": t,
         "stream": False,
@@ -584,6 +617,9 @@ def t2a_v2_to_mp3(
         },
         "subtitle_enable": False,
     }
+    applicable = applicable_pronunciation_dict(t, pronunciation_dict)
+    if applicable is not None:
+        body["pronunciation_dict"] = applicable
     raw = _request_json("POST", "/v1/t2a_v2", body, timeout_sec=timeout_sec)
     base = raw.get("base_resp") or {}
     if int(base.get("status_code", -1)) != 0:

@@ -170,6 +170,9 @@ let devReloadTimer = null;
 let devReloadToken = "";
 let devReloadBusy = false;
 let devReloadEnabled = null;
+/** 口播预览 blob URL；避免 <audio src=/api/preview> 流式 Range 缓冲耗尽后随机断播 */
+let previewAudioBlobUrl = "";
+let previewAudioLoadSeq = 0;
 let _themeMediaQuery = null;
 let _themeMode = "auto";
 const THEME_TOGGLE_ICON_PATHS = {
@@ -1553,6 +1556,69 @@ const WS_INF_PARAM_PRESETS = Object.freeze({
       "high-quality YouTube educator style, cinematic but realistic",
     seed: 123,
   },
+  study_talkhead_clasped_v4: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a calm professional talking-head broadcast; " +
+      "mouth stays mostly closed-lipped, articulating with soft small lip movements, lips meet gently, " +
+      "mouth never opens wide, interior of the mouth not shown, absolutely no teeth and no gums rendered at any frame, " +
+      "clean smooth lips, no dental detail, no shiny or fake-looking teeth; " +
+      "natural conversational lip sync and accurate pronunciation; " +
+      "lively, lifelike blinking with naturally varied blink timing and speed, " +
+      "a mix of quick light blinks and occasional softer slower blinks, never a fixed or mechanical blink rhythm, " +
+      "eyes stay sharp, well-defined and identity-consistent for the entire clip, steady warm gaze that keeps returning to the lens, " +
+      "no eye distortion, melting or drift over time, stable temporal consistency throughout; " +
+      "lively yet professional facial micro-expressions, subtle smiles and engaged eyebrow movement, " +
+      "expressive forehead and cheek micro-movements, gentle facial tone variation that follows the speech, " +
+      "relaxed but animated and engaged expression; " +
+      "photorealistic skin texture; " +
+      "hands resting clasped on a light wood desk, frequently unclasping to make fast, energetic, snappy hand gestures " +
+      "that punctuate key words; the gestures are varied and non-repetitive, each one different in shape, height and direction, " +
+      "naturally improvised to the meaning of the speech, never looping or swinging the same single motion back and forth; " +
+      "quick, agile and nimble movement with immediate response and no lag, hitting precisely on the speech beats and accents, " +
+      "sharp start-and-stop motion, then smoothly returning to rest, never slow, sluggish, floaty or delayed; " +
+      "noticeable, natural head movement with a wider range of motion, clearly turning and tilting left and right as the speech flows, " +
+      "more pronounced side-to-side head motion than a static talking head while always letting the gaze come back to the lens; " +
+      "the upper body and shoulders shift and sway organically as the hands rise and lower, " +
+      "leaning forward slightly on emphasis and settling back when the hands return to rest, " +
+      "the torso follows the gesture energy with gentle, believable amplitude, never stiff or frozen; " +
+      "medium shot waist-up, centered framing; " +
+      "sophisticated home study background with dark bookshelves and warm wood tones; " +
+      "soft even studio key light on face, shallow depth of field; " +
+      "high-quality YouTube educator style, cinematic but realistic",
+    seed: 123,
+  },
+  study_talkhead_clasped_v5: {
+    prompt:
+      "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
+      "speaking directly to camera in a lively real-time talking-head broadcast with authentic human conversational energy, " +
+      "NOT slow motion, NOT cinematic float, NOT dreamy underwater movement, motion plays at normal real-life 1x speed; " +
+      "mouth stays mostly closed-lipped, articulating with soft small lip movements, lips meet gently, " +
+      "mouth never opens wide, interior of the mouth not shown, absolutely no teeth and no gums rendered at any frame, " +
+      "clean smooth lips, no dental detail, no shiny or fake-looking teeth; " +
+      "natural conversational lip sync and accurate pronunciation; " +
+      "quick, lifelike blinking with snappy light blinks and naturally varied timing, never slow or sleepy eyelids, " +
+      "eyes stay sharp, well-defined and identity-consistent for the entire clip, steady warm gaze returning quickly to the lens, " +
+      "no eye distortion, melting or drift over time, stable temporal consistency throughout; " +
+      "lively professional facial micro-expressions that react instantly to speech beats, subtle smiles and engaged eyebrow pops, " +
+      "expressive forehead and cheek micro-movements, facial tone shifts quickly with the words, animated and engaged; " +
+      "photorealistic skin texture; " +
+      "hands resting clasped on a light wood desk, frequently unclasping with whip-fast, punchy hand gestures that hit key words on the exact syllable; " +
+      "each gesture is varied and non-repetitive, different shape, height and direction every time, improvised to the meaning, " +
+      "never looping or repeating the same motion; " +
+      "gestures launch and land with real human reflex speed, sharp attack and sharp stop, zero lag, zero sluggish easing, " +
+      "hands snap back to rest immediately after each beat, like a confident live-stream host or YouTube educator, never floaty or delayed; " +
+      "head turns and tilts left-right with noticeable but controlled amplitude, moving quickly on emphasis and settling fast, " +
+      "not drifting slowly, not lingering in one pose; gaze snaps back to the lens after each head move; " +
+      "shoulders and upper body lean in sharply on emphasis and release back quickly when hands drop, " +
+      "torso follows gesture energy with believable human amplitude, quick rise and quick settle, never stiff, never frozen, never slow sway; " +
+      "overall motion tempo matches a real person speaking naturally to camera: brisk, responsive, alive, immediate; " +
+      "medium shot waist-up, centered framing; " +
+      "sophisticated home study background with dark bookshelves and warm wood tones; " +
+      "soft even studio key light on face, shallow depth of field; " +
+      "high-quality YouTube educator style, realistic live broadcast, not cinematic slow motion",
+    seed: 123,
+  },
   study_talkhead_reference_blue_wall_v1: {
     prompt:
       "A young East Asian man with black rectangular glasses and a black ribbed button-down shirt, " +
@@ -2473,6 +2539,8 @@ function wsLcBatchRefreshUi() {
   wsLcBatchEnsureDefaultOutDirRel();
   const start = $("btnWsLcBatchStart");
   if (start) start.disabled = !lc || !tplOk;
+  const resumeDownload = $("btnWsLcBatchResumeDownload");
+  if (resumeDownload) resumeDownload.disabled = !lc || !tplOk;
   const startAsync = $("btnWsLcBatchStartAsync");
   if (startAsync) startAsync.disabled = !lc || !tplOk;
   const stitch = $("btnWsLcBatchStitch");
@@ -2603,7 +2671,7 @@ async function wsLcBatchGetPlanForSlicePreview(opts = {}) {
 
 /**
  * 依据切片 offset 在去钩口播文本上按字数比例反推每段起点，返回起点处的前若干字。
- * 与后端 ``plan_submit_audio_clips`` 的「按非空白字数比例分配时间」一致。
+ * 当前批量提交默认只取开头 15 秒；此函数仍兼容历史多切片计划。
  */
 function sceneSliceStartSnippets(spokenText, clips, srcDur, maxChars) {
   const text = String(spokenText || "").replace(/\s+/g, " ").trim();
@@ -2778,6 +2846,59 @@ async function wsLcBatchFetchPlan() {
   }
 }
 
+async function wsLcBatchResumeRemoteDownload() {
+  if (!currentPath) {
+    await showSiteAlert("请先加载模版");
+    return;
+  }
+  wsLcBatchEnsureDefaultOutDirRel();
+  const odInp = $("wsLcBatchOutDir");
+  const dirRel = odInp && odInp.value ? String(odInp.value).trim() : "";
+  if (!dirRel) {
+    await showSiteAlert("请先填写输出目录；该目录内应包含 predictions.json。", "缺少输出目录");
+    return;
+  }
+  const ok = await showSiteConfirm(
+    "将从输出目录读取 predictions.json，恢复监控已提交的 WaveSpeed 远端任务并下载成片。\n\n不会重新上传音频，也不会重新提交远端任务。\n\n输出目录：" +
+      dirRel,
+    { title: "恢复远程下载", okText: "启动下载" },
+  );
+  if (!ok) return;
+  const pre = $("wsLcBatchPlanPre");
+  const btn = $("btnWsLcBatchResumeDownload");
+  try {
+    if (btn) btn.disabled = true;
+    wsLcBatchStopPoll();
+    if (pre) {
+      pre.hidden = false;
+      pre.textContent = "正在启动远程下载恢复任务…";
+    }
+    wsLcBatchSetJobLine("正在启动远程下载恢复任务…", true);
+    const j = await api("/api/wavespeed/longcat/batch/resume-download", {
+      method: "POST",
+      body: JSON.stringify({ template_path: currentPath, dir_rel: dirRel }),
+    });
+    wsLcBatchJobId = j.job_id ? String(j.job_id) : "";
+    if (!wsLcBatchJobId) throw new Error("服务端未返回 job_id");
+    wsLcBatchPersistJobId(wsLcBatchJobId);
+    wsLcBatchSetJobLine("已启动远程下载恢复任务…", true);
+    await wsLcBatchPollOnce({ silentFail: true });
+    wsLcBatchPollTimer = setInterval(() => {
+      void wsLcBatchPollOnce({ silentFail: true });
+    }, 2500);
+  } catch (e) {
+    const msg = String((e && e.message) || e || "恢复远程下载失败");
+    if (pre) {
+      pre.hidden = false;
+      pre.textContent = msg;
+    }
+    wsLcBatchSetJobLine("恢复远程下载失败：" + msg, false);
+    await showSiteAlert(msg, "恢复远程下载失败");
+  } finally {
+    wsLcBatchRefreshUi();
+  }
+}
+
 async function wsLcBatchPreflightVoiceFiles() {
   const plan = await wsLcBatchLoadPlan({ force: false });
   const v = wsLcBatchValidatePlan(plan);
@@ -2785,23 +2906,20 @@ async function wsLcBatchPreflightVoiceFiles() {
   return { ok: true, plan: v.plan };
 }
 
-/** 批量提交前确认弹窗：各镜源口播 vs 句末切片计划（与 build_voice_segments_plan 一致）。 */
+/** 批量提交前确认弹窗：各镜源口播 vs 远程提交首段计划（与 build_voice_segments_plan 一致）。 */
 function formatWsLcBatchSubmitClipSummary(plan) {
   if (!plan || !Array.isArray(plan.segments)) return "";
   const target = Number(plan.submit_audio_sec);
-  const targetLabel = Number.isFinite(target) ? target : 20;
+  const targetLabel = Number.isFinite(target) ? target : 15;
   const lines = [
-    "远程提交音频（按完整句末切为多段，每段目标约 " +
+    "远程提交音频（每镜仅截取源口播开头 " +
       targetLabel +
-      "s，可短于 " +
-      targetLabel +
-      "s；任何一段都不超过 " +
-      targetLabel +
-      "s 硬上限）",
+      "s；短音频取全长）",
     "",
-    "镜号       源口播   切片数   各段时长",
+    "镜号       源口播   提交数   提交时长",
   ];
   let totalSrc = 0;
+  let totalSubmit = 0;
   let totalClips = 0;
   for (const seg of plan.segments) {
     if (!seg || typeof seg !== "object") continue;
@@ -2826,6 +2944,10 @@ function formatWsLcBatchSubmitClipSummary(plan) {
         .map((c) => Number(c && c.duration_sec) || 0)
         .filter((d) => d > 0)
         .map((d) => d.toFixed(1) + "s");
+      totalSubmit += clips.reduce(
+        (sum, c) => sum + (Number(c && c.duration_sec) || 0),
+        0,
+      );
       const durS = durParts.length ? durParts.join(" + ") : "—";
       lines.push(label + srcS + cntS + "   " + durS);
     } else if (kind === "silent") {
@@ -2845,12 +2967,14 @@ function formatWsLcBatchSubmitClipSummary(plan) {
   lines.push(
     "合计：口播 " +
       totalSrc.toFixed(2) +
-      "s · 远程切片 " +
+      "s · 远程提交 " +
+      totalSubmit.toFixed(2) +
+      "s / " +
       totalClips +
-      " 段（各段时长之和 = 源口播）",
+      " 段",
   );
   lines.push(
-    "说明：每镜各段分别远程渲染后本地拼接为 sNNN.mp4；成片总时长与源口播一致。",
+    "说明：每镜只用源音频开头一段远程渲染为 sNNN.mp4；源音频完整时长仍写入 manifest 供后续拼接参考。",
   );
   return lines.join("\n");
 }
@@ -2864,27 +2988,38 @@ async function wsLcBatchPollOnce(opts = {}) {
     const stat = String(st.status || "");
     const done = Number(st.segments_done || 0);
     const total = Number(st.segments_total || 0);
+    const failed = Number(st.segments_failed || 0);
     const cur = st.current ? String(st.current) : "";
     if (stat === "running" || stat === "queued") {
+      const progress =
+        failed > 0
+          ? "成功 " + done + "/" + total + " · 失败 " + failed
+          : done + "/" + total;
       wsLcBatchSetJobLine(
-        "进行中 " + done + "/" + total + (cur ? " · 当前 " + cur : ""),
+        "进行中 " + progress + (cur ? " · 当前 " + cur : ""),
         true,
       );
       return stat === "queued" ? "queued" : "running";
     }
-    if (stat === "done") {
+    if (stat === "done" || stat === "partial") {
       wsLcBatchStopPoll();
       wsLcBatchPersistJobId("");
       wsLcBatchJobId = "";
       const out = st.out_dir_rel ? String(st.out_dir_rel) : "";
+      const errors = Array.isArray(st.errors) ? st.errors : [];
       wsLcBatchSetJobLine(
-        "已完成 · 输出 " + (out || "（见 manifest.json）"),
+        (stat === "partial"
+          ? "部分完成 · 成功 " + done + "/" + total + " · 失败 " + failed
+          : "已完成") +
+          " · 输出 " +
+          (out || "（见 manifest.json）") +
+          (errors.length ? " · 失败详情见 predictions.json" : ""),
         false,
       );
       const od = $("wsLcBatchOutDir");
       if (od && out && !String(od.value || "").trim()) od.value = out;
       wsLcBatchRefreshUi();
-      return "done";
+      return stat === "partial" ? "partial" : "done";
     }
     if (stat === "failed") {
       wsLcBatchStopPoll();
@@ -3059,6 +3194,9 @@ async function wsLcBatchStitch() {
 function wireWaveSpeedLongcatBatch() {
   const bp = $("btnWsLcBatchPlan");
   if (bp) bp.addEventListener("click", () => void wsLcBatchFetchPlan());
+  const br = $("btnWsLcBatchResumeDownload");
+  if (br)
+    br.addEventListener("click", () => void wsLcBatchResumeRemoteDownload());
   const bs = $("btnWsLcBatchStart");
   if (bs) bs.addEventListener("click", () => void wsLcBatchStart());
   const ba = $("btnWsLcBatchStartAsync");
@@ -3241,21 +3379,66 @@ function applyConfigStudioButtonIcons() {
     UI_ICONS.save,
     "保存热词默认配置"
   );
-  setButtonIconContent($("btnRenderCancel"), UI_ICONS.x, "终止渲染");
+  setButtonIconContent($("btnRenderCancel"), UI_ICONS.x, "终止任务");
+}
+
+function revokePreviewAudioBlobUrl() {
+  if (previewAudioBlobUrl) {
+    URL.revokeObjectURL(previewAudioBlobUrl);
+    previewAudioBlobUrl = "";
+  }
+}
+
+function isPreviewMediaPlaying() {
+  const a = $("audioPlayer");
+  const v = $("player");
+  const audioPlaying =
+    a &&
+    !a.hidden &&
+    a.src &&
+    !a.paused &&
+    !a.ended &&
+    a.readyState > 0;
+  const videoPlaying =
+    v &&
+    !v.hidden &&
+    v.src &&
+    !v.paused &&
+    !v.ended &&
+    v.readyState > 0;
+  return !!(audioPlaying || videoPlaying);
+}
+
+function setPreviewPlaceholderMessage(msg) {
+  const ph = $("previewPlaceholder");
+  if (!ph) return;
+  if (msg) {
+    ph.textContent = msg;
+    ph.style.display = "block";
+    return;
+  }
+  updatePreviewPlaceholder();
 }
 
 function updatePreviewPlaceholder() {
   const ph = $("previewPlaceholder");
   const v = $("player");
+  const a = $("audioPlayer");
   if (!ph) return;
-  const has =
+  const hasVideo =
     v &&
+    !v.hidden &&
     v.getAttribute("src") &&
     String(v.getAttribute("src")).trim() !== "";
-  ph.style.display = has ? "none" : "block";
+  const hasAudio =
+    a &&
+    !a.hidden &&
+    a.getAttribute("src") &&
+    String(a.getAttribute("src")).trim() !== "";
+  ph.style.display = hasVideo || hasAudio ? "none" : "block";
 }
 
-/** 成片区：提示文案 + 主渲染按钮「渲染第N镜（全流程）」 */
+/** 预览区：提示文案 + 主按钮「生成第N镜语音」。 */
 function updateRenderSceneHint() {
   const el = $("renderSceneHint");
   const btn = $("btnRenderTemplate");
@@ -3264,9 +3447,9 @@ function updateRenderSceneHint() {
     el.textContent =
       cfg && Array.isArray(cfg.scenes) && cfg.scenes.length === 0
         ? "当前模版暂无分镜（scenes 为空）。"
-        : "请先加载含分镜的模版；渲染以磁盘上的模版为准。";
+        : "请先加载含分镜的模版；语音生成以磁盘上的模版为准。";
     if (btn) {
-      setButtonIconContent(btn, UI_ICONS.play, "渲染（全流程）");
+      setButtonIconContent(btn, UI_ICONS.play, "生成语音（全流程）");
       btn.title = "";
     }
     return;
@@ -3279,34 +3462,34 @@ function updateRenderSceneHint() {
   const soloCfg = cfgUsesSoloSceneRenderContinue();
 
   if (thru && soloCb && soloCfg) {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue，其后分镜带跳过标记。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；将生成并拼接第 1～${n} 镜语音，其后分镜跳过。`;
   } else if (thru && soloCb && !soloCfg) {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue（当前无其后分镜需跳过，成片等同从第 1 镜管线至此）。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；将生成并拼接第 1～${n} 镜语音。`;
   } else if (thru && !soloCb && !soloCfg) {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue；其余分镜像随模版。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；将生成未跳过分镜的语音。`;
   } else if (thru && !soloCb && soloCfg) {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；已对第 1～${n} 镜清除 render_continue；模版其后仍有 render_continue，成片范围以同步结果为准。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；语音范围以模版中的 render_continue 为准。`;
   } else if (soloCfg) {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜试跑（模版中已有 render_continue），渲染前会按当前镜同步。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；单镜语音试跑，生成前会按当前镜同步。`;
   } else {
-    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜模式（模版无 render_continue），换镜不改变成片范围。`;
+    el.textContent = `当前编辑：分镜 ${n} / 共 ${total} 镜；全镜语音模式，生成后自动拼接并进入试听。`;
   }
   if (btn) {
     const soloCb2 = isSoloSceneRenderEnabled();
     let btnLabel;
     if (soloCb2 && thru) {
-      btnLabel = n <= 1 ? `渲染第${n}镜` : `渲染第1～${n}镜`;
+      btnLabel = n <= 1 ? `生成第${n}镜语音` : `生成第1～${n}镜语音`;
     } else if (soloCb2) {
-      btnLabel = `渲染第${n}镜`;
+      btnLabel = `生成第${n}镜语音`;
     } else {
-      btnLabel = "渲染全部分镜（全流程）";
+      btnLabel = "生成全部分镜语音（全流程）";
     }
     setButtonIconContent(btn, UI_ICONS.play, btnLabel);
     if (thru && soloCb && soloCfg) {
       btn.title =
         "先静默保存并同步：第 1～" +
         n +
-        " 镜清除 render_continue、其后写 render_continue（跳过）；再跑全流程；第 " +
+        " 镜清除 render_continue、其后写 render_continue（跳过）；再远程生成并拼接语音；第 " +
         n +
         " / " +
         total +
@@ -3315,19 +3498,19 @@ function updateRenderSceneHint() {
       btn.title =
         "先静默保存：第 1～" +
         n +
-        " 镜均参与管线（当前无其后分镜需跳过），再跑全流程；共 " +
+        " 镜均参与远程语音生成，完成后拼接为一条音频；共 " +
         total +
         " 镜。";
     } else if (soloCfg) {
       btn.title =
-        "先静默保存并同步 render_continue（仅当前镜参与管线），再跑全流程；第 " +
+        "先静默保存并同步 render_continue（仅当前镜参与），再生成并保存语音；第 " +
         n +
         " / " +
         total +
         " 镜。";
     } else {
       btn.title =
-        "先保存当前镜编辑，全镜参与管线后再跑全流程（不写 render_continue）；第 " +
+        "先保存当前镜编辑，再生成并拼接全部分镜语音（不渲染视频、不写 render_continue）；第 " +
         n +
         " / " +
         total +
@@ -3336,38 +3519,139 @@ function updateRenderSceneHint() {
   }
 }
 
-function setPlayerSrc(relPath, bustCache) {
+async function setPlayerSrc(relPath, bustCache) {
   const v = $("player");
-  if (!v) return;
+  const a = $("audioPlayer");
+  if (!v || !a) return;
   if (!relPath || !String(relPath).trim()) {
+    previewAudioLoadSeq += 1;
+    revokePreviewAudioBlobUrl();
     v.removeAttribute("src");
+    v.hidden = true;
+    a.pause();
+    a.removeAttribute("src");
+    a.hidden = true;
     updatePreviewPlaceholder();
     return;
   }
-  let url =
-    "/api/preview?path=" + encodeURIComponent(String(relPath).trim());
+  const rel = String(relPath).trim();
+  const isAudio = /\.(wav|mp3|m4a|flac|aac|ogg|opus)(?:$|[?#])/i.test(rel);
+  let url = "/api/preview?path=" + encodeURIComponent(rel);
   if (bustCache) url += "&_=" + Date.now();
+  if (isAudio) {
+    const loadId = ++previewAudioLoadSeq;
+    v.pause();
+    v.removeAttribute("src");
+    v.hidden = true;
+    a.pause();
+    a.removeAttribute("src");
+    revokePreviewAudioBlobUrl();
+    a.hidden = false;
+    setPreviewPlaceholderMessage("正在加载完整口播（约 " + rel.split("/").pop() + "），请稍候…");
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        throw new Error("HTTP " + resp.status);
+      }
+      const blob = await resp.blob();
+      if (loadId !== previewAudioLoadSeq) return;
+      previewAudioBlobUrl = URL.createObjectURL(blob);
+      a.src = previewAudioBlobUrl;
+      a.preload = "auto";
+      updatePreviewPlaceholder();
+    } catch (e) {
+      if (loadId !== previewAudioLoadSeq) return;
+      a.hidden = true;
+      setPreviewPlaceholderMessage(
+        "口播预览加载失败：" + (e && e.message ? e.message : e)
+      );
+    }
+    return;
+  }
+  previewAudioLoadSeq += 1;
+  revokePreviewAudioBlobUrl();
+  a.pause();
+  a.removeAttribute("src");
+  a.hidden = true;
   v.src = url;
+  v.hidden = false;
   updatePreviewPlaceholder();
 }
 
-/** 从内存 cfg.output_name 同步输入框并尝试加载预览。 */
-function syncPreviewFromCfg(bustCache) {
+/** output_name → 同目录 `<stem>_spoken.mp3`（与服务端拼接落盘规则一致）。 */
+function spokenRelFromOutputName(outputName) {
+  const on = String(outputName || "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!on) return "";
+  const parts = on.split("/");
+  const file = parts.pop() || "video.mp4";
+  const stem = file.replace(/\.[^.]+$/, "") || "video";
+  parts.push(stem + "_spoken.mp3");
+  return parts.join("/");
+}
+
+/**
+ * 从内存 cfg.output_name 同步预览：优先已存在的成片视频，否则挂同目录已生成的口播音频。
+ * 避免刷新后只指向尚不存在的 video.mp4，预览区时长变成 0。
+ */
+async function syncPreviewFromCfg(bustCache) {
   const inp = $("previewPath");
   if (!inp) return;
   const on =
     cfg && cfg.output_name != null ? String(cfg.output_name).trim() : "";
-  inp.value = on;
-  setPlayerSrc(on, bustCache);
+  if (!on) {
+    inp.value = "";
+    setPlayerSrc("", bustCache);
+    return;
+  }
+  let pick = on;
+  try {
+    const j = await api(
+      "/api/preview/resolve?output_name=" + encodeURIComponent(on)
+    );
+    if (j && j.exists && j.path) {
+      pick = String(j.path).trim();
+    }
+  } catch (_) {
+    const spoken = spokenRelFromOutputName(on);
+    if (spoken) pick = spoken;
+  }
+  inp.value = pick;
+  setPlayerSrc(pick, bustCache);
 }
 
-/** 根级 render_debug / local_tts_debug ↔ 勾选框（与 scene 模版顶层字段一致）。 */
+/** 根级 render_debug / local_tts_debug / 全局叠层开关 ↔ 勾选框（与 scene 模版顶层字段一致）。 */
 function syncRootTemplateFlagsFromCfg() {
   if (!cfg) return;
   const rd = $("cfgRenderDebug");
   const lt = $("cfgLocalTtsDebug");
+  const bs = $("cfgBurnSubtitles");
+  const de = $("cfgDisclaimerEnabled");
+  const gb = $("cfgGlobalBrandEnabled");
   if (rd) rd.checked = !!cfg.render_debug;
   if (lt) lt.checked = !!cfg.local_tts_debug;
+  if (bs) {
+    const renderCfg =
+      cfg.render && typeof cfg.render === "object" && !Array.isArray(cfg.render)
+        ? cfg.render
+        : {};
+    bs.checked = renderCfg.burn_subtitles !== false;
+  }
+  if (de) {
+    const raw = cfg.disclaimer;
+    de.checked = !!(
+      typeof raw === "string" ||
+      (raw && typeof raw === "object" && raw.enabled !== false)
+    );
+  }
+  if (gb) {
+    const raw = cfg.global_brand;
+    gb.checked = !!(
+      typeof raw === "string" ||
+      (raw && typeof raw === "object" && raw.enabled !== false)
+    );
+  }
 }
 
 /** 根级 canvas.width / height / fps ↔ 配置模版面板。 */
@@ -3660,6 +3944,9 @@ function collectRootTemplateFlagsIntoCfg() {
   if (!cfg) return;
   const rd = $("cfgRenderDebug");
   const lt = $("cfgLocalTtsDebug");
+  const bs = $("cfgBurnSubtitles");
+  const de = $("cfgDisclaimerEnabled");
+  const gb = $("cfgGlobalBrandEnabled");
   if (rd) {
     if (rd.checked) cfg.render_debug = true;
     else delete cfg.render_debug;
@@ -3668,9 +3955,62 @@ function collectRootTemplateFlagsIntoCfg() {
     if (lt.checked) cfg.local_tts_debug = true;
     else delete cfg.local_tts_debug;
   }
+  if (bs) {
+    const renderCfg =
+      cfg.render && typeof cfg.render === "object" && !Array.isArray(cfg.render)
+        ? cfg.render
+        : {};
+    renderCfg.burn_subtitles = !!bs.checked;
+    cfg.render = renderCfg;
+  }
+  if (de) {
+    const raw = cfg.disclaimer;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      raw.enabled = !!de.checked;
+    } else if (typeof raw === "string") {
+      cfg.disclaimer = { enabled: !!de.checked, text: raw };
+    } else if (de.checked) {
+      cfg.disclaimer = { enabled: true };
+    }
+  }
+  if (gb) {
+    const raw = cfg.global_brand;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      raw.enabled = !!gb.checked;
+    } else if (typeof raw === "string") {
+      cfg.global_brand = { enabled: !!gb.checked, text: raw };
+    } else if (gb.checked) {
+      cfg.global_brand = { enabled: true };
+    }
+  }
 }
 
-/** 模版根级 minimax.speed / minimax.emotion ↔ 表单（与 JSON5 一致）。 */
+/** GUI 限定档位：vol 1.5～2.5，pitch 2～4（避免手填越界）。 */
+const MINIMAX_VOL_PRESETS = [1.5, 1.8, 2, 2.2, 2.5];
+const MINIMAX_PITCH_PRESETS = [2, 3, 4];
+
+function _minimaxSelectEnsureOption(sel, value, label) {
+  if (!sel || !value) return;
+  const known = Array.from(sel.options).some((o) => o.value === value);
+  if (!known) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label || "模版 · " + value;
+    sel.appendChild(opt);
+  }
+  sel.value = value;
+}
+
+function _minimaxVolOptionValue(n) {
+  if (!Number.isFinite(n)) return "";
+  // 与 option value 对齐：2 显示为 2.0，但 value 用 "2"
+  for (const p of MINIMAX_VOL_PRESETS) {
+    if (Math.abs(n - p) < 1e-6) return String(p);
+  }
+  return String(n);
+}
+
+/** 模版根级 minimax.speed / vol / pitch / emotion ↔ 表单（与 JSON5 / T2A voice_setting 一致）。 */
 function syncMinimaxTtsExtrasFromCfg() {
   if (!cfg) return;
   const mm =
@@ -3678,6 +4018,8 @@ function syncMinimaxTtsExtrasFromCfg() {
       ? cfg.minimax
       : {};
   const sp = $("cfgMinimaxSpeed");
+  const vo = $("cfgMinimaxVol");
+  const pi = $("cfgMinimaxPitch");
   const em = $("cfgMinimaxEmotion");
   if (sp) {
     if (mm.speed != null && String(mm.speed).trim() !== "") {
@@ -3688,20 +4030,50 @@ function syncMinimaxTtsExtrasFromCfg() {
       sp.value = "";
     }
   }
+  if (vo) {
+    if (mm.vol != null && String(mm.vol).trim() !== "") {
+      const n = Number(mm.vol);
+      if (Number.isFinite(n)) {
+        const v = _minimaxVolOptionValue(n);
+        const inPreset = MINIMAX_VOL_PRESETS.some((p) => Math.abs(n - p) < 1e-6);
+        if (inPreset) {
+          vo.value = v;
+        } else {
+          _minimaxSelectEnsureOption(vo, v, "模版 · " + n);
+        }
+      } else {
+        vo.value = "";
+      }
+    } else {
+      vo.value = "";
+    }
+  }
+  if (pi) {
+    if (mm.pitch != null && String(mm.pitch).trim() !== "") {
+      const n = Number(mm.pitch);
+      if (Number.isFinite(n)) {
+        const rounded = Math.round(n);
+        const v = String(rounded);
+        if (MINIMAX_PITCH_PRESETS.includes(rounded)) {
+          pi.value = v;
+        } else {
+          _minimaxSelectEnsureOption(pi, v, "模版 · " + rounded);
+        }
+      } else {
+        pi.value = "";
+      }
+    } else {
+      pi.value = "";
+    }
+  }
   if (em) {
     const ev =
       mm.emotion != null && String(mm.emotion).trim() !== ""
         ? String(mm.emotion).trim()
         : "";
     if (em.tagName === "SELECT") {
-      const knownBefore = Array.from(em.options).some((o) => o.value === ev);
-      if (ev && !knownBefore) {
-        const opt = document.createElement("option");
-        opt.value = ev;
-        opt.textContent = "模版 · " + ev;
-        em.appendChild(opt);
-      }
-      em.value = ev;
+      _minimaxSelectEnsureOption(em, ev, "模版 · " + ev);
+      if (!ev) em.value = "";
     } else {
       em.value = ev;
     }
@@ -3711,14 +4083,18 @@ function syncMinimaxTtsExtrasFromCfg() {
 function collectMinimaxTtsExtrasIntoCfg() {
   if (!cfg) return;
   const sp = $("cfgMinimaxSpeed");
+  const vo = $("cfgMinimaxVol");
+  const pi = $("cfgMinimaxPitch");
   const em = $("cfgMinimaxEmotion");
   const hadMinimax =
     cfg.minimax &&
     typeof cfg.minimax === "object" &&
     !Array.isArray(cfg.minimax);
   const rawSp = sp && sp.value != null ? String(sp.value).trim() : "";
+  const rawVo = vo && vo.value != null ? String(vo.value).trim() : "";
+  const rawPi = pi && pi.value != null ? String(pi.value).trim() : "";
   const rawEm = em && em.value != null ? String(em.value).trim() : "";
-  if (!hadMinimax && !rawSp && !rawEm) {
+  if (!hadMinimax && !rawSp && !rawVo && !rawPi && !rawEm) {
     return;
   }
   if (
@@ -3738,6 +4114,25 @@ function collectMinimaxTtsExtrasIntoCfg() {
       } else {
         delete cfg.minimax.speed;
       }
+    }
+  }
+  if (vo) {
+    if (!rawVo) {
+      delete cfg.minimax.vol;
+    } else {
+      const n = parseFloat(rawVo);
+      const ok = MINIMAX_VOL_PRESETS.some((p) => Math.abs(n - p) < 1e-6);
+      if (ok) cfg.minimax.vol = n;
+      else delete cfg.minimax.vol;
+    }
+  }
+  if (pi) {
+    if (!rawPi) {
+      delete cfg.minimax.pitch;
+    } else {
+      const n = Math.round(parseFloat(rawPi));
+      if (MINIMAX_PITCH_PRESETS.includes(n)) cfg.minimax.pitch = n;
+      else delete cfg.minimax.pitch;
     }
   }
   if (em) {
@@ -4189,7 +4584,12 @@ async function pollRenderJob(jobId, opts = {}) {
           j && Number.isFinite(Number(j.updated_at)) ? Number(j.updated_at) : null;
         const quietSec =
           updatedAt == null ? null : Math.max(0, Math.floor(Date.now() / 1000 - updatedAt));
-        const base = elapsed == null ? "渲染进行中…" : `渲染进行中…（已 ${Math.floor(elapsed)}s）`;
+        const isAudioJob = j && j.kind === "audio_render";
+        const runningLabel = isAudioJob ? "语音生成与拼接中" : "渲染进行中";
+        const base =
+          elapsed == null
+            ? `${runningLabel}…`
+            : `${runningLabel}…（已 ${Math.floor(elapsed)}s）`;
         st.textContent =
           quietSec != null && quietSec >= 12
             ? `${base}，最近日志 ${quietSec}s 前`
@@ -4202,7 +4602,14 @@ async function pollRenderJob(jobId, opts = {}) {
           if (j.status === "cancelled") {
             st.textContent = "已终止任务";
           } else if (j.status === "done" && j.exit_code === 0) {
-            st.textContent = j.result_ready ? "任务完成" : "任务完成（结果文件待就绪）";
+            st.textContent =
+              j.kind === "audio_render"
+                ? j.result_ready
+                  ? "语音已生成、拼接并保存，可直接试听"
+                  : "语音任务完成（拼接文件待就绪）"
+                : j.result_ready
+                  ? "任务完成"
+                  : "任务完成（结果文件待就绪）";
           } else {
             const ec = j.exit_code != null ? j.exit_code : "?";
             const kind = j.kind === "infinitetalk" ? "InfiniteTalk" : "任务";
@@ -4210,7 +4617,17 @@ async function pollRenderJob(jobId, opts = {}) {
           }
         }
         if (j.status === "done" && j.exit_code === 0) {
-          syncPreviewFromCfg(true);
+          if (
+            j.result_media_kind === "audio" &&
+            j.result_rel &&
+            String(j.result_rel).trim()
+          ) {
+            const inp = $("previewPath");
+            if (inp) inp.value = String(j.result_rel).trim();
+            await setPlayerSrc(String(j.result_rel).trim(), true);
+          } else {
+            await syncPreviewFromCfg(true);
+          }
         }
         if (onDone) {
           try {
@@ -4378,8 +4795,8 @@ async function requestCancelRender() {
   if (!id) return;
   if (
     !(await showSiteConfirm(
-      "确定终止当前后台任务吗？将向子进程发送 SIGTERM；未完成的步骤不会写入成片。",
-      { title: "终止渲染", okText: "终止任务", danger: true }
+      "确定终止当前后台任务吗？将向子进程发送 SIGTERM；未完成的音频或视频不会落盘。",
+      { title: "终止任务", okText: "终止任务", danger: true }
     ))
   ) {
     return;
@@ -4500,7 +4917,7 @@ function initRenderThroughCurrentSceneToggleFromStorage() {
   el.checked = enabled;
 }
 
-/** 提交当前磁盘模版的全流程渲染任务（不弹确认）。 */
+/** 提交当前磁盘模版的远程语音生成与拼接任务（不弹确认）。 */
 async function executeFullPipelineRender(opts = {}) {
   stopRenderPoll();
   renderActiveJobId = null;
@@ -4509,12 +4926,12 @@ async function executeFullPipelineRender(opts = {}) {
   const st = $("renderStatus");
   if (box) {
     box.hidden = false;
-    setRenderLogContent(box, "启动渲染…");
+    setRenderLogContent(box, "启动远程语音生成…");
   }
-  if (st) st.textContent = "提交渲染任务…";
+  if (st) st.textContent = "提交语音任务…";
   setRenderUiBusy(true);
   try {
-    const body = { template: currentPath, mode: "full" };
+    const body = { template: currentPath, mode: "audio" };
     const dbg = opts.studioDebugSceneIndex;
     if (dbg != null && Number.isInteger(dbg) && dbg >= 0) {
       body.studio_debug_scene_index = dbg;
@@ -4536,12 +4953,12 @@ async function executeFullPipelineRender(opts = {}) {
     if (!jobId) throw new Error("未返回 job_id");
     renderActiveJobId = jobId;
     syncRenderCancelVisibility();
-    if (st) st.textContent = "渲染进行中…";
+    if (st) st.textContent = "远程语音生成与拼接中…";
     await pollRenderJob(jobId);
   } catch (e) {
     stopRenderPoll();
     setRenderUiBusy(false);
-    if (st) st.textContent = "无法启动渲染";
+    if (st) st.textContent = "无法启动语音生成";
     if (box) {
       box.hidden = false;
       setRenderLogContent(box, e && e.message ? e.message : String(e));
@@ -4566,11 +4983,11 @@ async function runRenderTemplate() {
   const solo = cfgUsesSoloSceneRenderContinue();
   const msg =
     solo && thru && soloCb
-      ? `将**先静默保存**当前编辑并同步 \`render_continue\`：第 1～${n} 镜参与管线、其后分镜跳过，再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
+      ? `将**先静默保存**当前编辑并同步 \`render_continue\`：远程生成第 1～${n} 镜语音、跳过其后分镜，最后拼接并落盘，不渲染视频。\n\n模版：${pathLabel}\n\n确定继续？`
       : solo
-        ? `将**先静默保存**当前编辑（第 ${n} 镜）并同步 \`render_continue\`（仅该镜参与管线），再启动全流程渲染；耗时可能较长。\n\n模版：${pathLabel}\n\n确定继续？`
-        : `将**先静默保存**当前分镜（第 ${n} 镜）的编辑。当前模版**未启用**单镜跳过（无 \`render_continue: true\`），管线将**全镜**参与，与左侧换到哪一镜无关。\n\n模版：${pathLabel}\n\n确定继续？`;
-  if (!(await showSiteConfirm(msg, { title: "确认开始渲染" }))) return;
+        ? `将**先静默保存**当前编辑（第 ${n} 镜）并同步 \`render_continue\`，仅远程生成该镜语音，完成后落盘，不渲染视频。\n\n模版：${pathLabel}\n\n确定继续？`
+        : `将**先静默保存**当前分镜（第 ${n} 镜）的编辑。当前模版**未启用**单镜跳过，将远程生成全部分镜语音，按顺序拼接并落盘，不渲染视频。\n\n模版：${pathLabel}\n\n确定继续？`;
+  if (!(await showSiteConfirm(msg, { title: "确认生成语音" }))) return;
   try {
     if (solo) {
       await persistTemplate({ silent: true });
@@ -5905,6 +6322,8 @@ function installDevAutoReload() {
       }
       if (token !== devReloadToken) {
         devReloadToken = token;
+        // 开发态热刷新会打断 <audio> 的 HTTP Range 缓冲，长口播试听表现为随机断播
+        if (isPreviewMediaPlaying()) return;
         window.location.reload();
       }
     } catch (e) {
@@ -14765,7 +15184,7 @@ async function loadTemplate() {
   syncRenderContinueByToggle();
   populateSceneSelect();
   renderSingleSceneEditor();
-  syncPreviewFromCfg();
+  await syncPreviewFromCfg();
   rememberTemplatePath(currentPath);
   rememberSceneIdx(currentPath, selectedSceneIdx);
   updateTemplateStrippedTextStats();
@@ -14808,7 +15227,7 @@ async function persistTemplate(opts = {}) {
     body: JSON.stringify({ path: currentPath, config: cfg }),
   });
   populateSceneSelect();
-  syncPreviewFromCfg();
+  await syncPreviewFromCfg();
   updateTemplateStrippedTextStats();
   if (!silent) {
     alert("已保存：" + currentPath);
@@ -15163,7 +15582,7 @@ function init() {
   if (btnPrev) {
     btnPrev.addEventListener("click", () => {
       const p = $("previewPath");
-      setPlayerSrc(p ? p.value : "", true);
+      void setPlayerSrc(p ? p.value : "", true);
     });
   }
   const btnR = $("btnRenderTemplate");

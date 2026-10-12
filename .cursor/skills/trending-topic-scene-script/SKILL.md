@@ -92,8 +92,94 @@ If any answer is **no**, revise the script before publish—do not treat polite 
    - Use media reporting as source support, but do not repeatedly say "某媒体报道", "外媒提到", "CNBC提到", or similar source-attribution phrases in the spoken script. Convert sourced facts into natural narration unless the source identity itself is part of the story.
    - Avoid formal report language such as "综上所述", "具有重要意义", "本报告认为", "由此可见".
    - **Humanizer pass:** Before saving the oral script or converting it into `scenes[]`, apply the `humanizer-zh` editing pass to the full narration. Remove obvious AI-writing patterns: formulaic three-part summaries, slogan-like "not X but Y" lines, vague grand claims, over-neat transitions, generic positive closings, and stiff report language. Keep the meaning and sourced facts, but make it sound like a real person speaking on camera: varied sentence lengths, some personal judgment when appropriate, concrete work/life images, and fewer abstract nouns. Do not make the script messy for its own sake; preserve clarity and Douyin compliance.
+   - **Project oral voice:** After humanizer, apply [口语起稿风格（定稿样本）](#口语起稿风格定稿样本). Prefer these patterns over generic「干货口播」or compressed AI prose. When `oral-script-style` conflicts on openings, follow the project sample below for this repo's talking-head scripts.
+
+## 口语起稿风格（定稿样本）
+
+Calibrated from user-approved edits (e.g. `scene/2026-06-16_fde_ai_enterprise.json5`). Use as the default voice for step 4—not a second humanizer pass, but the **target register** the first draft should already aim for.
+
+### 开场与预告
+
+- **软开场可以，空铺垫不行：** 可用「今天我们聊聊 X」「这期把 X 说清楚」，紧接话题与卖点；禁止无信息量的「今天我们来聊聊」「最近有个新闻」。
+- **时间要落地：** 用「这一年来」「今年 5 月」等具体锚点，少用空泛的「这波」「这个浪潮下」。
+- **岗位/概念先中文后缩写：** 「AI 前沿部署工程师，业内也叫 FDE」；解释英文全称时加「叫」——「业内缩写叫 FDE」。
+- **预告用第三人称视角列举：** 「看看他们平时干什么、能帮企业带来什么、都会哪些本事」，比「得会哪些本事」更像对着观众讲一群人。
+- **机构动作用完整口语句：** 「成立了一家部署公司」，避免「单独立了家」这类压缩写法。
+
+### 句式与语气
+
+- **判断加缓冲：** 「通常是演示的时候很惊艳」，比直接「演示很惊艳」更像亲历者口吻。
+- **任务说完整：** 「要干的就是解决 AI 落地的最后一公里」，比「干的就是这档子事」更清楚（保留「最后一公里」等行业说法即可）。
+- **主语补齐：** 企业视角段落用「他们要的是，……」「同时，他们还得……」，别省略主语让句子飘起来。
+- **「缺的是」结构：** 「说穿了就是算力和模型都不缺了，缺的是能把技术搬进……的人」。
+- **结果要落地：** 「是要对切切实实的结果负责」，比「对结果得负责」更有分量。
+- **语气词和「了」：** 「够吓人的了」「信任上来了」「成本就会下来」——句末适当加「了」，但别每句都加。
+
+### 解释与列举
+
+- **问句先展开再回答：** 「到底要具备什么样的能力，或者说是技能？」→「说白了，他们要具备……」；少用「硬的说 / 软的说」对仗。
+- **能力用「像……啊」枚举：** 「像写代码啊、查数据库啊、还有接云端接口都是基本能力」；列举末可加「等等这些能力」收束。
+- **连接词偏好：** 「逻辑都差不多，都是……」「交付那些能进工作流的……」——允许口语冗余，不必刻意简练。
+- **段内转折：** 软技能入口用「再一个就是，……」；警示用「那就是别……」，少用冒号直挂判断（❌「幻觉：把 FDE」→ ✅「幻觉，那就是别把 FDE」）。
+- **信号/条件用口头编号：** 「那得看三个信号，第一、……，第二、……，第三、……」——用顿号编号 + 逗号停顿，不用书面分号。
+
+### 标点与数字格式
+
+口播 `scenes[].text` 定稿前通篇排查：**不要出现中文冒号（：）和分号（；）**；四位数年份**前后不加空格**。
+
+#### 冒号 → 口语承接
+
+| ❌ 书面 | ✅ 口播 |
+|--------|--------|
+| 访谈里说过：企业缺的不是… | 访谈里说过，企业缺的不是… |
+| 打法就是这样：头一回… | 打法就是这样，头一回… / 说白了工程师不进总部… |
+| 三个问题：我们第一个… | 三个问题，我们第一个… |
+| 有三种信号：AI 试点… | 那得看三个信号，第一、AI 试点… |
+
+#### 分号 → 逗号
+
+分号在口播里像文章列举，一律改逗号或拆句：
+
+- ❌ `基本能力；AI 方向还得懂…` → ✅ `基本能力，AI 方向还得懂…`
+- ❌ `第一、…；第二、…；第三、…` → ✅ `第一、…，第二、…，第三、…`
+- ❌ `起点；用错了` → ✅ `起点，用错了`
+
+#### 年份与日期（四位数年份）
+
+- **规则：** 年份数字与「年」紧写，**年份前后不加空格**；机构名、介词与年份之间也不加空格。
+- ✅ `上海创智学院2025年开了…` `Palantir在2026年把…` / `在2026年把…`（英文专名后的空格保留，如 `Palantir 在2026年`）
+- ❌ `上海创智学院 2025 年` `在 2026 年` `2025 年开了`
+- **月份（可选统一）：** 若出现「今年 5 月」，可写 `今年5月`；与年份规则同理，数字与量词紧写。
+
+**定稿 grep 自检（agent 必做）：** 保存 JSON5 前对全部 `scenes[].text` 搜索 `[：；]` 以及 `\d{4}\s+年|\s+\d{4}\s*年`——有命中则改完再交付。
+
+
+| 优先 | 少用 |
+|------|------|
+| 岗位 | 活儿（概念介绍段） |
+| 客户需求 | 客户政治（除非话题就是办公室政治） |
+| 一起设计同一套技术方案 | 过同一套技术面（太卷面语） |
+| 成立了一家 X | 单独立了家 X |
+| 看看他们 / 他们都会 | 得会 / 你要会（预告段） |
+
+### 结尾与在场感
+
+- **结论段加创作者在场：** 可用「这段时间，我也在时刻关注着这个新兴岗位的变化，接下来……」，再接判断；比单跳「我琢磨下来」更有跟更感。
+- **保留互动口播：** 关注 / 评论 / 转发 / 「咱们下期再见」——措辞随话题变，结构可复用。
+
+### 与 humanizer-zh 的分工
+
+1. **起稿（step 4）** 按本节样本写第一版，尽量少英文术语（见 Scene Writing Rules）。
+2. **humanizer-zh** 去 AI 痕迹（破折号堆砌、金句、三段式、报告腔）。
+3. **定稿自检** 对照本节：有没有冒号/分号、年份空格（`2025 年`）、省略主语、过短压缩句、缺少「啊/了/说白了/再一个就是」等口语标记。
+
+Reference diff (FDE  episode, scene 1 hook):
+
+- ❌ AI 版：`AI 前沿部署工程师，业内叫 FDE，是这波 AI 热里刚冒出来的新活儿……单独立了家部署公司……这数字够吓人……得会哪些本事`
+- ✅ 定稿：`今天我们聊聊 AI 前沿部署工程师，业内也叫 FDE，是这一年来 AI 热里刚冒出来的新岗位……成立了一家部署公司……这数字够吓人的了……看看他们……都会哪些本事`
 
 5. Convert the script into scene content based on `scene/pipeline_scene_template.json5`.
+
    - Read `scene/pipeline_scene_template.json5` before producing final JSON5.
    - Never overwrite the root template.
    - Write the full oral script directly to `scene/YYYY-MM-DD_topic_slug_spoken_script.md`.
@@ -123,6 +209,7 @@ If any answer is **no**, revise the script before publish—do not treat polite 
 - After the main conclusion, add a natural closing line thanking viewers and prompting follow, repost/share, comments, and "下期再见". The closing CTA should vary its wording and match the episode: finance topics can ask viewers to save a判断框架, tech topics can invite them to follow a技术线索, career topics can ask them to compare their own work. Avoid copy-pasting the same follow/collect/share sentence.
 - Do not make narration sound like reading a source ledger. Avoid phrases such as "据某某媒体报道", "某媒体提到", "外媒报道称", "CNBC提到", "BBC报道里也提到" unless attribution is legally or contextually necessary. Prefer direct oral phrasing: "现在能确认的是...", "更关键的是...", "市场真正关心的是...".
 - If reporting contains uncertainty, say it plainly: "现在能确认的是...", "争议点在于...", "还不能直接推成...".
+- **Punctuation & years:** No Chinese colons (`：`) or semicolons (`；`) in narration text; write years as `2025年` / `2026年` with no spaces around the four digits. See [标点与数字格式](#标点与数字格式).
 - If the topic involves policy, finance, markets, health, safety, conflict, or legal issues, keep the disclaimer in the template enabled.
 
 ## Bridge Rules
@@ -205,6 +292,7 @@ Before finalizing:
 - Verify any follow/subscribe/collect CTA is topic-specific and not a reused generic sentence from earlier scripts.
 - Verify the whole script stays **within ~10 minutes** when read aloud (and meets any shorter target the user gave).
 - Verify the full oral script and generated `scenes[].text` have passed the `humanizer-zh` standard: no obvious AI-writing residue, no stiff report phrasing, no formulaic three-part wrap-up unless the structure genuinely serves the argument, and no generic "deep dive / important significance / changing landscape" filler.
+- Verify [口语起稿风格（定稿样本）](#口语起稿风格定稿样本): soft open with topic anchor, spoken enumerations（像…啊 / 第一、第二、）、subject-complete sentences（他们要的是 / 缺的是）、creator presence in closing where appropriate, **no `：` or `；` in any `scenes[].text`**, **years written as `2025年` / `2026年` with no spaces around the digits**.
 - Verify each scene is **one clear beat**; no mirror should feel like two unrelated topics jammed together. Soft ceiling ~90s read aloud—split only when pacing or clarity needs it, **not** because of a 20s lip-sync limit.
 - Verify scene count is intentionally compact for the episode length: ~4–6 minutes should usually be **5–7** mirrors, not 10+ fragmented mirrors.
 - Verify no hotword or hook fields were copied from the standard template unless explicitly requested.

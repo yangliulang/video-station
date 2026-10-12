@@ -27,12 +27,53 @@ if str(_SCRIPTS / "common") not in sys.path:
 from paths import DEFAULT_MINIMAX_CACHE_DIR_REL  # noqa: E402
 
 MINIMAX_VOICE_CACHE_SCHEMA = 1
-MINIMAX_VOICE_CACHE_STAMP = "mvc2026-04-11a"
+# 2026-08-06：pronunciation_dict 按正文命中原文入指纹（改单条注音不再整期失效）
+MINIMAX_VOICE_CACHE_STAMP = "mvc2026-08-06a"
 
 
 def _sha256_json(payload: dict[str, Any]) -> str:
     body = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _tone_rule_original(rule: str) -> str | None:
+    """解析 ``原文/替换``（只按第一个 ``/`` 切开）；无效则返回 None。"""
+    s = str(rule).strip()
+    if not s or "/" not in s:
+        return None
+    original, _sep, _rest = s.partition("/")
+    original = original.strip()
+    return original or None
+
+
+def applicable_pronunciation_dict(
+    text: str,
+    pronunciation_dict: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """只保留本段正文能命中的 tone 规则（左侧原文为 text 子串）。
+
+    未命中规则对 MiniMax 为 no-op，不应进入该段 T2A 指纹 / 请求体，
+    否则改一条注音会让整期分镜缓存失效。
+    """
+    if not isinstance(pronunciation_dict, dict):
+        return None
+    tone = pronunciation_dict.get("tone")
+    if not isinstance(tone, list) or not tone:
+        return None
+    body = str(text)
+    hit: list[str] = []
+    for item in tone:
+        rule = str(item).strip()
+        if not rule:
+            continue
+        original = _tone_rule_original(rule)
+        if original is None:
+            continue
+        if original in body:
+            hit.append(rule)
+    if not hit:
+        return None
+    return {"tone": hit}
 
 
 def minimax_cache_enabled(cfg: dict, argv: list[str]) -> bool:
@@ -113,15 +154,19 @@ def t2a_identity(
     vol: float = 1.0,
     pitch: float = 0.0,
     emotion: str | None = None,
+    pronunciation_dict: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """text 须为去钩口播（见 hook_markers.minimax_voice_cache_text）；与 is_mixin_timeline 无关。
 
     ``speed`` / ``vol`` / ``pitch`` / ``emotion`` 与 t2a_v2 ``voice_setting`` 一致；与默认值相同时不入指纹。
+    ``pronunciation_dict`` 仅把**本段正文命中**的 tone 规则入指纹（见
+    :func:`applicable_pronunciation_dict`）；改无关原文的注音不会让该段失效。
     """
+    text_s = str(text).strip()
     out: dict[str, Any] = {
         "kind": "t2a_v2",
         "stamp": MINIMAX_VOICE_CACHE_STAMP,
-        "text": str(text).strip(),
+        "text": text_s,
         "voice_id": str(voice_id).strip(),
         "model": str(model).strip() or "speech-2.8-hd",
     }
@@ -133,6 +178,9 @@ def t2a_identity(
         out["pitch"] = round(float(pitch), 4)
     if emotion:
         out["emotion"] = str(emotion).strip()
+    applicable = applicable_pronunciation_dict(text_s, pronunciation_dict)
+    if applicable is not None:
+        out["pronunciation_dict"] = applicable
     return out
 
 
@@ -170,7 +218,8 @@ def t2a_cache_miss_reason(mp3: Path, identity: dict[str, Any]) -> str | None:
     old_fp = str(meta.get("fingerprint", ""))
     if old_fp != key:
         return (
-            "指纹不一致：voice_id / model / speed·vol·pitch·emotion 或去钩正文与生成该 mp3 时不一致"
+            "指纹不一致：voice_id / model / speed·vol·pitch·emotion / 适用注音规则 "
+            "或去钩正文与生成该 mp3 时不一致"
         )
     return None
 

@@ -1289,21 +1289,24 @@ p.hint.root-minimax-voice-hint {
 /* MiniMax voice_id + speed + emotion：同一行；极窄时横向滚动 */
 .root-minimax-voice-tts-row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.65rem 1rem;
   width: 100%;
   margin-top: 0.15rem;
-  overflow-x: auto;
   padding-bottom: 2px;
 }
 .root-minimax-voice-tts-row > .hw-fld {
   margin-bottom: 0;
 }
-.root-minimax-voice-tts-row .root-minimax-voice-fld,
+.root-minimax-voice-tts-row .root-minimax-voice-fld {
+  flex: 1.4 1 10rem;
+  min-width: 10rem;
+  max-width: none;
+}
 .root-minimax-voice-tts-row .root-minimax-tts-fld {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 6.5rem;
+  min-width: 5.5rem;
   max-width: none;
 }
 .root-minimax-voice-tts-row .root-minimax-voice-fld select,
@@ -1549,6 +1552,17 @@ textarea#rawJson {
 .preview-render-btns #btnRenderCancel {
   align-self: center;
 }
+.render-overlay-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.85rem;
+  margin-top: 0.65rem;
+}
+.render-overlay-toggle {
+  flex: 0 1 auto;
+  margin: 0;
+}
 .render-scene-hint {
   margin: 0;
   font-size: 0.78rem;
@@ -1652,6 +1666,13 @@ video#player {
   margin-top: 0.5rem;
   background: #000;
   border-radius: 6px;
+  vertical-align: middle;
+}
+
+audio#audioPlayer {
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.75rem;
   vertical-align: middle;
 }
 
